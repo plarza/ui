@@ -19,9 +19,9 @@ extension Chat {
         /// When the stream ended, so how long it worked stops counting there.
         public private(set) var finished: Date?
 
-        /// The text part being written, in full; `parts` has as much of it as is shown.
-        private var writing = ""
-        private var shown = 0
+        /// What's arrived of the text being written and isn't shown yet. Each frame moves a tenth
+        /// of it into `parts`, so a frame costs what's waiting, not the whole answer.
+        private var waiting = ""
         private var pacing: Task<Void, Never>?
 
         public init(id: String, started: Date = .now) {
@@ -53,7 +53,7 @@ extension Chat {
         /// More of the text being written.
         public func write(_ more: String) {
             if parts.last?.kind != .text { add(.text) }
-            writing += more
+            waiting += more
             pace()
         }
 
@@ -65,19 +65,17 @@ extension Chat {
         }
 
         /// Whether anything is still to come or still to show.
-        public var isActive: Bool { !ended || shown < writing.count }
+        public var isActive: Bool { !ended || !waiting.isEmpty }
 
         /// How long it worked: until now while it works, until the stream ended after.
         public var worked: Duration { .seconds(max(0, (finished ?? .now).timeIntervalSince(started))) }
 
         /// Returns once all the text is shown, so the stored message can take the turn's place.
         public func settle() async {
-            while shown < writing.count, !Task.isCancelled {
+            while !waiting.isEmpty, !Task.isCancelled {
                 // Nothing is writing it out: show the rest at once rather than wait for ever.
-                if pacing == nil, let i = parts.indices.last, parts[i].kind == .text {
-                    parts[i].text = writing
-                    shown = writing.count
-                    return
+                if pacing == nil {
+                    return flush()
                 }
                 try? await Task.sleep(for: .milliseconds(16))
             }
@@ -92,25 +90,19 @@ extension Chat {
 
         /// Shows all of the text being written before another part starts.
         private func flush() {
-            guard shown < writing.count, let i = parts.lastIndex(where: { $0.kind == .text }) else {
-                writing = ""
-                shown = 0
-                return
-            }
-            parts[i].text = writing
-            writing = ""
-            shown = 0
+            if let i = parts.lastIndex(where: { $0.kind == .text }) { parts[i].text += waiting }
+            waiting = ""
         }
 
         private func pace() {
             guard pacing == nil else { return }
             pacing = Task { [weak self] in
                 while let self, !Task.isCancelled {
-                    let total = self.writing.count
-                    guard self.shown < total, let i = self.parts.indices.last, self.parts[i].kind == .text else { break }
+                    guard !self.waiting.isEmpty, let i = self.parts.indices.last, self.parts[i].kind == .text else { break }
                     // A tenth of what's waiting each frame, at least one character.
-                    self.shown = min(total, self.shown + max(1, (total - self.shown + 9) / 10))
-                    self.parts[i].text = String(self.writing.prefix(self.shown))
+                    let next = self.waiting.prefix(max(1, (self.waiting.count + 9) / 10))
+                    self.parts[i].text += next
+                    self.waiting.removeFirst(next.count)
                     try? await Task.sleep(for: .milliseconds(16))
                 }
                 self?.pacing = nil
