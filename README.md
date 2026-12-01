@@ -44,7 +44,7 @@ An app with no `appID:` signs in as `Profile.sample`, shown as “Sample account
 packages:
   AzaUI:
     url: https://github.com/plarza/ui
-    from: 0.1.0
+    from: 0.14.0
 targets:
   MyApp:
     dependencies:
@@ -233,7 +233,7 @@ On iOS 27, iPhone apps resize (on iPad and in iPhone Mirroring), and supported o
 | High-rate append-only samples | One file per day, rebuilt on read (Timeline) |
 | Heavy or shared with the Mac | Rust core over UniFFI (Stream) |
 | Preferences | `@AppStorage`. The `appearance`, `accent`, `account` and `signInAnswered` keys belong to AzaUI. |
-| Secrets | Keychain, `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly` |
+| Secrets | `Keychain` (`read`, `write`, `delete`, by name and service): `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly` |
 
 `@State` is a macro on iOS 27, and an `@Observable` held in `@State` is created once. Don't give it a default and also assign it in `init`.
 

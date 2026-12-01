@@ -276,27 +276,30 @@ public enum SignInProblem: Equatable, Sendable {
 }
 
 /// The client's saved keys and certificate, for this app and device only.
-enum Keychain {
-    private static func query(_ name: String) -> [String: Any] {
-        [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "aza", kSecAttrAccount as String: name]
+/// One app's own Keychain items, by name, readable after the first unlock and only on this device.
+public enum Keychain {
+    private static func query(_ name: String, _ service: String) -> [String: Any] {
+        [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: name]
     }
 
-    static func read(_ name: String) -> Data? {
+    public static func read(_ name: String, service: String = "aza") -> Data? {
         var result: AnyObject?
-        var q = query(name)
+        var q = query(name, service)
         q[kSecReturnData as String] = true
         return SecItemCopyMatching(q as CFDictionary, &result) == errSecSuccess ? result as? Data : nil
     }
 
-    static func write(_ name: String, _ data: Data) {
-        delete(name)
-        var q = query(name)
+    /// False when the Keychain didn't take it, for a caller that must not go on without it.
+    @discardableResult
+    public static func write(_ name: String, _ data: Data, service: String = "aza") -> Bool {
+        delete(name, service: service)
+        var q = query(name, service)
         q[kSecValueData as String] = data
         q[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-        SecItemAdd(q as CFDictionary, nil)
+        return SecItemAdd(q as CFDictionary, nil) == errSecSuccess
     }
 
-    static func delete(_ name: String) {
-        SecItemDelete(query(name) as CFDictionary)
+    public static func delete(_ name: String, service: String = "aza") {
+        SecItemDelete(query(name, service) as CFDictionary)
     }
 }
