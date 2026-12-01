@@ -131,7 +131,6 @@ struct AccountPage: View {
 public struct AppearanceSection: View {
     @AppStorage(Appearance.key) private var appearance = Appearance.system
     @AppStorage(Accent.key) private var accent = Accent.standard
-    @Environment(\.appInfo) private var app
     @Namespace private var ring
 
     public init() {}
@@ -181,10 +180,5 @@ public struct AppearanceSection: View {
         .glassEffect(.regular, in: .rect(cornerRadius: 24))
         .sensoryFeedback(.selection, trigger: appearance)
         .sensoryFeedback(.selection, trigger: accent)
-        .onAppear {
-            // The AppStorage defaults above are fixed; the app's own defaults come from `.azaUI(...)`.
-            if UserDefaults.standard.string(forKey: Accent.key) == nil { accent = app.accent }
-            if UserDefaults.standard.string(forKey: Appearance.key) == nil { appearance = app.appearance }
-        }
     }
 }

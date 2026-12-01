@@ -44,6 +44,9 @@ private struct Root: ViewModifier {
     init(info: AppInfo, showsSignIn: Bool) {
         self.info = info
         self.showsSignIn = showsSignIn
+        // Registered, not only each view's AppStorage default: whatever reads the defaults finds
+        // the app's own until one is picked (settings sync, the profile page).
+        UserDefaults.standard.register(defaults: [Accent.key: info.accent, Appearance.key: info.appearance.rawValue])
         _accent = AppStorage(wrappedValue: info.accent, Accent.key)
         _appearance = AppStorage(wrappedValue: info.appearance, Appearance.key)
         // Before anything shows, so a cold launch from the aza app's answer finds it configured.
