@@ -12,6 +12,9 @@
     },
     "./ascii": {
       "default": "./web/ascii.ts"
+    },
+    "./ascii-page": {
+      "default": "./web/ascii-page.ts"
     }
   },
   "bin": {

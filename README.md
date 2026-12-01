@@ -183,6 +183,8 @@ new AsciiChrome({
 
 A `.chromelite` is the coarse layout (about a twentieth of ChromeLogo's points, 50 KB for Sauron's mark) with its triangles, quantised and compressed; the browser only bevels it. Each frame is three passes: the logo into a target the size of its box, shaded as ChromeScene shades it (the bevel per pixel, the studio decoded to light and blurred by mipmap); one pixel per character cell, picking a character by brightness or, where the logo is dark, from a noise field; and the screen, two texture reads a pixel, the characters drawn from their outlines at the screen's exact cell size. The motion is ChromeLogo's (`web/chrome/motion.ts`, now plain maths).
 
+The page, its field, atlas and screen pass are `@aza/ui/ascii-page` (`AsciiPage`), for other scenes drawn as characters: a scene puts a program of its own in use and calls `draw()`. aza.network's galaxy is one.
+
 ## Building an app
 
 Only what isn't obvious. Each rule comes from one of the apps or from the iOS 27 SDK.

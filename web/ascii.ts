@@ -4,10 +4,10 @@
 // 1. The logo: the coarse layout (a .chromelite, CLI `--only lite`), bevelled here (mesh.ts),
 //    drawn into a target the size of its box at about 1.6 CSS pixels a sample, shaded as
 //    ChromeScene shades it: polished silver reflecting the studio, tone-mapped and in sRGB.
-// 2. The cells: one pixel per character cell of the page, each the average of 4 × 8 samples of the
+// 2. The cells: one pixel per character cell of the page, each the average of 4 × 8 pixels of the
 //    logo, becoming a character from the ramp by its brightness, in its colour; or, where the
 //    logo is too dark, a character of the field, a faint noise over the whole page.
-// 3. The screen: each pixel looks up its cell and the cell's character in an atlas drawn from
+// 3. The screen (ascii-page.ts, as is the field): each pixel looks up its cell and the cell's character in an atlas drawn from
 //    the glyphs' outlines at the screen's exact cell size, so every character is crisp.
 //
 // Like terminal renderers (beamterm), the screen pass is one draw of two texture reads a pixel;
@@ -20,20 +20,11 @@ import { Motion } from './chrome/motion';
 import { matrix, mul, yxz } from './chrome/quat';
 import { resolve, type ChromeSettings } from './chrome/settings';
 import { HI, LO } from './chrome/range';
+import { AsciiPage, program, QUAD, target, type AsciiPageOptions, type Target } from './ascii-page';
 
-export interface Glyphs {
-  /** Font units per em, the ascender and descender, and the advance every glyph shares. */
-  em: number;
-  ascender: number;
-  descender: number;
-  advance: number;
-  /** Each character's outline as SVG path data in font units, y up. */
-  paths: Record<string, string>;
-}
+export type { Glyphs } from './ascii-page';
 
-export interface AsciiChromeOptions {
-  /** The canvas, covering the page. */
-  canvas: HTMLCanvasElement;
+export interface AsciiChromeOptions extends AsciiPageOptions {
   /** Where the logo is on the page: a square, in CSS pixels. */
   box: HTMLElement;
   /** The coarse layout's .chromelite, or the layout itself. */
@@ -41,22 +32,10 @@ export interface AsciiChromeOptions {
   /** A studio image, log-encoded grey (AzaUI's studios, or the CLI's). */
   studio: string | URL;
   settings?: Partial<ChromeSettings>;
-  glyphs: Glyphs;
-  /** Characters from darkest to brightest; the field uses the first `fieldLevels`. */
-  ramp: string;
-  fieldLevels?: number;
-  /** A cell in CSS pixels, rounded to whole device pixels, and the font size in CSS pixels. */
-  cell: [number, number];
-  fontSize: number;
   /** Below this brightness a cell is the field's. */
   threshold?: number;
   /** The logo's characters this much brighter than the render. */
   gain?: number;
-  /** The page's colour, and the field's characters from faint to brighter. */
-  page: string;
-  field: [string, string];
-  /** Cells per wave of the field's noise. */
-  fieldScale?: number;
   /** Drag, cursor and gyro. */
   interactive?: boolean;
 }
@@ -141,74 +120,46 @@ uniform sampler2D logs;
 out vec4 color;
 void main() { color = vec4(exp2(${LO.toFixed(1)} + texelFetch(logs, ivec2(gl_FragCoord.xy), 0).r * ${(HI - LO).toFixed(1)}), 0.0, 0.0, 1.0); }`;
 
-const QUAD = `#version 300 es
-in vec2 corner;
-void main() { gl_Position = vec4(corner, 0.0, 1.0); }`;
-
 const CELLS = `#version 300 es
 precision highp float;
-uniform sampler2D logo;
+uniform highp sampler2D logo, field;
 uniform vec4 box;
 uniform vec2 cell;
-uniform float threshold, gain, levels, fieldLevels, fieldScale;
-uniform vec3 dim, bright;
+uniform float threshold, gain, levels;
 out vec4 color;
-float hash(vec2 p) { p = fract(p * vec2(0.1031, 0.1030)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x); }
-float noise(vec2 p) {
-  vec2 i = floor(p), f = p - i, s = f * f * (3.0 - 2.0 * f);
-  return mix(mix(hash(i), hash(i + vec2(1, 0)), s.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), s.x), s.y);
-}
-float fbm(vec2 p) { return 0.5 * noise(p) + 0.3 * noise(2.0 * p + 7.0) + 0.2 * noise(4.0 * p + 1.0); }
 void main() {
-  vec2 index = floor(gl_FragCoord.xy);
-  // The cell's light: 4 × 8 samples of the logo across it, over black.
+  // The cell's light over black: a cell is about 4 x 8 of the logo's pixels, read four at a time
+  // by the texture's filtering.
+  vec2 scale = cell / box.zw, at = floor(gl_FragCoord.xy) * scale - box.xy / box.zw;
   vec3 c = vec3(0.0);
-  for (int y = 0; y < 8; y++) for (int x = 0; x < 4; x++) {
-    vec2 at = ((index + (vec2(x, y) + 0.5) / vec2(4.0, 8.0)) * cell - box.xy) / box.zw;
-    if (all(greaterThanEqual(at, vec2(0.0))) && all(lessThan(at, vec2(1.0)))) c += texture(logo, vec2(at.x, 1.0 - at.y)).rgb;
+  if (all(greaterThan(at + scale, vec2(0.0))) && all(lessThan(at, vec2(1.0)))) {
+    for (int y = 0; y < 4; y++) for (int x = 0; x < 2; x++) {
+      vec2 p = at + (vec2(x, y) + 0.5) / vec2(2.0, 4.0) * scale;
+      if (all(greaterThanEqual(p, vec2(0.0))) && all(lessThan(p, vec2(1.0)))) c += textureLod(logo, vec2(p.x, 1.0 - p.y), 0.0).rgb;
+    }
+    c /= 8.0;
   }
-  c /= 32.0;
   float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
-  if (l >= threshold) {
-    color = vec4(min(c * gain, 1.0), min(floor(l * levels), levels - 1.0) / 255.0);
-  } else {
-    float n = fbm(index / fieldScale);
-    color = vec4(mix(dim, bright, n), min(floor(n * 0.9 * fieldLevels), fieldLevels - 1.0) / 255.0);
-  }
-}`;
-
-const SCREEN = `#version 300 es
-precision highp float;
-precision highp usampler2D;
-uniform sampler2D cells, atlas;
-uniform vec2 cellPixels;
-uniform float height;
-uniform vec3 page;
-out vec4 color;
-void main() {
-  vec2 p = vec2(gl_FragCoord.x, height - gl_FragCoord.y);
-  ivec2 index = ivec2(floor(p / cellPixels));
-  vec4 c = texelFetch(cells, index, 0);
-  float glyph = floor(c.a * 255.0 + 0.5);
-  ivec2 inside = ivec2(p - vec2(index) * cellPixels);
-  float ink = texelFetch(atlas, ivec2(int(glyph * cellPixels.x) + inside.x, inside.y), 0).r;
-  color = vec4(mix(page, c.rgb, ink), 1.0);
+  if (l >= threshold) color = vec4(min(c * gain, 1.0), min(floor(l * levels), levels - 1.0) / 255.0);
+  else color = texelFetch(field, ivec2(gl_FragCoord.xy), 0);
 }`;
 
 export class AsciiChrome {
   /** Settles once the first frame is on the canvas. */
   readonly ready: Promise<void>;
+  private page: AsciiPage;
   private gl: WebGL2RenderingContext;
   private settings: ChromeSettings;
   private motion = new Motion();
+  /** Where the box is, read when the page resizes: never in a frame. */
+  private boxRect = new DOMRect();
   private frame = 0;
   private stopped = false;
   private cleanup: (() => void)[] = [];
 
   constructor(private o: AsciiChromeOptions) {
-    const gl = o.canvas.getContext('webgl2', { alpha: false, antialias: false, depth: false, premultipliedAlpha: false, powerPreference: 'high-performance' });
-    if (!gl) throw new Error('AsciiChrome needs WebGL2');
-    this.gl = gl;
+    this.page = new AsciiPage(o);
+    this.gl = this.page.gl;
     this.settings = resolve(o.settings);
     this.ready = this.start();
   }
@@ -220,22 +171,14 @@ export class AsciiChrome {
   }
 
   private async start() {
-    const { gl, o } = this;
+    const { gl, o, page } = this;
     // Flipped as it decodes (WebGL ignores UNPACK_FLIP_Y for bitmaps), so the bottom row is v = 0, as three.js has it.
     const studioBitmap = fetch(o.studio).then((r) => r.blob()).then((b) => createImageBitmap(b, { colorSpaceConversion: 'none', premultiplyAlpha: 'none', imageOrientation: 'flipY' }));
     const layout = typeof o.layout === 'string' || o.layout instanceof URL ? loadLite(o.layout) : o.layout;
 
     // Programs compile while the files arrive.
-    const shade = program(gl, VERTEX, SHADE), cellsProgram = program(gl, QUAD, CELLS), screen = program(gl, QUAD, SCREEN);
-    const locations = new Map<string, WebGLUniformLocation | null>();
-    const at = (p: WebGLProgram, name: string) => {
-      const key = `${p === shade ? 0 : p === cellsProgram ? 1 : 2}${name}`;
-      if (!locations.has(key)) locations.set(key, gl.getUniformLocation(p, name));
-      return locations.get(key)!;
-    };
-    const quad = gl.createBuffer();
-    gl.bindBuffer(gl.ARRAY_BUFFER, quad);
-    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+    const attributes = ['position', 'bevel', 'lean'];
+    const shade = program(gl, VERTEX, SHADE, attributes), cells = program(gl, QUAD, CELLS), decode = program(gl, QUAD, DECODE);
 
     // The mesh: positions and normals from the bevel, the front, back and walls.
     const l = await layout;
@@ -247,7 +190,7 @@ export class AsciiChrome {
       const buffer = gl.createBuffer();
       gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
       gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
-      const at = gl.getAttribLocation(shade, name);
+      const at = attributes.indexOf(name);
       gl.enableVertexAttribArray(at);
       gl.vertexAttribPointer(at, size, gl.FLOAT, false, 0, 0);
     }
@@ -280,13 +223,10 @@ export class AsciiChrome {
       gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
       gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, light, 0);
       if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE) {
-        const decode = program(gl, QUAD, DECODE);
-        gl.viewport(0, 0, studioWidth, studioWidth / 2);
-        gl.useProgram(decode);
-        bindQuad(gl, decode, quad);
+        gl.useProgram(decode.use());
         gl.activeTexture(gl.TEXTURE0);
         gl.bindTexture(gl.TEXTURE_2D, studio);
-        gl.drawArrays(gl.TRIANGLES, 0, 3);
+        page.pass({ framebuffer: fb, width: studioWidth, height: studioWidth / 2 });
         gl.bindTexture(gl.TEXTURE_2D, light);
         gl.generateMipmap(gl.TEXTURE_2D);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
@@ -294,7 +234,6 @@ export class AsciiChrome {
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
         gl.deleteTexture(studio);
-        gl.deleteProgram(decode);
         studioTexture = light;
         linear = true;
       } else gl.deleteTexture(light);
@@ -302,95 +241,64 @@ export class AsciiChrome {
       gl.deleteFramebuffer(fb);
     }
 
-    // Sizes, redone on resize: the canvas in device pixels, whole-pixel cells, the logo's target.
-    let logoTarget: Target | undefined, cellTarget: Target | undefined, atlas: WebGLTexture | undefined;
-    let cellPixels: [number, number] = [1, 1], cols = 1, rows = 1, ratio = 1;
-    const size = () => {
-      ratio = Math.min(devicePixelRatio || 1, 3);
-      const w = Math.max(1, Math.round(innerWidth * ratio)), h = Math.max(1, Math.round(innerHeight * ratio));
-      o.canvas.width = w; o.canvas.height = h;
-      cellPixels = [Math.max(1, Math.round(o.cell[0] * ratio)), Math.max(1, Math.round(o.cell[1] * ratio))];
-      cols = Math.ceil(w / cellPixels[0]); rows = Math.ceil(h / cellPixels[1]);
-      cellTarget = target(gl, cols, rows, false, cellTarget);
-      const box = o.box.getBoundingClientRect();
-      const side = Math.max(16, Math.round(box.width / 1.6));
-      logoTarget = target(gl, side, side, true, logoTarget);
-      if (atlas) gl.deleteTexture(atlas);
-      atlas = drawAtlas(gl, o, cellPixels, ratio);
-      draw();
-    };
-
     const settings = this.settings, rest = yxz(settings.pitch * (Math.PI / 180), settings.yaw * (Math.PI / 180));
     const fov = (settings.fov * Math.PI) / 180, distance = 0.6 / settings.scale / Math.sin(fov / 2);
-    const projection = perspective(fov, 1, distance / 10, distance * 10);
-    const [dim, bright] = o.field.map(rgb), page = rgb(o.page);
     let rotation = matrix(rest);
 
+    // What only a resize changes: the canvas and its cells, the logo's target, the uniforms.
+    let logo: Target | undefined;
+    const size = () => {
+      page.resize();
+      const box = (this.boxRect = o.box.getBoundingClientRect());
+      const side = Math.max(16, Math.round(box.width / 1.6));
+      logo = target(gl, side, side, true, logo);
+      gl.useProgram(cells.use());
+      gl.uniform1i(cells.at('logo'), 0);
+      gl.uniform1i(cells.at('field'), 1);
+      gl.uniform4f(cells.at('box'), box.left, box.top, box.width, box.height);
+      gl.uniform2f(cells.at('cell'), page.cellPixels[0] / page.ratio, page.cellPixels[1] / page.ratio);
+      gl.uniform1f(cells.at('threshold'), o.threshold ?? 0.08);
+      gl.uniform1f(cells.at('gain'), o.gain ?? 1.25);
+      gl.uniform1f(cells.at('levels'), o.ramp.length);
+      draw();
+    };
+    gl.useProgram(shade.use());
+    gl.uniformMatrix4fv(shade.at('projection'), false, perspective(fov, 1, distance / 10, distance * 10));
+    gl.uniform1i(shade.at('studio'), 0);
+    gl.uniform1i(shade.at('linear'), linear ? 1 : 0);
+    for (const [name, value] of Object.entries({
+      distance, studioWidth, studioLevels, exposure: settings.exposure,
+      rim: Math.min(settings.rimRadius, settings.depth / 2), rimWidth: settings.rimWidth, groove: settings.groove,
+      bevelWidth: settings.bevelWidth, curve: 1 + settings.bevelCurve, recess: settings.recess,
+    })) gl.uniform1f(shade.at(name), value);
+
     const draw = () => {
-      if (!logoTarget || !cellTarget || !atlas) return;
-      const box = o.box.getBoundingClientRect();
+      if (!logo) return;
       // 1. The logo.
-      gl.bindFramebuffer(gl.FRAMEBUFFER, logoTarget.framebuffer);
-      gl.viewport(0, 0, logoTarget.width, logoTarget.height);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, logo.framebuffer);
+      gl.viewport(0, 0, logo.width, logo.height);
       gl.clearColor(0, 0, 0, 0);
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
       gl.enable(gl.DEPTH_TEST);
       gl.enable(gl.CULL_FACE);
-      gl.useProgram(shade);
-      gl.uniformMatrix3fv(at(shade, 'rotation'), false, rotation);
-      gl.uniformMatrix4fv(at(shade, 'projection'), false, projection);
-      gl.uniform1f(at(shade, 'distance'), distance);
-      gl.uniform1f(at(shade, 'studioWidth'), studioWidth);
-      gl.uniform1f(at(shade, 'studioLevels'), studioLevels);
-      gl.uniform1f(at(shade, 'exposure'), settings.exposure);
-      gl.uniform1i(at(shade, 'linear'), linear ? 1 : 0);
-      gl.uniform1f(at(shade, 'rim'), Math.min(settings.rimRadius, settings.depth / 2));
-      gl.uniform1f(at(shade, 'rimWidth'), settings.rimWidth);
-      gl.uniform1f(at(shade, 'groove'), settings.groove);
-      gl.uniform1f(at(shade, 'bevelWidth'), settings.bevelWidth);
-      gl.uniform1f(at(shade, 'curve'), 1 + settings.bevelCurve);
-      gl.uniform1f(at(shade, 'recess'), settings.recess);
+      gl.useProgram(shade.use());
+      gl.uniformMatrix3fv(shade.at('rotation'), false, rotation);
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, studioTexture);
       gl.bindVertexArray(vao);
       gl.drawElements(gl.TRIANGLES, index.length, gl.UNSIGNED_INT, 0);
-      gl.bindVertexArray(null);
       gl.disable(gl.DEPTH_TEST);
       gl.disable(gl.CULL_FACE);
+      // Nothing reads its depth again: a tiled GPU need not store it.
+      gl.invalidateFramebuffer(gl.FRAMEBUFFER, [gl.DEPTH_ATTACHMENT]);
 
-      // 2. The cells.
-      gl.bindFramebuffer(gl.FRAMEBUFFER, cellTarget.framebuffer);
-      gl.viewport(0, 0, cols, rows);
-      gl.useProgram(cellsProgram);
-      bindQuad(gl, cellsProgram, quad);
-      gl.bindTexture(gl.TEXTURE_2D, logoTarget.texture);
-      gl.uniform4f(at(cellsProgram, 'box'), box.left, box.top, box.width, box.height);
-      gl.uniform2f(at(cellsProgram, 'cell'), cellPixels[0] / ratio, cellPixels[1] / ratio);
-      gl.uniform1f(at(cellsProgram, 'threshold'), o.threshold ?? 0.08);
-      gl.uniform1f(at(cellsProgram, 'gain'), o.gain ?? 1.25);
-      gl.uniform1f(at(cellsProgram, 'levels'), o.ramp.length);
-      gl.uniform1f(at(cellsProgram, 'fieldLevels'), o.fieldLevels ?? 4);
-      gl.uniform1f(at(cellsProgram, 'fieldScale'), o.fieldScale ?? 10);
-      gl.uniform3fv(at(cellsProgram, 'dim'), dim);
-      gl.uniform3fv(at(cellsProgram, 'bright'), bright);
-      gl.drawArrays(gl.TRIANGLES, 0, 3);
-
-      // 3. The screen.
-      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-      gl.viewport(0, 0, o.canvas.width, o.canvas.height);
-      gl.useProgram(screen);
-      bindQuad(gl, screen, quad);
-      gl.uniform1i(at(screen, 'cells'), 0);
-      gl.uniform1i(at(screen, 'atlas'), 1);
-      gl.activeTexture(gl.TEXTURE0);
-      gl.bindTexture(gl.TEXTURE_2D, cellTarget.texture);
+      // 2. The cells, and 3. the screen.
+      gl.useProgram(cells.use());
       gl.activeTexture(gl.TEXTURE1);
-      gl.bindTexture(gl.TEXTURE_2D, atlas);
+      gl.bindTexture(gl.TEXTURE_2D, page.field);
       gl.activeTexture(gl.TEXTURE0);
-      gl.uniform2f(at(screen, 'cellPixels'), cellPixels[0], cellPixels[1]);
-      gl.uniform1f(at(screen, 'height'), o.canvas.height);
-      gl.uniform3fv(at(screen, 'page'), page);
-      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      gl.bindTexture(gl.TEXTURE_2D, logo.texture);
+      page.draw();
     };
 
     size();
@@ -418,13 +326,13 @@ export class AsciiChrome {
   private listen() {
     const { o, motion, settings } = this;
     const inside = (e: PointerEvent) => {
-      const r = o.box.getBoundingClientRect();
+      const r = this.boxRect;
       return e.clientX >= Math.max(0, r.left) && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
     };
     let dragging: { x: number; y: number } | undefined;
     let askedForMotion = false;
     const move = (e: PointerEvent) => {
-      const r = o.box.getBoundingClientRect();
+      const r = this.boxRect;
       if (e.pointerType === 'mouse') motion.pointer((e.clientX - (r.left + r.width / 2)) / (innerWidth / 2), (e.clientY - (r.top + r.height / 2)) / (innerHeight / 2), settings);
       if (dragging) {
         motion.drag(e.clientX - dragging.x, e.clientY - dragging.y, Math.min(r.width, r.height));
@@ -484,85 +392,7 @@ function position(l: MeshLayout) {
   return (2 * l.x.length + 2 * walls) * 3;
 }
 
-interface Target { framebuffer: WebGLFramebuffer; texture: WebGLTexture; depth?: WebGLRenderbuffer; width: number; height: number }
-
-/** A colour target (RGBA8, linear filtering), with depth if asked; the old one freed. */
-function target(gl: WebGL2RenderingContext, width: number, height: number, depth: boolean, old?: Target): Target {
-  if (old) {
-    if (old.width === width && old.height === height) return old;
-    gl.deleteFramebuffer(old.framebuffer); gl.deleteTexture(old.texture); if (old.depth) gl.deleteRenderbuffer(old.depth);
-  }
-  const texture = gl.createTexture()!;
-  gl.bindTexture(gl.TEXTURE_2D, texture);
-  gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, width, height);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-  const framebuffer = gl.createFramebuffer()!;
-  gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
-  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
-  let renderbuffer: WebGLRenderbuffer | undefined;
-  if (depth) {
-    renderbuffer = gl.createRenderbuffer()!;
-    gl.bindRenderbuffer(gl.RENDERBUFFER, renderbuffer);
-    gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, width, height);
-    gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, renderbuffer);
-  }
-  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-  return { framebuffer, texture, depth: renderbuffer, width, height };
-}
-
-/** Every character of the ramp in a row, a cell each, filled from its outline at the cell's size. */
-function drawAtlas(gl: WebGL2RenderingContext, o: AsciiChromeOptions, [w, h]: [number, number], ratio: number) {
-  const { glyphs, ramp, fontSize } = o;
-  const canvas = new OffscreenCanvas(w * ramp.length, h);
-  const g = canvas.getContext('2d')!;
-  const scale = (fontSize * ratio) / glyphs.em;
-  // The em box centred in the cell's height, the glyph in its width.
-  const baseline = (h - (glyphs.ascender - glyphs.descender) * scale) / 2 + glyphs.ascender * scale;
-  const left = (w - glyphs.advance * scale) / 2;
-  // White on black: the red channel is each pixel's coverage.
-  g.fillStyle = '#000';
-  g.fillRect(0, 0, canvas.width, canvas.height);
-  g.fillStyle = '#fff';
-  [...ramp].forEach((ch, i) => {
-    const d = glyphs.paths[ch];
-    if (!d) return;
-    g.setTransform(scale, 0, 0, -scale, i * w + left, baseline);
-    g.fill(new Path2D(d));
-  });
-  const texture = gl.createTexture()!;
-  gl.bindTexture(gl.TEXTURE_2D, texture);
-  gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, gl.RED, gl.UNSIGNED_BYTE, canvas.transferToImageBitmap());
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-  return texture;
-}
-
-function program(gl: WebGL2RenderingContext, vertex: string, fragment: string) {
-  const p = gl.createProgram()!;
-  for (const [type, source] of [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, fragment]] as const) {
-    const s = gl.createShader(type)!;
-    gl.shaderSource(s, source);
-    gl.compileShader(s);
-    gl.attachShader(p, s);
-  }
-  gl.linkProgram(p);
-  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(`AsciiChrome: ${gl.getProgramInfoLog(p)}`);
-  return p;
-}
-
-function bindQuad(gl: WebGL2RenderingContext, p: WebGLProgram, quad: WebGLBuffer | null) {
-  gl.bindBuffer(gl.ARRAY_BUFFER, quad);
-  const at = gl.getAttribLocation(p, 'corner');
-  gl.enableVertexAttribArray(at);
-  gl.vertexAttribPointer(at, 2, gl.FLOAT, false, 0, 0);
-}
-
 function perspective(fov: number, aspect: number, near: number, far: number) {
   const f = 1 / Math.tan(fov / 2), nf = 1 / (near - far);
   return new Float32Array([f / aspect, 0, 0, 0, 0, f, 0, 0, 0, 0, (far + near) * nf, -1, 0, 0, 2 * far * near * nf, 0]);
 }
-
-const rgb = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
