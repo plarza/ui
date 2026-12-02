@@ -150,6 +150,12 @@ zooms (`plot`). An app says what zone its times are in with `configureAxis`, and
 <EditDock />
 ```
 
+A board can instead draw its cards from a library: pass `library`, the kinds of card it offers
+(each with its size and the settings it asks for, such as which host), and `card`, which draws one
+from its id, kind and settings. While arranging, the dock's Add card opens the library, any kind can
+be added as often as wanted, each with settings of its own, and each card has a button that takes
+it off. The account's cards and their settings are kept with its layout.
+
 A card sits in its cell on screens 1000 px and wider, and in a single column below that. Every
 card has a button that fills the screen with it (Escape leaves); with `opens`, a click anywhere
 on it that isn't on a control does the same. Its content is told `full`, to show more then, and

@@ -12,8 +12,19 @@ export const COLS = 24;
 /** A card's cell: COLS columns across, rows of ROW px down. */
 export type Rect = { x: number; y: number; w: number; h: number };
 export type Layout = Record<string, Rect>;
-/** A board's layout: a preset by name, followed as presets are refined, or cells of the account's own. */
-export type BoardLayout = { preset: string } | { cards: Layout };
+/** A card on a board that draws its cards from a library: which kind it is, and its settings
+ *  (the host it shows, say). Several cards may be of one kind, each with settings of its own. */
+export type Item = { kind: string; config?: Record<string, string> };
+export type Items = Record<string, Item>;
+/** A board's layout: a preset by name, followed as presets are refined, or cells of the account's
+ *  own (and, on a board with a library, the cards the account picked). */
+export type BoardLayout = { preset: string } | { cards: Layout; items?: Items };
+/** One kind of card a board's library offers. `size` is where a new one starts, [w, h] in cells;
+ *  each of `options` is a setting asked for when one is added (pick a host, say). */
+export type Kind = {
+  kind: string; title: string; about?: string; group?: string; size: [w: number, h: number];
+  options?: { key: string; label: string; choices: { value: string; label: string }[] }[];
+};
 /** Where the app keeps each page's layout for the account. `get` is read reactively, so it
  *  answers from the app's own state; `keep` resolves once the layout is kept (null forgets it). */
 export type LayoutStore = { get(page: string): BoardLayout | undefined; keep(page: string, layout: BoardLayout | null): Promise<void> };
@@ -22,8 +33,9 @@ export const ROW = 10;
 const STEP_Y = 5;
 const MIN = { w: 2, h: 10 };
 export const WIDE = "(min-width: 1000px)";
-/** A preset's cells: [x, y, w, h]. */
-export type Cell = [x: number, y: number, w: number, h: number];
+/** A preset's cells: [x, y, w, h], and on a board with a library, the card's settings. A card's id
+ *  is its kind, or its kind and a name after a colon for a second of a kind ("host:azalab-1"). */
+export type Cell = [x: number, y: number, w: number, h: number] | [x: number, y: number, w: number, h: number, config: Record<string, string>];
 export type Presets = Record<string, Record<string, Cell>>;
 
 const snapY = (v: number) => Math.round(v / STEP_Y) * STEP_Y;
@@ -56,6 +68,10 @@ export class Board {
   readonly presets: Presets;
   readonly fallback: string;
   readonly store: LayoutStore;
+  /** The kinds of card this board offers, or null for a board of the page's own cards. */
+  readonly library: Kind[] | null;
+  /** Whether the library is open, to add a card from. */
+  adding = $state(false);
   el: HTMLElement | null = null;
   width = $state(0);
   wide = $state(false);
@@ -64,15 +80,19 @@ export class Board {
   failed = $state("");
   confirming = $state<string | null>(null);
   draft = $state<Layout | null>(null);
+  /** The cards picked, while a board with a library is edited. */
+  draftItems = $state<Items | null>(null);
   gesture = $state<Gesture | null>(null);
   ids = $state<string[]>([]);
   /** The preset the draft started from, while it is left as it is. */
   private basePreset = $state<string | null>(null);
   private base = $state<Layout | null>(null);
+  private baseItems = $state<Items | null>(null);
   private stop: (() => void) | null = null;
 
-  constructor(page: string, presets: Presets, fallback: string, store: LayoutStore) {
+  constructor(page: string, presets: Presets, fallback: string, store: LayoutStore, library: Kind[] | null = null) {
     this.store = store;
+    this.library = library;
     this.page = page;
     this.presets = presets;
     this.fallback = fallback;
@@ -81,9 +101,23 @@ export class Board {
   get names() { return Object.keys(this.presets); }
   /** Changed by hand since it was a preset: only then does choosing another ask first. */
   get edited() {
-    const key = (l: Layout | null) => JSON.stringify(Object.entries(l ?? {}).sort(([a], [b]) => a.localeCompare(b)));
-    return !this.base || key(this.draft) !== key(this.base);
+    const key = (l: object | null) => JSON.stringify(Object.entries(l ?? {}).sort(([a], [b]) => a.localeCompare(b)));
+    return !this.base || key(this.draft) !== key(this.base) || key(this.draftItems) !== key(this.baseItems);
   }
+  /** A preset's cards, by id. */
+  presetItems(name: string): Items {
+    const out: Items = {};
+    for (const [id, c] of Object.entries(this.presets[name] ?? {})) out[id] = { kind: id.split(":")[0], ...(c[4] ? { config: c[4] } : {}) };
+    return out;
+  }
+  /** On a board with a library, the cards on it: the draft's while editing, else the account's, or
+   *  its preset's. Each is drawn by the page from its kind and settings. */
+  readonly items = $derived.by((): Items => {
+    if (this.draftItems) return this.draftItems;
+    const chosen = this.store.get(this.page);
+    if (chosen && "cards" in chosen) return chosen.items ?? Object.fromEntries(Object.keys(chosen.cards).map((id) => [id, { kind: id.split(":")[0] }]));
+    return this.presetItems(this.current ?? this.fallback);
+  });
   /** The preset in use, or null for cells of the account's own. */
   get current(): string | null {
     if (this.editing) return this.edited ? null : this.basePreset;
@@ -97,7 +131,7 @@ export class Board {
     const p = this.presets[name] ?? {};
     const out: Layout = {};
     let bottom = Math.max(0, ...Object.values(p).map(([, y, , h]) => y + h));
-    for (const id of this.ids) {
+    for (const id of this.library ? Object.keys(p) : this.ids) {
       const c = p[id];
       if (c) out[id] = { x: c[0], y: c[1], w: c[2], h: c[3] };
       else { out[id] = { x: 0, y: bottom, w: COLS, h: 40 }; bottom += 40; }
@@ -109,8 +143,9 @@ export class Board {
     const chosen = this.store.get(this.page);
     const base = this.draft ?? (chosen && "cards" in chosen ? chosen.cards : this.preset(this.current ?? this.fallback));
     const out: Layout = {};
-    let bottom = Math.max(0, ...this.ids.filter((k) => base[k]).map((k) => base[k].y + base[k].h));
-    for (const id of this.ids) {
+    const ids = this.library ? Object.keys(this.items) : this.ids;
+    let bottom = Math.max(0, ...ids.filter((k) => base[k]).map((k) => base[k].y + base[k].h));
+    for (const id of ids) {
       if (base[id]) out[id] = base[id];
       else { out[id] = { x: 0, y: bottom, w: COLS, h: 40 }; bottom += 40; }
     }
@@ -156,7 +191,9 @@ export class Board {
     this.confirming = null;
     const preset = this.current;
     this.draft = settle(this.layout);
+    if (this.library) this.draftItems = structuredClone($state.snapshot(this.items) as Items);
     this.base = preset ? this.draft : null;
+    this.baseItems = preset ? this.draftItems : null;
     this.basePreset = preset;
     this.editing = true;
   }
@@ -167,21 +204,52 @@ export class Board {
   apply(name: string) {
     this.confirming = null;
     this.draft = this.preset(name);
+    if (this.library) this.draftItems = this.presetItems(name);
     this.base = this.draft;
+    this.baseItems = this.draftItems;
     this.basePreset = name;
   }
   cancel() {
     this.stop?.();
     this.confirming = null;
     this.editing = false;
+    this.adding = false;
     this.draft = null;
+    this.draftItems = null;
     this.gesture = null;
     this.failed = "";
   }
   /** Keeps the draft: by the preset's name while it is left as it is, else its cells. */
   async save() {
     if (!this.draft) return this.cancel();
-    await this.keeping(() => this.store.keep(this.page, !this.edited && this.basePreset ? { preset: this.basePreset } : { cards: $state.snapshot(this.layout) as Layout }), "save");
+    const cards = $state.snapshot(this.layout) as Layout;
+    const own: BoardLayout = this.library ? { cards, items: $state.snapshot(this.items) as Items } : { cards };
+    await this.keeping(() => this.store.keep(this.page, !this.edited && this.basePreset ? { preset: this.basePreset } : own), "save");
+  }
+  /** Adds a card of a kind from the library, with its settings, along the bottom, and opens the
+   *  board for editing if it isn't, so it can be placed and kept. */
+  add(kind: string, config?: Record<string, string>) {
+    const k = this.library?.find((x) => x.kind === kind);
+    if (!k) return;
+    if (!this.editing) this.edit();
+    const items = this.draftItems ?? {};
+    const slug = (v: string) => v.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+    let id = config && Object.keys(config).length ? `${kind}:${Object.values(config).map(slug).join("-")}` : kind;
+    for (let n = 2; items[id]; n++) id = `${id.replace(/~\d+$/, "")}~${n}`;
+    const layout = this.draft ?? {};
+    const bottom = Math.max(0, ...Object.values(layout).map((r) => r.y + r.h));
+    this.draftItems = { ...items, [id]: { kind, ...(config ? { config } : {}) } };
+    this.draft = settle({ ...layout, [id]: { x: 0, y: bottom, w: k.size[0], h: k.size[1] } });
+    this.adding = false;
+    requestAnimationFrame(() => this.el?.querySelector(`[data-card="${CSS.escape(id)}"]`)?.scrollIntoView({ behavior: "smooth", block: "center" }));
+  }
+  /** Takes a card off a board with a library. */
+  remove(id: string) {
+    if (!this.draftItems || !this.draft) return;
+    const { [id]: _, ...items } = this.draftItems;
+    const { [id]: __, ...layout } = this.draft;
+    this.draftItems = items;
+    this.draft = layout;
   }
   /** Back to the page's own layout. */
   async reset() {

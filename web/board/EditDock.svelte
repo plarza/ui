@@ -20,6 +20,7 @@
         </span>
         <i class="sep"></i>
       {/if}
+      {#if b.library}<button class="ghost" onclick={() => (b.adding = true)} disabled={b.saving}><Glyph name="plus" size={13} />Add card</button><i class="sep"></i>{/if}
       {#if b.failed}<span class="failed" role="alert">{b.failed}</span>{/if}
       <button class="ghost" onclick={() => b.choose("reset")} disabled={b.saving}><Glyph name="reset" size={13} />Reset</button>
       <button class="ghost" onclick={() => b.cancel()} disabled={b.saving}>Cancel</button>

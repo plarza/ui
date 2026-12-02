@@ -4,7 +4,7 @@
   // A bare icon that does one thing, with a finger's worth of target around it: one of the
   // board's own glyphs by name, or the app's own icon as `children`.
   let { icon, label, onclick, pressed, size = 15, title, children }: {
-    icon?: "expand" | "shrink" | "move" | "reset" | "check" | "layout"; label: string; onclick: (e: MouseEvent) => void;
+    icon?: "expand" | "shrink" | "move" | "reset" | "check" | "layout" | "close" | "plus"; label: string; onclick: (e: MouseEvent) => void;
     pressed?: boolean; size?: number; title?: string; children?: Snippet;
   } = $props();
 </script>

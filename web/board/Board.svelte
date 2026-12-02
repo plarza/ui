@@ -1,11 +1,17 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
-  import { Board, editor, provideBoard, ROW, WIDE, type LayoutStore, type Presets } from "./state.svelte.ts";
+  import { Board, editor, provideBoard, ROW, WIDE, type Item, type Kind, type LayoutStore, type Presets } from "./state.svelte.ts";
+  import Library from "./Library.svelte";
 
-  // The part of a page its cards sit in (state.svelte.ts).
-  let { page, presets, fallback, store, children }: { page: string; presets: Presets; fallback: string; store: LayoutStore; children: Snippet } = $props();
+  // The part of a page its cards sit in (state.svelte.ts). Its cards are the page's own
+  // (`children`), or with a `library`, those the account picked from it, each drawn by `card`
+  // from its id, kind and settings.
+  let { page, presets, fallback, store, library, card, children }: {
+    page: string; presets: Presets; fallback: string; store: LayoutStore;
+    library?: Kind[]; card?: Snippet<[{ id: string } & Item]>; children?: Snippet;
+  } = $props();
   // svelte-ignore state_referenced_locally
-  const board = new Board(page, presets, fallback, store);
+  const board = new Board(page, presets, fallback, store, library ?? null);
   provideBoard(board);
   let el: HTMLElement;
   $effect(() => {
@@ -17,7 +23,7 @@
     wide.addEventListener("change", follow);
     const key = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || !board.editing || board.gesture) return;
-      if (board.confirming) board.confirming = null; else board.cancel();
+      if (board.adding) board.adding = false; else if (board.confirming) board.confirming = null; else board.cancel();
     };
     window.addEventListener("keydown", key);
     return () => { wide.removeEventListener("change", follow); window.removeEventListener("keydown", key); if (editor.board === board) editor.board = null; };
@@ -31,9 +37,14 @@
 <div class="board" class:grid={board.wide} class:editing={board.editing} class:arriving bind:this={el} bind:clientWidth={board.width}
   style:--rows={board.rows} style:--row="{ROW}px">
   {#if landing}<div class="landing" style:grid-area="{landing.y + 1} / {landing.x + 1} / span {landing.h} / span {landing.w}"></div>{/if}
-  {@render children()}
+  {#if card}
+    {#each Object.entries(board.items).sort(([a], [b]) => (board.layout[a]?.y ?? 0) - (board.layout[b]?.y ?? 0) || (board.layout[a]?.x ?? 0) - (board.layout[b]?.x ?? 0)) as [id, item] (id)}
+      {@render card({ id, ...item })}
+    {/each}
+  {:else if children}{@render children()}{/if}
   {#if board.editing}<div class="room" style:grid-row="{board.rows} / span 1"></div>{/if}
 </div>
+{#if board.library && board.adding}<Library {board} />{/if}
 
 <style>
   .board { position: relative; display: flex; flex-direction: column; gap: var(--board-gap-y); min-width: 0; }

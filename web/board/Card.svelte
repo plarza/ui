@@ -67,6 +67,7 @@
     <div class="mover" role="button" tabindex="-1" aria-label="Move {title}" onpointerdown={(e) => board.grab(id, "move", e)}>
       <span class="grip"><Glyph name="move" size={13} />{title}</span>
     </div>
+    {#if board.library}<button type="button" class="remove" aria-label="Remove {title}" title="Remove {title}" onclick={() => board.remove(id)} onpointerdown={(e) => e.stopPropagation()}><Glyph name="close" size={13} /></button>{/if}
     {#each edges as edge (edge)}<div class="handle {edge}" role="button" tabindex="-1" aria-label="Resize {title} {edge}" onpointerdown={(e) => board.grab(id, edge, e)}></div>{/each}
   {/if}
 </section>
@@ -123,6 +124,9 @@
   @media (hover: hover) { .mover:hover { box-shadow: inset 0 0 0 1.5px var(--text-3); } }
   .held .mover { cursor: grabbing; }
   .grip { display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 15px; border-radius: var(--r-pill); background: var(--accent); color: var(--on-accent); font-size: var(--t-sm); font-weight: 500; pointer-events: none; }
+  .remove { position: absolute; top: 10px; right: 10px; z-index: 10; display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 50%;
+    background: var(--accent); color: var(--on-accent); cursor: pointer; box-shadow: 0 4px 14px rgb(0 0 0 / 0.2); transition: scale var(--fast) var(--ease); }
+  .remove:active { scale: 0.92; }
   .handle { position: absolute; z-index: 9; display: grid; place-items: center; touch-action: none; }
   .handle::after { content: ""; display: block; border-radius: 999px; background: var(--accent); box-shadow: 0 0 0 2px var(--surface); transition: transform var(--fast) ease; }
   .handle:hover::after { transform: scale(1.25); }
