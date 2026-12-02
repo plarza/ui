@@ -77,6 +77,8 @@ export type Options = {
 };
 
 const AXIS = 28, LEAST = 8;
+/** The latest value's ring is 8 px across from its centre: room kept for it at either edge. */
+const RING = 11;
 const fmt = (t: number, o: Intl.DateTimeFormatOptions) => new Date(t).toLocaleString("en-US", { timeZone: axis.zone(), hour12: false, ...o });
 /** A moment (ms) in the site's clock: Nov 11, 07:57 (07:57:09 with `seconds`). */
 export const timeLabel = (t: number, seconds = false) => fmt(t, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", ...(seconds ? { second: "2-digit" } : {}) });
@@ -160,7 +162,10 @@ export function plot(el: HTMLElement, o: Options) {
   };
   const x = (i: number) => ((i - shown.from) / (shown.to - shown.from)) * W;
   const at = (t: number) => x(slotOf(t));
-  const y = (v: number) => { const t = pad.top * H, b = H * (1 - pad.bottom); return b - ((v - lo) / (hi - lo)) * (b - t); };
+  // The room above and below the values: the share asked for, and never less than the latest
+  // value's ring and the scale's numbers need, however short the chart.
+  const above = () => Math.max(pad.top * H, RING), below = () => H - Math.max(pad.bottom * H, RING);
+  const y = (v: number) => { const t = above(), b = below(); return b - ((v - lo) / (hi - lo)) * (b - t); };
   const dx = () => W / (shown.to - shown.from);
 
   function scale() {
@@ -313,7 +318,7 @@ export function plot(el: HTMLElement, o: Options) {
       const steps = !!main.steps;
       // Filled under with its own colour, fading out, unless it is filled against a base instead.
       const area = main.area ?? (main.color && !o.baseline ? { top: alpha(main.color, 0.24), bottom: alpha(main.color, 0) } : null);
-      if (area && fillTo(bx, main.values, a, b, steps, H)) { bx.fillStyle = fade(pad.top * H, H, area.top, area.bottom); bx.fill(); }
+      if (area && fillTo(bx, main.values, a, b, steps, H)) { bx.fillStyle = fade(above(), H, area.top, area.bottom); bx.fill(); }
       shade(main.values, steps);
       for (const l of o.lines ?? []) {
         bx.beginPath();
@@ -423,7 +428,7 @@ export function plot(el: HTMLElement, o: Options) {
         const ends = trace(tx, main.values, measured.a, measured.b, !!main.steps, true);
         if (ends) {
           tx.lineTo(ends.last, H); tx.lineTo(ends.first, H); tx.closePath();
-          const f = tx.createLinearGradient(0, pad.top * H, 0, H); f.addColorStop(0, alpha(colour, 0.32)); f.addColorStop(1, alpha(colour, 0.02));
+          const f = tx.createLinearGradient(0, above(), 0, H); f.addColorStop(0, alpha(colour, 0.32)); f.addColorStop(1, alpha(colour, 0.02));
           tx.fillStyle = f; tx.fill();
         }
         tx.restore();
