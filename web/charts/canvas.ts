@@ -54,8 +54,9 @@ export function surface(el: HTMLElement, onsize: (w: number, h: number) => void,
   const ctx = canvas.getContext("2d")!;
   let w = 0, h = 0;
   const size = () => {
-    const r = el.getBoundingClientRect(), d = Math.max(1, window.devicePixelRatio || 1);
-    const nw = Math.round(r.width), nh = Math.round(r.height);
+    // Its own size, not as a transform shows it (a scaled preview), so type keeps its size.
+    const d = Math.max(1, window.devicePixelRatio || 1);
+    const nw = Math.round(el.clientWidth), nh = Math.round(el.clientHeight);
     if (nw === w && nh === h) return;
     w = nw; h = nh;
     canvas.width = Math.round(w * d); canvas.height = Math.round(h * d);

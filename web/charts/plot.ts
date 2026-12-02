@@ -217,8 +217,9 @@ export function plot(el: HTMLElement, o: Options) {
   }
 
   function size() {
-    const r = el.getBoundingClientRect(), d = Math.max(1, window.devicePixelRatio || 1);
-    cw = Math.round(r.width); ch = Math.round(r.height);
+    // Its own size, not as a transform shows it (a scaled preview), so type keeps its size.
+    const d = Math.max(1, window.devicePixelRatio || 1);
+    cw = Math.round(el.clientWidth); ch = Math.round(el.clientHeight);
     for (const c of [base, top]) { c.width = Math.round(cw * d); c.height = Math.round(ch * d); c.getContext("2d")!.setTransform(d, 0, 0, d, 0, 0); }
   }
 
@@ -548,8 +549,7 @@ export function plot(el: HTMLElement, o: Options) {
 
   // Each size the chart takes shows the same window again.
   const sized = new ResizeObserver(() => {
-    const r = el.getBoundingClientRect();
-    if (Math.round(r.width) === cw && Math.round(r.height) === ch) return;
+    if (Math.round(el.clientWidth) === cw && Math.round(el.clientHeight) === ch) return;
     size(); placed = false; draw();
   });
   sized.observe(el);
