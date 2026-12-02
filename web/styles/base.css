@@ -66,7 +66,7 @@ a, button, img { -webkit-touch-callout: none; }
 .tag.win { background: var(--gain-bg); color: var(--gain); }
 
 /* Tables: right-aligned figures, left-aligned words. The headings are small capitals over a
-   hairline, a hairline runs between rows, and a row that opens something lights up whole
+   hairline, a hairline runs straight between rows, and a lit row (class lit) is filled
    and round. Edge to edge in its card, a table is inset by --table-inset so the lit row has room
    to be round. */
 table { width: calc(100% - 2 * var(--table-inset)); margin-inline: var(--table-inset); border-collapse: separate; border-spacing: 0; }
@@ -79,8 +79,12 @@ tbody tr:first-child td { border-top-color: transparent; }
 tbody tr:nth-child(even) td { background: var(--row-zebra); }
 th { height: var(--th-h); font-size: var(--th-size); font-weight: var(--th-weight); color: var(--text-3); text-transform: var(--th-case); letter-spacing: var(--th-track); }
 thead tr:last-child th { border-bottom: 1px solid var(--line); }
-tbody td:first-child { border-radius: var(--row-radius) 0 0 var(--row-radius); }
-tbody td:last-child { border-radius: 0 var(--row-radius) var(--row-radius) 0; }
+/* Only a lit row is round, with the hairlines either side of it gone: a rounded row under a
+   hairline would curl the line up at both ends. */
+tbody tr.lit td { border-top-color: transparent; }
+tbody tr.lit + tr td { border-top-color: transparent; }
+tbody tr.lit td:first-child { border-radius: var(--row-radius) 0 0 var(--row-radius); }
+tbody tr.lit td:last-child { border-radius: 0 var(--row-radius) var(--row-radius) 0; }
 .l { text-align: left; }
 td.text { font-family: var(--sans); }
 

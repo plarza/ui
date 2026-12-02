@@ -29,7 +29,7 @@
   --th-case: uppercase;
   --th-track: 0.05em;
   --th-h: 32px;
-  --table-inset: 0px;
+  --table-inset: 6px;
   --num: var(--sans);
   --num-weight: 500;
   --fig-size: 17px;
