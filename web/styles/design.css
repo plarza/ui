@@ -1,5 +1,5 @@
-/* The parts of the design the components read as variables: cards, titles, labels, figures and
-   tables. */
+/* The parts of the design the components read as variables: cards, titles, labels, figures,
+   tables and controls. */
 :root {
   --page-bg: var(--page);
   --board-bg: transparent;
@@ -8,31 +8,42 @@
   --gap: var(--board-gap-y);
   --board-pad: 0px;
   --card-bg: var(--surface);
+  --card-fill-bg: var(--card-fill);
   --card-radius: var(--r-lg);
   --card-edge: var(--lift);
-  --card-pad: 14px;
-  --head-h: 40px;
-  --title-size: var(--t-md);
-  --title-weight: 600;
+  --card-pad: 18px;
+  --head-h: 48px;
+  --title-size: var(--t-lg);
+  --title-weight: 550;
   --title-case: none;
-  --title-track: -0.005em;
+  --title-track: -0.01em;
   --title-color: var(--text);
-  --label-size: var(--t-xs);
+  /* A figure's name: small and grey over its value. */
+  --label-size: var(--t-sm);
   --label-case: none;
   --label-track: 0;
   --label-color: var(--text-2);
+  /* A table's headings: small capitals over a hairline. */
+  --th-size: 10.5px;
+  --th-weight: 500;
+  --th-case: uppercase;
+  --th-track: 0.05em;
+  --th-h: 32px;
+  --table-inset: 0px;
   --num: var(--sans);
   --num-weight: 500;
-  --fig-size: var(--t-lg);
+  --fig-size: 17px;
   --hero-size: var(--t-hero);
   --hero-weight: 500;
-  --hero-track: -0.025em;
-  --row-h: 28px;
-  --cell-size: var(--t-sm);
+  --hero-track: -0.035em;
+  --row-h: 36px;
+  --row-radius: 12px;
+  --cell-size: var(--t-xs);
   --row-line: var(--grid);
   --row-zebra: transparent;
-  --tag-radius: var(--r-sm);
+  --tag-radius: var(--r-pill);
   --control-radius: var(--r-pill);
-  --header-bg: color-mix(in srgb, var(--page) 82%, transparent);
-  --header-line: transparent;
+  --control-h: 30px;
+  --header-bg: color-mix(in srgb, var(--page) 72%, transparent);
+  --header-line: var(--grid);
 }

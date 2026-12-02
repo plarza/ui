@@ -23,9 +23,12 @@
     return () => { wide.removeEventListener("change", follow); window.removeEventListener("keydown", key); if (editor.board === board) editor.board = null; };
   });
   const landing = $derived(board.gesture ? board.layout[board.gesture.id] : null);
+  // The page's first moment: its cards fade in one after another.
+  let arriving = $state(true);
+  $effect(() => { const t = setTimeout(() => (arriving = false), 1200); return () => clearTimeout(t); });
 </script>
 
-<div class="board" class:grid={board.wide} class:editing={board.editing} bind:this={el} bind:clientWidth={board.width}
+<div class="board" class:grid={board.wide} class:editing={board.editing} class:arriving bind:this={el} bind:clientWidth={board.width}
   style:--rows={board.rows} style:--row="{ROW}px">
   {#if landing}<div class="landing" style:grid-area="{landing.y + 1} / {landing.x + 1} / span {landing.h} / span {landing.w}"></div>{/if}
   {@render children()}
@@ -40,7 +43,19 @@
     column-gap: var(--board-gap-x); row-gap: var(--board-gap-y);
     padding: var(--board-pad); margin: calc(var(--board-pad) * -1); background: var(--board-bg);
   }
-  .board.editing { user-select: none; -webkit-user-select: none; }
-  .landing { z-index: 0; border-radius: var(--card-radius); background: color-mix(in srgb, var(--accent) 8%, transparent); outline: 1.5px dashed color-mix(in srgb, var(--accent) 50%, transparent); outline-offset: -1.5px; }
+  /* Being arranged: the grid its cards snap to, a dot at each corner of a cell. */
+  .board.editing { user-select: none; -webkit-user-select: none;
+    background-image: radial-gradient(circle, var(--text-3) 1px, transparent 1.6px);
+    background-size: calc((100% + var(--board-gap-x)) / 24) 50px; background-position: calc(var(--board-gap-x) / -2 - (100% + var(--board-gap-x)) / 48) -30px; }
+  .landing { z-index: 0; border-radius: var(--card-radius); background: var(--sunken); outline: 1.5px dashed var(--text-3); outline-offset: -1.5px; }
   .room { grid-column: 1 / -1; }
+  /* Arriving: opacity only, so nothing is ever anywhere but its place. */
+  .arriving > :global(.card) { animation: card-in 0.5s ease-out both; }
+  .arriving > :global(.card:nth-child(2)) { animation-delay: 40ms; }
+  .arriving > :global(.card:nth-child(3)) { animation-delay: 80ms; }
+  .arriving > :global(.card:nth-child(4)) { animation-delay: 120ms; }
+  .arriving > :global(.card:nth-child(5)) { animation-delay: 160ms; }
+  .arriving > :global(.card:nth-child(6)) { animation-delay: 200ms; }
+  .arriving > :global(.card:nth-child(n + 7)) { animation-delay: 240ms; }
+  @keyframes card-in { from { opacity: 0; } }
 </style>

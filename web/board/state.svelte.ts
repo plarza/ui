@@ -1,6 +1,6 @@
 // A board: a page's cards on a grid of COLS columns and ROW-pixel rows, as the account arranged
-// them (a preset by name, or cells of its own, kept by the app's LayoutStore) or as the page's
-// default preset has them. The grid is CSS's: each card sits in its cell by grid-area, so the browser lays them
+// them (a preset by name, or cells of its own, kept by the app's LayoutStore) or as the page's default preset
+// has them. The grid is CSS's: each card sits in its cell by grid-area, so the browser lays them
 // out at any width; only a card being moved or resized is placed by hand, under the pointer, while
 // the cell it will land on shows behind it and the cards in its way move down.
 //
@@ -72,10 +72,10 @@ export class Board {
   private stop: (() => void) | null = null;
 
   constructor(page: string, presets: Presets, fallback: string, store: LayoutStore) {
+    this.store = store;
     this.page = page;
     this.presets = presets;
     this.fallback = fallback;
-    this.store = store;
   }
 
   get names() { return Object.keys(this.presets); }

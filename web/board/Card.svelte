@@ -5,11 +5,13 @@
   import { layer } from "./overlay.ts";
 
   // A card: the panel every block of a page sits in. Its head is the same everywhere: the title,
-  // what it counts (`meta`), its own controls (`tools`), and a button that fills the screen with
-  // it. On a board it sits in its cell, and while the board is edited it can be moved and resized.
+  // what it counts (`meta`), a control or two (`tools`), and a button that fills the screen with
+  // it; more controls than that sit in a row under it (`bar`). On a board it sits in its cell, and while the board is edited it can be moved and resized.
   // Its content hears whether it has a size of its own to fill (fullscreen, or a cell).
-  let { id, title, label, meta, tools, tall, flush = false, opens = false, full = $bindable(false), children }: {
+  let { id, title, label, meta, tools, bar, tall, flush = false, opens = false, full = $bindable(false), children }: {
     id: string; title: string; meta?: Snippet | string; tools?: Snippet;
+    /** Its controls, when it has more than a couple: a row of their own under the head. */
+    bar?: Snippet;
     /** Its name to a screen reader, when the title alone doesn't say it (a title that changes). */
     label?: string;
     /** Its height in a single column (a phone), for a card whose content scrolls inside it. */
@@ -47,13 +49,14 @@
   style:width={held ? `${held.width}px` : undefined} style:height={held ? `${held.height}px` : undefined}
   style:--tall={tall}>
   <div class="head">
-    <h2>{title}</h2>
-    {#if typeof meta === "string"}{#if meta}<span class="meta">{meta}</span>{/if}{:else if meta}<span class="meta">{@render meta()}</span>{/if}
     <span class="tools">
       {#if tools}{@render tools()}{/if}
       <button type="button" class="ib" aria-label={full ? "Leave fullscreen" : `${title} fullscreen`} title={full ? "Leave fullscreen" : `${title} fullscreen`} aria-pressed={full} onclick={() => (full = !full)}><Glyph name={full ? "shrink" : "expand"} size={13} /></button>
     </span>
+    <h2>{title}</h2>
+    {#if typeof meta === "string"}{#if meta}<span class="meta">{meta}</span>{/if}{:else if meta}<span class="meta">{@render meta()}</span>{/if}
   </div>
+  {#if bar}<div class="bar">{@render bar()}</div>{/if}
   <div class="body" class:flush>
     <svelte:boundary onerror={(e) => console.error(`${title}:`, e)}>
       {@render children({ full, fill: full || !!cell })}
@@ -71,45 +74,55 @@
 <style>
   .card {
     position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0;
-    background: var(--card-bg); border-radius: var(--card-radius); box-shadow: var(--card-edge);
+    background: var(--card-fill-bg); border-radius: var(--card-radius); box-shadow: var(--card-edge);
   }
   /* In a single column, a card whose content scrolls is as tall as it asks. */
   .card:not(.cell):not(.full) { height: var(--tall, auto); }
   .card.cell { overflow: hidden; }
   .card.opens { cursor: pointer; }
   @media (hover: hover) { .card.opens { transition: box-shadow var(--fast) ease; } .card.opens:hover { box-shadow: var(--card-edge), 0 0 0 1px color-mix(in srgb, var(--text-3) 45%, transparent); } }
-  .ib { position: relative; display: grid; place-items: center; flex: none; width: 26px; height: 26px; padding: 0; border: 0; border-radius: var(--r-sm); background: none; color: var(--text-3); cursor: pointer; transition: color var(--fast) ease, background-color var(--fast) ease, scale var(--fast) var(--ease); }
-  .ib::after { content: ""; position: absolute; inset: -6px; }
+  .ib { position: relative; display: grid; place-items: center; flex: none; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--text-3); cursor: pointer; transition: color var(--fast) ease, background-color var(--fast) ease, scale var(--fast) var(--ease); }
+  .ib::after { content: ""; position: absolute; inset: -5px; }
   @media (hover: hover) { .ib:hover { color: var(--text); background: var(--hover); } }
   .ib:active { scale: 0.92; }
-  .ib[aria-pressed="true"] { color: var(--text); }
+  .ib[aria-pressed="true"] { color: var(--text); background: var(--hover); }
   .card.held { position: absolute; z-index: 5; box-shadow: 0 0 0 2px var(--accent), var(--pop); }
   .card.editing:not(.held) { transition: none; }
 
-  .head { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; flex: none; min-height: var(--head-h); padding: 4px calc(var(--card-pad) - 6px) 4px var(--card-pad); }
-  h2 { flex: none; font-size: var(--title-size); font-weight: var(--title-weight); text-transform: var(--title-case); letter-spacing: var(--title-track); color: var(--title-color); white-space: nowrap; }
-  .meta { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--t-xs); color: var(--text-2); font-family: var(--num); }
-  .tools { display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: 6px 10px; margin-left: auto; min-width: 0; max-width: 100%; }
+  /* The head: its controls hold the top right corner; the title and what it counts run from the
+     left, the count dropping under the title when there is no room beside it. */
+  .head { flex: none; min-height: var(--head-h); padding: 10px calc(var(--card-pad) - 8px) 6px var(--card-pad); }
+  .head::after { content: ""; display: block; clear: both; }
+  .tools { float: right; display: flex; align-items: center; gap: 4px; height: 28px; margin-left: 12px; }
+  h2 { display: inline-block; vertical-align: middle; margin-right: 8px; font-size: var(--title-size); font-weight: var(--title-weight); line-height: 28px; text-transform: var(--title-case); letter-spacing: var(--title-track); color: var(--title-color); white-space: nowrap; }
+  .meta { display: inline-block; vertical-align: middle; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--t-sm); line-height: 20px; color: var(--text-3); font-family: var(--num); }
+  .bar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; flex: none; padding: 2px var(--card-pad) 12px; }
   .body { display: flex; flex-direction: column; flex: 1; min-height: 0; padding: 0 var(--card-pad) var(--card-pad); }
-  .body.flush { padding: 0; }
+  /* Edge to edge (a table): its band of headings and its rows keep a little room to be round. */
+  .body.flush { padding: 0 0 8px; --table-inset: 8px; }
   .broken { padding: 12px 0; color: var(--text-3); font-size: var(--t-sm); }
-  .broken button { margin-left: 6px; border: 0; background: var(--sunken); border-radius: var(--r-pill); padding: 2px 10px; color: var(--text); font-size: var(--t-xs); }
+  .broken button { margin-left: 6px; border: 0; background: var(--chip); box-shadow: var(--chip-edge); border-radius: var(--r-pill); padding: 3px 11px; color: var(--text); font-size: var(--t-xs); font-weight: 500; }
 
   /* Fullscreen: over the page, under the header, the page dimmed. */
-  .scrim { position: fixed; inset: 0; z-index: 41; background: var(--scrim); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); animation: fade-in var(--med) ease-out; }
+  .scrim { position: fixed; inset: 0; z-index: 41; background: var(--scrim); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); animation: fade-in var(--med) ease-out; }
   .card.full {
-    position: fixed; z-index: 42; inset: calc(var(--header) + 8px) var(--edge-r) 16px var(--edge-l); height: auto; grid-area: auto;
-    background: var(--surface); border-radius: var(--r-xl); box-shadow: var(--pop); overflow: auto; animation: rise-in var(--med) var(--ease);
+    position: fixed; z-index: 42; inset: calc(var(--header) + 6px) var(--edge-r) 14px var(--edge-l); height: auto; grid-area: auto;
+    background: var(--card-fill-bg); border-radius: var(--r-xl); box-shadow: var(--pop); overflow: auto; animation: rise-in var(--med) var(--ease);
   }
+  .card.full .head { min-height: 60px; padding-top: 16px; }
+  .card.full h2 { font-size: var(--t-xl); }
   @media (max-width: 600px) {
     .card.full { inset: env(safe-area-inset-top, 0px) 0 0 0; border-radius: var(--r-xl) var(--r-xl) 0 0; padding-bottom: env(safe-area-inset-bottom, 0px); }
+    .card.full h2 { font-size: var(--t-lg); }
   }
 
   /* Editing: the content dimmed under a surface that moves it, handles on its edges that resize it. */
   .mover { position: absolute; inset: 0; z-index: 8; display: grid; place-items: center; cursor: grab; touch-action: none; border-radius: inherit;
-    background: color-mix(in srgb, var(--surface) 60%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text-3) 40%, transparent); }
+    background: color-mix(in srgb, var(--surface) 66%, transparent); box-shadow: inset 0 0 0 1px var(--line); backdrop-filter: blur(2px); -webkit-backdrop-filter: blur(2px);
+    transition: box-shadow var(--fast) ease; }
+  @media (hover: hover) { .mover:hover { box-shadow: inset 0 0 0 1.5px var(--text-3); } }
   .held .mover { cursor: grabbing; }
-  .grip { display: inline-flex; align-items: center; gap: 7px; padding: 6px 13px; border-radius: var(--r-pill); background: var(--accent); color: var(--on-accent); font-size: var(--t-sm); font-weight: 600; pointer-events: none; box-shadow: 0 4px 14px rgb(0 0 0 / 0.2); }
+  .grip { display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 15px; border-radius: var(--r-pill); background: var(--accent); color: var(--on-accent); font-size: var(--t-sm); font-weight: 500; pointer-events: none; }
   .handle { position: absolute; z-index: 9; display: grid; place-items: center; touch-action: none; }
   .handle::after { content: ""; display: block; border-radius: 999px; background: var(--accent); box-shadow: 0 0 0 2px var(--surface); transition: transform var(--fast) ease; }
   .handle:hover::after { transform: scale(1.25); }
