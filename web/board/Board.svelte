@@ -13,6 +13,7 @@
   // svelte-ignore state_referenced_locally
   const board = new Board(page, presets, fallback, store, library ?? null);
   provideBoard(board);
+  $effect(() => { board.library = library ?? null; });
   let el: HTMLElement;
   $effect(() => {
     board.el = el;

@@ -68,8 +68,9 @@ export class Board {
   readonly presets: Presets;
   readonly fallback: string;
   readonly store: LayoutStore;
-  /** The kinds of card this board offers, or null for a board of the page's own cards. */
-  readonly library: Kind[] | null;
+  /** The kinds of card this board offers, or null for a board of the page's own cards. Kept up
+   *  to date by the page, as a kind's choices may come from what it knows (its hosts, say). */
+  library = $state<Kind[] | null>(null);
   /** Whether the library is open, to add a card from. */
   adding = $state(false);
   el: HTMLElement | null = null;
