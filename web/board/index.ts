@@ -2,6 +2,7 @@
 export { default as Board } from "./Board.svelte";
 export { default as Card } from "./Card.svelte";
 export { default as EditDock } from "./EditDock.svelte";
+export { default as Segmented } from "./Segmented.svelte";
 export { Board as BoardState, COLS, ROW, WIDE, editor, settle, useBoard, provideBoard } from "./state.svelte.ts";
 export type { BoardLayout, Cell, Layout, LayoutStore, Presets, Rect } from "./state.svelte.ts";
 export { layer } from "./overlay.ts";

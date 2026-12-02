@@ -119,7 +119,7 @@ Jarvis's `/v1/chat` is the model.
 ## Board
 
 For the web: a page of cards an account arranges, as on Sauron's dashboard and the homelab's.
-`@aza/ui/board` has the board, the card and the dock shown while arranging; `@aza/ui/styles/`
+`@aza/ui/board` has the board, the card, the dock shown while arranging, and `Segmented`, a row of choices in a well (a range, a theme); `@aza/ui/styles/`
 has the palette and type they are drawn with (`tokens.css`, `design.css`, `base.css`).
 
 ```svelte
