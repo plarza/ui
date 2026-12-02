@@ -45,7 +45,7 @@
   {:else if children}{@render children()}{/if}
   {#if board.editing}<div class="room" style:grid-row="{board.rows} / span 1"></div>{/if}
 </div>
-{#if board.library && board.adding}<Library {board} />{/if}
+{#if board.library && board.adding}<Library {board} {card} />{/if}
 
 <style>
   .board { position: relative; display: flex; flex-direction: column; gap: var(--board-gap-y); min-width: 0; }

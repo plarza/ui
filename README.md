@@ -152,7 +152,7 @@ zooms (`plot`). An app says what zone its times are in with `configureAxis`, and
 
 A board can instead draw its cards from a library: pass `library`, the kinds of card it offers
 (each with its size and the settings it asks for, such as which host), and `card`, which draws one
-from its id, kind and settings. While arranging, the dock's Add card opens the library, any kind can
+from its id, kind and settings. While arranging, the dock's Add card opens the library as a gallery of each kind drawn live with the settings picked; any kind can
 be added as often as wanted, each with settings of its own, and each card has a button that takes
 it off. The account's cards and their settings are kept with its layout.
 
