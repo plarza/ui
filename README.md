@@ -116,6 +116,41 @@ A chat that holds up needs the server to:
 
 Jarvis's `/v1/chat` is the model.
 
+## Board
+
+For the web: a page of cards an account arranges, as on Sauron's dashboard and the homelab's.
+`@aza/ui/board` has the board, the card and the dock shown while arranging; `@aza/ui/styles/`
+has the palette and type they are drawn with (`tokens.css`, `design.css`, `base.css`).
+
+```svelte
+<script lang="ts">
+  import { Board, Card, EditDock, editor, type LayoutStore, type Presets } from "@aza/ui/board";
+  import "@aza/ui/styles/tokens.css";
+  import "@aza/ui/styles/design.css";
+  import "@aza/ui/styles/base.css";
+
+  // Each card's cell as [x, y, w, h]: 24 columns across, 10 px rows down.
+  const presets: Presets = { Default: { account: [0, 0, 12, 40], news: [12, 0, 12, 40] } };
+  // Where the account's own arrangement is kept: read from the app's state, kept by its server.
+  const store: LayoutStore = { get: (page) => layouts[page], keep: async (page, layout) => save(page, layout) };
+</script>
+
+<button onclick={() => editor.board?.edit()}>Arrange</button>
+<Board page="home" {presets} fallback="Default" {store}>
+  <Card id="account" title="Account" opens>
+    {#snippet children({ full })}{full ? "Everything about it" : "The headline"}{/snippet}
+  </Card>
+  <Card id="news" title="News">{#snippet children()}…{/snippet}</Card>
+</Board>
+<EditDock />
+```
+
+A card sits in its cell on screens 1000 px and wider, and in a single column below that. Every
+card has a button that fills the screen with it (Escape leaves); with `opens`, a click anywhere
+on it that isn't on a control does the same. Its content is told `full`, to show more then, and
+`fill`, when it has a height of its own to fill. While arranging, cards are moved and resized
+with the pointer, snap to the grid and push the ones in their way down.
+
 ## Chrome logo
 
 Any SVG as a chrome object: a rounded rim, a bevel and a flat face, lit by a studio. It comes as a SwiftUI view, a Svelte component, and a CLI that renders stills and videos. Drag it and it keeps turning, then settles; it leans toward the pointer, and on phones with the phone. With `sway` set (degrees) it also rocks on its own, as the CLI's sway video does, easing in from rest.

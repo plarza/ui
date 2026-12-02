@@ -1,0 +1,149 @@
+/* The palette: neutral greys from #707187, ink for what is selected, green and red only for
+   money, blue and pink for long and short. IBM Plex with tabular figures. The theme follows the
+   system unless one is picked: <html data-theme="system|light|dark">. */
+
+:root {
+  --sans: "IBM Plex Sans Variable", "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+
+  /* One type scale, used everywhere. */
+  --t-2xs: 10px;
+  --t-xs: 11px;
+  --t-sm: 12px;
+  --t-md: 13px;
+  --t-lg: 15px;
+  --t-xl: 20px;
+  --t-2xl: 28px;
+  --t-hero: 36px;
+
+  /* Space on a 4px step. */
+  --s1: 4px;
+  --s2: 8px;
+  --s3: 12px;
+  --s4: 16px;
+  --s5: 20px;
+  --s6: 24px;
+  --s8: 32px;
+
+  --r-xs: 4px;
+  --r-sm: 6px;
+  --r-md: 10px;
+  --r-lg: 14px;
+  --r-xl: 20px;
+  --r-pill: 999px;
+
+  --ease: cubic-bezier(0.2, 0, 0, 1);
+  --fast: 120ms;
+  --med: 200ms;
+
+  --gutter: 16px;
+  --edge-l: max(var(--gutter), env(safe-area-inset-left, 0px));
+  --edge-r: max(var(--gutter), env(safe-area-inset-right, 0px));
+  --header: calc(56px + env(safe-area-inset-top, 0px));
+  --banner: 0px;
+}
+@media (max-width: 600px) {
+  :root { --gutter: 12px; --t-hero: 30px; --header: calc(60px + env(safe-area-inset-top, 0px)); }
+}
+
+/* Light */
+:root {
+  color-scheme: light;
+  --page: #f6f6f7;
+  --surface: #ffffff;
+  --raised: #ffffff;
+  --sunken: #7071870f;
+  --hover: #70718714;
+  --press: #7071871f;
+  --text: #0b0b0d;
+  --text-2: #64657a;
+  --text-3: #8b8c9f;
+  --line: #70718726;
+  --grid: #70718714;
+  --accent: #141417;
+  --on-accent: #ffffff;
+  --gain: #008f52;
+  --loss: #d4304a;
+  --gain-bg: #00a35c1a;
+  --loss-bg: #ff3d5a17;
+  --long: #1f6fc4;
+  --short: #b83a94;
+  --long-bg: #3b9cff1f;
+  --short-bg: #f07ad024;
+  --news: #0079b4;
+  --warn: #d65a22;
+  --mark: #70718714;
+  --edge: 0 0 0 1px #7071871a;
+  --lift: 0 0 0 1px #7071871a, 0 1px 2px #1011140a, 0 2px 8px #1011140a;
+  --pop: 0 0 0 1px #70718720, 0 12px 32px #10111424, 0 2px 6px #1011140f;
+  --scrim: rgb(10 10 12 / 0.36);
+  --glass: rgb(255 255 255 / 0.72);
+}
+
+/* Dark: the same, by the system or picked. */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --page: #050506;
+  --surface: #0f0f12;
+  --raised: #18181d;
+  --sunken: #7071871a;
+  --hover: #70718724;
+  --press: #70718733;
+  --text: #f5f5f7;
+  --text-2: #8b8c9f;
+  --text-3: #666779;
+  --line: #70718738;
+  --grid: #70718720;
+  --accent: #f5f5f7;
+  --on-accent: #050506;
+  --gain: #00d67e;
+  --loss: #ff4560;
+  --gain-bg: #00c07024;
+  --loss-bg: #ff3d5a24;
+  --long: #5aa9ff;
+  --short: #f07ad0;
+  --long-bg: #5aa9ff22;
+  --short-bg: #f07ad022;
+  --news: #22b0f5;
+  --warn: #ff7a45;
+  --mark: #7071871f;
+  --edge: inset 0 0 0 1px #ffffff0d;
+  --lift: inset 0 0 0 1px #ffffff0f, 0 1px 0 #ffffff05;
+  --pop: 0 0 0 1px #70718740, 0 20px 48px #000000b3;
+  --scrim: rgb(0 0 0 / 0.55);
+  --glass: rgb(24 24 29 / 0.72);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --page: #050506;
+    --surface: #0f0f12;
+    --raised: #18181d;
+    --sunken: #7071871a;
+    --hover: #70718724;
+    --press: #70718733;
+    --text: #f5f5f7;
+    --text-2: #8b8c9f;
+    --text-3: #666779;
+    --line: #70718738;
+    --grid: #70718720;
+    --accent: #f5f5f7;
+    --on-accent: #050506;
+    --gain: #00d67e;
+    --loss: #ff4560;
+    --gain-bg: #00c07024;
+    --loss-bg: #ff3d5a24;
+    --long: #5aa9ff;
+    --short: #f07ad0;
+    --long-bg: #5aa9ff22;
+    --short-bg: #f07ad022;
+    --news: #22b0f5;
+    --warn: #ff7a45;
+    --mark: #7071871f;
+    --edge: inset 0 0 0 1px #ffffff0d;
+    --lift: inset 0 0 0 1px #ffffff0f, 0 1px 0 #ffffff05;
+    --pop: 0 0 0 1px #70718740, 0 20px 48px #000000b3;
+    --scrim: rgb(0 0 0 / 0.55);
+    --glass: rgb(24 24 29 / 0.72);
+  }
+}

@@ -1,0 +1,38 @@
+/* The parts of the design the components read as variables: cards, titles, labels, figures and
+   tables. */
+:root {
+  --page-bg: var(--page);
+  --board-bg: transparent;
+  --board-gap-x: 10px;
+  --board-gap-y: 10px;
+  --gap: var(--board-gap-y);
+  --board-pad: 0px;
+  --card-bg: var(--surface);
+  --card-radius: var(--r-lg);
+  --card-edge: var(--lift);
+  --card-pad: 14px;
+  --head-h: 40px;
+  --title-size: var(--t-md);
+  --title-weight: 600;
+  --title-case: none;
+  --title-track: -0.005em;
+  --title-color: var(--text);
+  --label-size: var(--t-xs);
+  --label-case: none;
+  --label-track: 0;
+  --label-color: var(--text-2);
+  --num: var(--sans);
+  --num-weight: 500;
+  --fig-size: var(--t-lg);
+  --hero-size: var(--t-hero);
+  --hero-weight: 500;
+  --hero-track: -0.025em;
+  --row-h: 28px;
+  --cell-size: var(--t-sm);
+  --row-line: var(--grid);
+  --row-zebra: transparent;
+  --tag-radius: var(--r-sm);
+  --control-radius: var(--r-pill);
+  --header-bg: color-mix(in srgb, var(--page) 82%, transparent);
+  --header-line: transparent;
+}

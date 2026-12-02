@@ -1,0 +1,119 @@
+/* What every page shares: the reset, type, and the few primitives that are plain CSS (a tag, a
+   tone, a table). Everything else is a component. */
+* { box-sizing: border-box; }
+html {
+  -webkit-text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
+  background: var(--page-bg);
+}
+body {
+  margin: 0;
+  min-height: 100dvh;
+  background: var(--page-bg);
+  color: var(--text);
+  font: 400 var(--t-md) / 1.45 var(--sans);
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "ss02";
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+h1, h2, h3, h4 { margin: 0; font-weight: 600; letter-spacing: -0.01em; line-height: 1.25; text-wrap: balance; }
+p { margin: 0; text-wrap: pretty; }
+a { color: inherit; text-decoration: none; }
+button, input, select, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+code, pre, kbd { font-family: var(--mono); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+::selection { background: var(--accent); color: var(--on-accent); }
+a, button, input, select, label, summary { touch-action: manipulation; }
+button, summary, th, nav, .tag, [role="tab"] { -webkit-user-select: none; user-select: none; }
+a, button, img { -webkit-touch-callout: none; }
+
+/* Inside the iOS or Android app, a long press selects nothing but what is worth copying. */
+:root[data-app] body { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+:root[data-app] :is(input, textarea, pre, code) { -webkit-user-select: text; user-select: text; }
+
+/* Tones: green and red only for money, blue and pink only for long and short. */
+.gain { color: var(--gain); }
+.loss { color: var(--loss); }
+.long { color: var(--long); }
+.short { color: var(--short); }
+.warn { color: var(--warn); }
+.muted { color: var(--text-2); }
+.faint { color: var(--text-3); }
+.num { font-family: var(--num); font-variant-numeric: tabular-nums; }
+.tk { font-weight: 600; letter-spacing: 0.01em; }
+
+/* A tag: one word in a soft pill. Long blue, short pink, worth reading in ink, a failure red. */
+.tag {
+  display: inline-flex; align-items: center; height: 18px; padding: 0 7px;
+  border-radius: var(--tag-radius); background: var(--sunken); color: var(--text-2);
+  font-size: var(--t-2xs); font-weight: 500; line-height: 1; white-space: nowrap; letter-spacing: 0.01em;
+}
+.tag.long { background: var(--long-bg); color: var(--long); }
+.tag.short { background: var(--short-bg); color: var(--short); }
+.tag.on { background: color-mix(in srgb, var(--text-3) 28%, transparent); color: var(--text); }
+.tag.bad { background: var(--loss-bg); color: var(--loss); }
+.tag.win { background: var(--gain-bg); color: var(--gain); }
+
+/* Tables: right-aligned figures, left-aligned words, a hairline (or a stripe) between rows. */
+table { width: 100%; border-collapse: collapse; }
+th, td { padding: 0 8px; text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+th:first-child, td:first-child { padding-left: var(--card-pad); }
+th:last-child, td:last-child { padding-right: var(--card-pad); }
+td { height: var(--row-h); font-size: var(--cell-size); border-top: 1px solid var(--row-line); font-family: var(--num); }
+tbody tr:first-child td { border-top-color: transparent; }
+tbody tr:nth-child(even) td { background: var(--row-zebra); }
+th { height: 26px; font-size: var(--label-size); font-weight: 500; color: var(--label-color); text-transform: var(--label-case); letter-spacing: var(--label-track); background: var(--card-bg); }
+.l { text-align: left; }
+td.text { font-family: var(--sans); }
+
+/* Scrollbars: a thin rounded thumb on no track. */
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
+::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--text-3) 35%, transparent); background-clip: padding-box; border: 3px solid transparent; border-radius: 999px; }
+::-webkit-scrollbar-thumb:hover { background-color: color-mix(in srgb, var(--text-3) 65%, transparent); }
+@supports not selector(::-webkit-scrollbar) { * { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--text-3) 40%, transparent) transparent; } }
+
+/* Fields: a soft well. Under a finger, type large enough that iOS doesn't zoom. */
+.field {
+  height: 26px; padding: 0 9px; border: 1px solid transparent; border-radius: var(--r-sm);
+  background: var(--sunken); color: var(--text); font-size: var(--t-xs); min-width: 0; width: 100%;
+}
+.field::placeholder { color: var(--text-3); }
+.field:focus { outline: none; border-color: color-mix(in srgb, var(--text-3) 70%, transparent); background: var(--surface); }
+.field.bad { border-color: var(--loss); }
+@media (pointer: coarse) {
+  .field { height: 32px; font-size: 16px; }
+  td { height: max(var(--row-h), 38px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+}
+@keyframes fade-in { from { opacity: 0; } }
+@keyframes rise-in { from { opacity: 0; transform: translateY(6px) scale(0.99); } }
+@keyframes sheet-in { from { transform: translateY(100%); } }
+@keyframes shimmer { to { transform: translateX(100%); } }
+
+/* Two control styles plain markup uses (the components have their own): a quiet pill button, and
+   a row of choices in a well (ui/Segmented is the component). */
+.ghost {
+  display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 11px;
+  border: 0; border-radius: var(--control-radius); background: var(--sunken); color: var(--text-2);
+  font-size: var(--t-xs); font-weight: 500; white-space: nowrap;
+  transition: color var(--fast) ease, background-color var(--fast) ease, scale var(--fast) var(--ease);
+}
+@media (hover: hover) { .ghost:hover:not(:disabled) { color: var(--text); background: var(--hover); } }
+.ghost:active:not(:disabled) { scale: 0.96; }
+.ghost:disabled { opacity: 0.4; cursor: default; }
+.segmented { display: inline-flex; gap: 2px; padding: 2px; border-radius: var(--control-radius); background: var(--sunken); }
+.segmented button {
+  height: 22px; padding: 0 9px; border: 0; border-radius: var(--control-radius); background: none;
+  color: var(--text-2); font-size: var(--t-xs); font-weight: 500; white-space: nowrap;
+  transition: color var(--fast) ease, background-color var(--fast) ease;
+}
+@media (hover: hover) { .segmented button:hover { color: var(--text); } }
+.segmented button.on { background: var(--accent); color: var(--on-accent); }
+select.field { padding-right: 22px; }

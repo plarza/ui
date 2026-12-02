@@ -15,7 +15,12 @@
     },
     "./ascii-page": {
       "default": "./web/ascii-page.ts"
-    }
+    },
+    "./board": {
+      "svelte": "./web/board/index.ts",
+      "default": "./web/board/index.ts"
+    },
+    "./styles/*": "./web/styles/*"
   },
   "bin": {
     "chrome-logo": "./web/cli.ts"

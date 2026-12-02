@@ -1,0 +1,125 @@
+<script lang="ts">
+  import type { Snippet } from "svelte";
+  import Glyph from "./Glyph.svelte";
+  import { provideBoard, useBoard } from "./state.svelte.ts";
+  import { layer } from "./overlay.ts";
+
+  // A card: the panel every block of a page sits in. Its head is the same everywhere: the title,
+  // what it counts (`meta`), its own controls (`tools`), and a button that fills the screen with
+  // it. On a board it sits in its cell, and while the board is edited it can be moved and resized.
+  // Its content hears whether it has a size of its own to fill (fullscreen, or a cell).
+  let { id, title, label, meta, tools, tall, flush = false, opens = false, full = $bindable(false), children }: {
+    id: string; title: string; meta?: Snippet | string; tools?: Snippet;
+    /** Its name to a screen reader, when the title alone doesn't say it (a title that changes). */
+    label?: string;
+    /** Its height in a single column (a phone), for a card whose content scrolls inside it. */
+    tall?: string;
+    /** Content edge to edge (a table), not inset. */
+    flush?: boolean;
+    /** A click anywhere on the card that isn't on a control fills the screen with it. */
+    opens?: boolean;
+    /** Filling the screen; bound by a card that shows something else then. */
+    full?: boolean;
+    children: Snippet<[{ full: boolean; fill: boolean }]>;
+  } = $props();
+  const board = useBoard();
+  provideBoard(null);
+  $effect(() => { if (board) return board.register(id); });
+  $effect(() => { if (full) return layer(() => (full = false)); });
+  $effect(() => { if (board?.editing) full = false; });
+  const cell = $derived(board?.wide ? board.layout[id] : null);
+  const held = $derived(board?.held(id) ?? null);
+  const editing = $derived(!!board?.editing && !!cell);
+  const edges = ["n", "s", "e", "w", "ne", "nw", "se", "sw"];
+  const control = "a, button, input, select, textarea, label, summary, [role=button], [data-own-click]";
+  function open(e: MouseEvent) {
+    if (!opens || full || editing || (e.target as Element).closest(control) || getSelection()?.toString()) return;
+    full = true;
+  }
+</script>
+
+{#if full}<div class="scrim" role="presentation" onclick={() => (full = false)}></div>{/if}
+<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions: the head's button does the same from the keyboard -->
+<section class="card" class:full class:cell={!!cell} class:held={!!held} class:editing class:opens={opens && !full && !editing} data-card={id} aria-label={label ?? title} onclick={open}
+  role={full ? "dialog" : undefined} aria-modal={full ? "true" : undefined}
+  style:grid-area={cell && !held ? `${cell.y + 1} / ${cell.x + 1} / span ${cell.h} / span ${cell.w}` : undefined}
+  style:left={held ? `${held.left}px` : undefined} style:top={held ? `${held.top}px` : undefined}
+  style:width={held ? `${held.width}px` : undefined} style:height={held ? `${held.height}px` : undefined}
+  style:--tall={tall}>
+  <div class="head">
+    <h2>{title}</h2>
+    {#if typeof meta === "string"}{#if meta}<span class="meta">{meta}</span>{/if}{:else if meta}<span class="meta">{@render meta()}</span>{/if}
+    <span class="tools">
+      {#if tools}{@render tools()}{/if}
+      <button type="button" class="ib" aria-label={full ? "Leave fullscreen" : `${title} fullscreen`} title={full ? "Leave fullscreen" : `${title} fullscreen`} aria-pressed={full} onclick={() => (full = !full)}><Glyph name={full ? "shrink" : "expand"} size={13} /></button>
+    </span>
+  </div>
+  <div class="body" class:flush>
+    <svelte:boundary onerror={(e) => console.error(`${title}:`, e)}>
+      {@render children({ full, fill: full || !!cell })}
+      {#snippet failed(_, retry)}<p class="broken">{title} couldn't be drawn. <button onclick={retry}>Try again</button></p>{/snippet}
+    </svelte:boundary>
+  </div>
+  {#if editing && board}
+    <div class="mover" role="button" tabindex="-1" aria-label="Move {title}" onpointerdown={(e) => board.grab(id, "move", e)}>
+      <span class="grip"><Glyph name="move" size={13} />{title}</span>
+    </div>
+    {#each edges as edge (edge)}<div class="handle {edge}" role="button" tabindex="-1" aria-label="Resize {title} {edge}" onpointerdown={(e) => board.grab(id, edge, e)}></div>{/each}
+  {/if}
+</section>
+
+<style>
+  .card {
+    position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0;
+    background: var(--card-bg); border-radius: var(--card-radius); box-shadow: var(--card-edge);
+  }
+  /* In a single column, a card whose content scrolls is as tall as it asks. */
+  .card:not(.cell):not(.full) { height: var(--tall, auto); }
+  .card.cell { overflow: hidden; }
+  .card.opens { cursor: pointer; }
+  @media (hover: hover) { .card.opens { transition: box-shadow var(--fast) ease; } .card.opens:hover { box-shadow: var(--card-edge), 0 0 0 1px color-mix(in srgb, var(--text-3) 45%, transparent); } }
+  .ib { position: relative; display: grid; place-items: center; flex: none; width: 26px; height: 26px; padding: 0; border: 0; border-radius: var(--r-sm); background: none; color: var(--text-3); cursor: pointer; transition: color var(--fast) ease, background-color var(--fast) ease, scale var(--fast) var(--ease); }
+  .ib::after { content: ""; position: absolute; inset: -6px; }
+  @media (hover: hover) { .ib:hover { color: var(--text); background: var(--hover); } }
+  .ib:active { scale: 0.92; }
+  .ib[aria-pressed="true"] { color: var(--text); }
+  .card.held { position: absolute; z-index: 5; box-shadow: 0 0 0 2px var(--accent), var(--pop); }
+  .card.editing:not(.held) { transition: none; }
+
+  .head { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; flex: none; min-height: var(--head-h); padding: 4px calc(var(--card-pad) - 6px) 4px var(--card-pad); }
+  h2 { flex: none; font-size: var(--title-size); font-weight: var(--title-weight); text-transform: var(--title-case); letter-spacing: var(--title-track); color: var(--title-color); white-space: nowrap; }
+  .meta { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--t-xs); color: var(--text-2); font-family: var(--num); }
+  .tools { display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: 6px 10px; margin-left: auto; min-width: 0; max-width: 100%; }
+  .body { display: flex; flex-direction: column; flex: 1; min-height: 0; padding: 0 var(--card-pad) var(--card-pad); }
+  .body.flush { padding: 0; }
+  .broken { padding: 12px 0; color: var(--text-3); font-size: var(--t-sm); }
+  .broken button { margin-left: 6px; border: 0; background: var(--sunken); border-radius: var(--r-pill); padding: 2px 10px; color: var(--text); font-size: var(--t-xs); }
+
+  /* Fullscreen: over the page, under the header, the page dimmed. */
+  .scrim { position: fixed; inset: 0; z-index: 41; background: var(--scrim); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); animation: fade-in var(--med) ease-out; }
+  .card.full {
+    position: fixed; z-index: 42; inset: calc(var(--header) + 8px) var(--edge-r) 16px var(--edge-l); height: auto; grid-area: auto;
+    background: var(--surface); border-radius: var(--r-xl); box-shadow: var(--pop); overflow: auto; animation: rise-in var(--med) var(--ease);
+  }
+  @media (max-width: 600px) {
+    .card.full { inset: env(safe-area-inset-top, 0px) 0 0 0; border-radius: var(--r-xl) var(--r-xl) 0 0; padding-bottom: env(safe-area-inset-bottom, 0px); }
+  }
+
+  /* Editing: the content dimmed under a surface that moves it, handles on its edges that resize it. */
+  .mover { position: absolute; inset: 0; z-index: 8; display: grid; place-items: center; cursor: grab; touch-action: none; border-radius: inherit;
+    background: color-mix(in srgb, var(--surface) 60%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text-3) 40%, transparent); }
+  .held .mover { cursor: grabbing; }
+  .grip { display: inline-flex; align-items: center; gap: 7px; padding: 6px 13px; border-radius: var(--r-pill); background: var(--accent); color: var(--on-accent); font-size: var(--t-sm); font-weight: 600; pointer-events: none; box-shadow: 0 4px 14px rgb(0 0 0 / 0.2); }
+  .handle { position: absolute; z-index: 9; display: grid; place-items: center; touch-action: none; }
+  .handle::after { content: ""; display: block; border-radius: 999px; background: var(--accent); box-shadow: 0 0 0 2px var(--surface); transition: transform var(--fast) ease; }
+  .handle:hover::after { transform: scale(1.25); }
+  .handle.n, .handle.s { left: 50%; width: 56px; height: 20px; margin-left: -28px; cursor: ns-resize; }
+  .handle.e, .handle.w { top: 50%; width: 20px; height: 56px; margin-top: -28px; cursor: ew-resize; }
+  .handle.n::after, .handle.s::after { width: 28px; height: 5px; }
+  .handle.e::after, .handle.w::after { width: 5px; height: 28px; }
+  .handle.n { top: 0; } .handle.s { bottom: 0; } .handle.e { right: 0; } .handle.w { left: 0; }
+  .handle.ne, .handle.nw, .handle.se, .handle.sw { width: 26px; height: 26px; }
+  .handle.ne::after, .handle.nw::after, .handle.se::after, .handle.sw::after { width: 11px; height: 11px; }
+  .handle.ne { top: 0; right: 0; cursor: nesw-resize; } .handle.sw { bottom: 0; left: 0; cursor: nesw-resize; }
+  .handle.nw { top: 0; left: 0; cursor: nwse-resize; } .handle.se { bottom: 0; right: 0; cursor: nwse-resize; }
+</style>
