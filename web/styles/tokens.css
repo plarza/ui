@@ -1,9 +1,8 @@
-/* The palette: neutral greys from #707187, ink for what is selected, green and red only for
+/* Sauron's palette: neutral greys from #707187, ink for what is selected, green and red only for
    money, blue and pink for long and short. Geist with tabular figures, IBM Plex Mono for code.
    Everything round: cards, pills for what is pressed. Depth is concave only: a control sits in a
-   well cut into what it is on, and what is picked in it is a flat fill, never raised. The theme
-   follows the system unless one is picked: <html data-theme="system|light|dark">. Colours are hex
-   (charts read them as such). */
+   well cut into what it is on, and what is picked in it is a flat fill, never raised. One theme, dark.
+   Colours are hex (charts read them as such). */
 
 :root {
   --sans: "Geist Variable", "Geist", ui-sans-serif, system-ui, sans-serif;
@@ -45,56 +44,13 @@
   --header: calc(56px + env(safe-area-inset-top, 0px));
   --banner: 0px;
 }
+:root:has(.kill-banner) { --banner: 36px; }
 @media (max-width: 600px) {
   :root { --t-hero: 42px; --header: calc(60px + env(safe-area-inset-top, 0px)); }
 }
 
-/* Light */
+/* The colours: dark, the only theme. */
 :root {
-  color-scheme: light;
-  --page: #f6f6f7;
-  --surface: #ffffff;
-  --raised: #ffffff;
-  --sunken: #7071870f;
-  --hover: #70718714;
-  --press: #7071871f;
-  /* A well: cut into what it sits on, shaded along its top edge. What is picked in one, and a
-     button, is a flat fill (--chip); the one action that matters is ink (--ink-fill). */
-  --card-fill: #ffffff;
-  --well: #70718714;
-  --well-edge: inset 0 1px 1px #1011140f;
-  --chip: #ffffff;
-  --chip-edge: 0 0 0 1px #7071872e;
-  --ink-fill: #141417;
-  --ink-edge: 0 0 0 0 transparent;
-  --text: #0b0b0d;
-  --text-2: #64657a;
-  --text-3: #8b8c9f;
-  --line: #70718726;
-  --grid: #70718714;
-  --accent: #141417;
-  --on-accent: #ffffff;
-  --gain: #008f52;
-  --loss: #d4304a;
-  --on-gain: #ffffff;
-  --gain-bg: #00a35c1a;
-  --loss-bg: #ff3d5a17;
-  --long: #1f6fc4;
-  --short: #b83a94;
-  --long-bg: #3b9cff1f;
-  --short-bg: #f07ad024;
-  --news: #0079b4;
-  --warn: #d65a22;
-  --mark: #70718714;
-  --edge: 0 0 0 1px #7071871a;
-  --lift: 0 0 0 1px #7071871a;
-  --pop: 0 0 0 1px #70718720, 0 12px 32px #10111424, 0 2px 6px #1011140f;
-  --scrim: rgb(10 10 12 / 0.36);
-  --glass: rgb(255 255 255 / 0.72);
-}
-
-/* Dark: the same, by the system or picked. */
-:root[data-theme="dark"] {
   color-scheme: dark;
   --page: #050506;
   --surface: #0f0f12;
@@ -102,6 +58,8 @@
   --sunken: #7071871a;
   --hover: #70718724;
   --press: #70718733;
+  /* A well: cut into what it sits on, shaded along its top edge. What is picked in one, and a
+     button, is a flat fill (--chip); the one action that matters is ink (--ink-fill). */
   --card-fill: #0f0f12;
   --well: #00000047;
   --well-edge: inset 0 1px 1px #00000066, inset 0 0 0 1px #70718714;
@@ -111,7 +69,7 @@
   --ink-edge: 0 0 0 0 transparent;
   --text: #f5f5f7;
   --text-2: #8b8c9f;
-  --text-3: #666779;
+  --text-3: #7a7b8f;
   --line: #70718738;
   --grid: #70718720;
   --accent: #f5f5f7;
@@ -133,46 +91,4 @@
   --pop: 0 0 0 1px #70718740, 0 20px 48px #000000b3;
   --scrim: rgb(0 0 0 / 0.55);
   --glass: rgb(24 24 29 / 0.72);
-}
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    color-scheme: dark;
-    --page: #050506;
-    --surface: #0f0f12;
-    --raised: #18181d;
-    --sunken: #7071871a;
-    --hover: #70718724;
-    --press: #70718733;
-    --card-fill: #0f0f12;
-    --well: #00000047;
-    --well-edge: inset 0 1px 1px #00000066, inset 0 0 0 1px #70718714;
-    --chip: #70718738;
-    --chip-edge: 0 0 0 0 transparent;
-    --ink-fill: #f5f5f7;
-    --ink-edge: 0 0 0 0 transparent;
-    --text: #f5f5f7;
-    --text-2: #8b8c9f;
-    --text-3: #666779;
-    --line: #70718738;
-    --grid: #70718720;
-    --accent: #f5f5f7;
-    --on-accent: #050506;
-    --gain: #00d67e;
-    --loss: #ff4560;
-    --on-gain: #03150b;
-    --gain-bg: #00c07024;
-    --loss-bg: #ff3d5a24;
-    --long: #5aa9ff;
-    --short: #f07ad0;
-    --long-bg: #5aa9ff22;
-    --short-bg: #f07ad022;
-    --news: #22b0f5;
-    --warn: #ff7a45;
-    --mark: #7071871f;
-    --edge: inset 0 0 0 1px #ffffff0d;
-    --lift: inset 0 0 0 1px #ffffff0d;
-    --pop: 0 0 0 1px #70718740, 0 20px 48px #000000b3;
-    --scrim: rgb(0 0 0 / 0.55);
-    --glass: rgb(24 24 29 / 0.72);
-  }
 }

@@ -20,7 +20,11 @@
       "svelte": "./web/board/index.ts",
       "default": "./web/board/index.ts"
     },
-    "./styles/*": "./web/styles/*"
+    "./styles/*": "./web/styles/*",
+    "./charts": {
+      "svelte": "./web/charts/index.ts",
+      "default": "./web/charts/index.ts"
+    }
   },
   "bin": {
     "chrome-logo": "./web/cli.ts"

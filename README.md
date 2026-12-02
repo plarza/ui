@@ -118,9 +118,14 @@ Jarvis's `/v1/chat` is the model.
 
 ## Board
 
-For the web: a page of cards an account arranges, as on Sauron's dashboard and the homelab's.
-`@aza/ui/board` has the board, the card, the dock shown while arranging, and `Segmented`, a row of choices in a well (a range, a theme); `@aza/ui/styles/`
-has the palette and type they are drawn with (`tokens.css`, `design.css`, `base.css`).
+For the web: Sauron's dashboard's look, shared with the homelab's (dash.aza.network), so both
+are drawn from one copy. `@aza/ui/styles/` is the palette (one theme, dark) and type
+(`tokens.css`, `design.css`, `base.css`, in Geist and IBM Plex Mono, which the app loads);
+`@aza/ui/board` is the board of cards an account arranges, the card, the dock shown while
+arranging, `Segmented` (a row of choices in a well) and `IconButton`; `@aza/ui/charts` is the
+chart library: a pen on a field of faint dots (`Figure`), and values over time on a scale that
+zooms (`plot`). An app says what zone its times are in with `configureAxis`, and calls
+`restyle()` when its colours or font change.
 
 ```svelte
 <script lang="ts">
