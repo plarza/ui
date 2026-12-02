@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-// Rebuilds Sources/AzaUI/Resources/Studios/*.avif, the one copy AzaUI and the web code both read:
+// Rebuilds Sources/AzaChrome/Resources/Studios/*.avif, the one copy AzaUI and the web code both read:
 // downloads each studio's 2k panorama from Poly Haven, turns it grey and to its angle, and stores
 // log brightness as an 8-bit grey AVIF (see chrome/studio.ts).
 

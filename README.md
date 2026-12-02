@@ -14,7 +14,7 @@ Shared SwiftUI for Coach, Stream and Timeline: the parts that must look and beha
 | `Account`, `Profile` | Who's signed in: name, picture and handle (protocol section 6), and `Account.client`, the app's [AzaKit](https://github.com/plarza/protocol) client for sync data and server sign-ins. |
 | `Accent`, `Appearance`, `Color(hex:)` | The stored colour and theme (`accent`, `appearance` keys). `Accent.standard` is black in light mode and white in dark. |
 | `\.accent`, `\.onAccent` | The app's colour and the colour that reads on it. |
-| `ChromeLogo` | The aza mark (or any logo) as polished chrome you can spin. See [Chrome logo](#chrome-logo). |
+| `ChromeLogo` | The aza mark (or any logo) as polished chrome you can spin, from the `AzaChrome` product. See [Chrome logo](#chrome-logo). |
 | `Chat.Transcript`, `Chat.Composer`, `Chat.Turn`, `Chat.Markdown`, `Chat.Part` | A chat with an AI, streamed, with what it thought and did on the way. See [Chat](#chat). |
 | `ServerSentEvents` | Reads a `text/event-stream` and picks it back up after a dropped connection. |
 | `UITestSupport` | `poll`, `wait`, `launchAtSignIn()` and `launchPastSignIn(signedIn:)` for UI tests. |
@@ -166,6 +166,8 @@ with the pointer, snap to the grid and push the ones in their way down.
 
 Any SVG as a chrome object: a rounded rim, a bevel and a flat face, lit by a studio. It comes as a SwiftUI view, a Svelte component, and a CLI that renders stills and videos. Drag it and it keeps turning, then settles; it leans toward the pointer, and on phones with the phone. With `sway` set (degrees) it also rocks on its own, as the CLI's sway video does, easing in from rest.
 
+It's its own product, `AzaChrome` (`import AzaChrome`): it brings RealityKit and Core Motion, which an app loads at launch if it links them, so only an app that shows the logo should.
+
 ```swift
 ChromeLogo()                                  // the aza mark
 ChromeLogo(studio: .kominka)                  // another studio
@@ -202,12 +204,12 @@ bun web/cli.ts logo.svg --only png,video --size 2160 --motion spin --depth=0.08
 
 Videos loop seamlessly: `--motion sway` (default) rocks it, `spin` turns it all the way round.
 
-How it works: three.js's SVG parser and Clipper2 turn the SVG into clean outlines (fill rules applied, strokes widened). Rings are offset inward from the outline and triangulated with Delaunator and Constrainautor; every point keeps its distance from the edge. The bevel is a function of that distance (`web/chrome/bevel.ts`). The face dome comes from the outline inflated like a membrane (Poisson's equation on a grid), which curves each stroke like a cushion without the crease distance would leave down its middle. Both are worked out once per SVG, so changing a setting moves vertices without triangulating again. On the web a shader evaluates the bevel per pixel; RealityKit uses per-vertex normals. The chrome itself is only reflection: a metal with no colour of its own, reflecting a photographed studio. Eleven ship (`monochrome`, the default, `broadway`, `countryHall`, `christmas`, `kominka`, `white`, `brown`, `wizja`, `london`, `neon`, `blocky`), each a CC0 Poly Haven panorama stored as an 8-bit grey AVIF of log brightness, about 25 KB at 2048 × 1024 (`Sources/AzaUI/Resources/Studios`, rebuilt by `bun web/studios.ts`). Only the studio a logo uses is loaded. `studio` (Svelte, Swift) or `--studio` (CLI) picks one; the web and CLI also take any `.hdr` panorama. On the web the dome's slope is read per pixel from a texture of the inflation, so mirror reflections never show the triangles. The web canvas is drawn at exactly twice the screen's resolution where that fits 16 megapixels (with no multisampling, which each pixel's four samples make unneeded), so the highlights stay smooth in motion. Each ring's points take the ring's distance, so the rim and groove run as smooth contours rather than wobbling from point to point. Once the logo stands still, the web renderer averages 16 frames offset within a pixel into the canvas (the CLI does the same for stills): multisampling smooths only the outline, and a mirror shows every turn of the bevel's normal as a stepped highlight.
+How it works: three.js's SVG parser and Clipper2 turn the SVG into clean outlines (fill rules applied, strokes widened). Rings are offset inward from the outline and triangulated with Delaunator and Constrainautor; every point keeps its distance from the edge. The bevel is a function of that distance (`web/chrome/bevel.ts`). The face dome comes from the outline inflated like a membrane (Poisson's equation on a grid), which curves each stroke like a cushion without the crease distance would leave down its middle. Both are worked out once per SVG, so changing a setting moves vertices without triangulating again. On the web a shader evaluates the bevel per pixel; RealityKit uses per-vertex normals. The chrome itself is only reflection: a metal with no colour of its own, reflecting a photographed studio. Eleven ship (`monochrome`, the default, `broadway`, `countryHall`, `christmas`, `kominka`, `white`, `brown`, `wizja`, `london`, `neon`, `blocky`), each a CC0 Poly Haven panorama stored as an 8-bit grey AVIF of log brightness, about 25 KB at 2048 × 1024 (`Sources/AzaChrome/Resources/Studios`, rebuilt by `bun web/studios.ts`). Only the studio a logo uses is loaded. `studio` (Svelte, Swift) or `--studio` (CLI) picks one; the web and CLI also take any `.hdr` panorama. On the web the dome's slope is read per pixel from a texture of the inflation, so mirror reflections never show the triangles. The web canvas is drawn at exactly twice the screen's resolution where that fits 16 megapixels (with no multisampling, which each pixel's four samples make unneeded), so the highlights stay smooth in motion. Each ring's points take the ring's distance, so the rim and groove run as smooth contours rather than wobbling from point to point. Once the logo stands still, the web renderer averages 16 frames offset within a pixel into the canvas (the CLI does the same for stills): multisampling smooths only the outline, and a mirror shows every turn of the bevel's normal as a stepped highlight.
 
-The bevel, settings and motion exist twice, in `web/chrome/*.ts` and `Sources/AzaUI/Chrome/*.swift`. Change both together. After changing the outline or the layout code, regenerate the layout AzaUI bundles:
+The bevel, settings and motion exist twice, in `web/chrome/*.ts` and `Sources/AzaChrome/*.swift`. Change both together. After changing the outline or the layout code, regenerate the layout AzaUI bundles:
 
 ```sh
-bun web/cli.ts assets/aza.svg --only layout --out Sources/AzaUI/Resources
+bun web/cli.ts assets/aza.svg --only layout --out Sources/AzaChrome/Resources
 ```
 
 ### As characters, at once
@@ -220,7 +222,7 @@ import { AsciiChrome } from '@aza/ui/ascii';
 new AsciiChrome({
   canvas, box,                         // a canvas over the page; the element the logo fills
   layout: '/logo.chromelite',          // bun web/cli.ts logo.svg --only lite
-  studio: '/neon.avif',                // a studio (Sources/AzaUI/Resources/Studios)
+  studio: '/neon.avif',                // a studio (Sources/AzaChrome/Resources/Studios)
   glyphs, ramp: ' .:;+*?%S#@',         // the characters, as outlines in font units
   cell: [6.6, 12.65], fontSize: 11, page: '#050506', field: ['#0c0c0e', '#26262c'],
   settings: { sway: 12 },

@@ -21,6 +21,8 @@ let package = Package(
     platforms: [.iOS(.v27), .macOS(.v27)],
     products: [
         .library(name: "AzaUI", targets: ["AzaUI"]),
+        // Its own product: it brings RealityKit and Core Motion, which every app linking it loads at launch.
+        .library(name: "AzaChrome", targets: ["AzaChrome"]),
         .library(name: "UITestSupport", targets: ["UITestSupport"]),
     ],
     dependencies: [azaKit],
@@ -28,7 +30,11 @@ let package = Package(
         .target(
             name: "AzaUI",
             dependencies: [.product(name: "AzaKit", package: protocolIdentity)],
-            // aza.chromelayout: `bun web/cli.ts assets/aza.svg --only layout --out Sources/AzaUI/Resources`.
+            swiftSettings: settings
+        ),
+        .target(
+            name: "AzaChrome",
+            // aza.chromelayout: `bun web/cli.ts assets/aza.svg --only layout --out Sources/AzaChrome/Resources`.
             // Studios: `bun web/studios.ts`.
             resources: [.copy("Resources/aza.chromelayout"), .copy("Resources/Studios")],
             swiftSettings: settings
