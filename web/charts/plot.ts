@@ -91,14 +91,14 @@ export function stretch(a: number, b: number) {
 }
 
 /** A grid from `from` to `to` (ms) of one step: a minute, or as coarse as a day for a long range,
- *  so no more than `most` slots. `skip`: time to leave out (a weekend); a slot that starts and ends
- *  in it is dropped, and its slots count toward `most` no longer. */
+ *  so no more than `most` slots. `skip`: time to leave out (a weekend, a holiday); a slot whose
+ *  middle falls in it is dropped, and its slots count toward `most` no longer. */
 const STEPS = [1, 2, 5, 10, 15, 30, 60, 120, 240, 360, 720, 1440].map((m) => m * 60_000);
 export function timeGrid(from: number, to: number, opts: { most?: number; least?: number; skip?: (t: number) => boolean } = {}): Grid {
   const most = opts.most ?? 3000, least = opts.least ?? STEPS[0], skip = opts.skip;
   const slots = (step: number) => {
     const start = Math.floor(from / step) * step, times: number[] = [];
-    for (let t = start; t <= to; t += step) if (!skip?.(t) || !skip(t + step - 1)) times.push(t);
+    for (let t = start; t <= to; t += step) if (!skip?.(t + step / 2)) times.push(t);
     return { start, step, times };
   };
   for (const step of STEPS) {
