@@ -26,15 +26,17 @@ const MARK = 64;
 
 type Position = (time: number) => number | null;
 
-export function timeMarks(t0: number, t1: number, width: number, at: Position) {
-  const every = EVERY.find((e) => ((t1 - t0) / e) * MARK <= width) ?? EVERY.at(-1)!;
+/** Time marks from `t0` to `t1` across `width` px; `span`: the time the plot shows when it leaves
+ *  some out (a weekend), which sets how close the marks come. */
+export function timeMarks(t0: number, t1: number, width: number, at: Position, span = t1 - t0) {
+  const every = EVERY.find((e) => (span / e) * MARK <= width) ?? EVERY.at(-1)!;
   let w = Math.ceil(wall(t0) / Math.min(every, DAY)) * Math.min(every, DAY);
   // Marks a few days apart start on a round day: a week's on a Monday.
   const days = every / DAY;
   if (days > 1) while (((w / DAY + (days % 7 === 0 ? 3 : 0)) % days) !== 0) w += DAY;
   const marks: { x: number; text: string; midnight: boolean }[] = [];
   let right = -Infinity;
-  for (let n = 0; n < 200; n++, w += every) {
+  for (let n = 0; n < 2000; n++, w += every) {
     const t = unwall(w);
     if (t > t1) break;
     const x = at(t);

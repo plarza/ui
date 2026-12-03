@@ -1,6 +1,6 @@
 // The site's own chart library (canvas.ts), its chart of values over time, drawn as the site draws. Time is linear, on a
 // grid of one step with every step present (a gap is an empty slot), so an hour is as wide at
-// night as by day; the whole grid fills the plot, its first slot at the left edge and its last at
+// night as by day, unless the grid leaves some stretches out (a weekend), which close up to nothing; the whole grid fills the plot, its first slot at the left edge and its last at
 // the right, and nothing scrolls or zooms past those ends.
 //
 // The look is one line on a field of faint dots: the line in one strong colour, filled under with
@@ -23,6 +23,8 @@ import { alpha, palette } from "./theme.svelte.ts";
 import { PITCH } from "./canvas.ts";
 import { axis, sessionBands, timeMarks } from "./time-axis.ts";
 
+/** Slots of one step from `start`: `times` holds each slot's start, every step present unless the
+ *  grid was made to skip some, when the slots either side of a skipped stretch sit side by side. */
 export type Grid = { start: number; step: number; times: number[] };
 export type Candle = { o: number; h: number; l: number; c: number };
 /** What the chart is of: a line through each slot's value (across empty slots; in steps when a
@@ -89,14 +91,46 @@ export function stretch(a: number, b: number) {
 }
 
 /** A grid from `from` to `to` (ms) of one step: a minute, or as coarse as a day for a long range,
- *  so no more than `most` slots. */
+ *  so no more than `most` slots. `skip`: time to leave out (a weekend); a slot that starts and ends
+ *  in it is dropped, and its slots count toward `most` no longer. */
 const STEPS = [1, 2, 5, 10, 15, 30, 60, 120, 240, 360, 720, 1440].map((m) => m * 60_000);
-export function timeGrid(from: number, to: number, opts: { most?: number; least?: number } = {}): Grid {
-  const most = opts.most ?? 3000, least = opts.least ?? STEPS[0];
-  const step = STEPS.find((s) => s >= least && (to - from) / s <= most) ?? STEPS.at(-1)!;
-  const start = Math.floor(from / step) * step, times: number[] = [];
-  for (let t = start; t <= to; t += step) times.push(t);
-  return { start, step, times };
+export function timeGrid(from: number, to: number, opts: { most?: number; least?: number; skip?: (t: number) => boolean } = {}): Grid {
+  const most = opts.most ?? 3000, least = opts.least ?? STEPS[0], skip = opts.skip;
+  const slots = (step: number) => {
+    const start = Math.floor(from / step) * step, times: number[] = [];
+    for (let t = start; t <= to; t += step) if (!skip?.(t) || !skip(t + step - 1)) times.push(t);
+    return { start, step, times };
+  };
+  for (const step of STEPS) {
+    if (step < least) continue;
+    if (!skip) { if ((to - from) / step <= most) return slots(step); continue; }
+    const g = slots(step);
+    if (g.times.length <= most) return g;
+  }
+  return slots(STEPS.at(-1)!);
+}
+/** Where a moment falls on a grid, in slots (fractional): one in a stretch the grid skips sits at
+ *  the start of the slot after it. */
+export function slotAt(g: Grid, t: number): number {
+  const ts = g.times, n = ts.length;
+  if (!n) return (t - g.start) / g.step;
+  if (t <= ts[0]) return (t - ts[0]) / g.step;
+  if (t >= ts[n - 1]) return n - 1 + (t - ts[n - 1]) / g.step;
+  let lo = 0, hi = n - 1;
+  while (hi - lo > 1) { const m = (lo + hi) >> 1; if (ts[m] <= t) lo = m; else hi = m; }
+  return lo + Math.min(1, (t - ts[lo]) / g.step);
+}
+/** The moment at a slot (fractional), the inverse of slotAt. */
+export function timeAt(g: Grid, slot: number): number {
+  const ts = g.times, n = ts.length;
+  if (!n) return g.start + slot * g.step;
+  const k = Math.max(0, Math.min(n - 1, Math.floor(slot)));
+  return ts[k] + (slot - k) * g.step;
+}
+/** Whether a grid leaves a moment out. */
+export function skipped(g: Grid, t: number): boolean {
+  const s = slotAt(g, t), k = Math.floor(s);
+  return k >= 0 && k < g.times.length && Number.isInteger(s) && g.times[k] !== t;
 }
 /** Each slot's value from `points` ([ms, value], in time order): the last at or before the slot's
  *  end when `carry` (a level that holds, as an account's value), else the last inside the slot. */
@@ -105,7 +139,7 @@ export function onGrid(g: Grid, points: [number, number | null][], carry: boolea
   let i = 0, held: number | null = null;
   for (const t of g.times) {
     let inside: number | null = null;
-    while (i < points.length && points[i][0] < t + g.step) { if (points[i][1] != null) { inside = points[i][1]; held = inside; } i++; }
+    while (i < points.length && points[i][0] < t + g.step) { if (points[i][1] != null) { held = points[i][1]; if (points[i][0] >= t) inside = held; } i++; }
     out.push(carry ? held : inside);
   }
   return out;
@@ -136,7 +170,7 @@ export function plot(el: HTMLElement, o: Options) {
     const from = Math.max(0, Math.min(all.to - span, r.from));
     return { from, to: from + span };
   };
-  const slotOf = (t: number) => (t - g.start) / g.step;
+  const slotOf = (t: number) => slotAt(g, t);
   let shown = o.zoom ? within({ from: slotOf(o.zoom.from), to: slotOf(o.zoom.to) }) : all;
   let moved = false, dead = false;
 
@@ -162,6 +196,8 @@ export function plot(el: HTMLElement, o: Options) {
   };
   const x = (i: number) => ((i - shown.from) / (shown.to - shown.from)) * W;
   const at = (t: number) => x(slotOf(t));
+  // Where a time mark or the market's hours go: nowhere for a moment the grid leaves out.
+  const mark = (t: number) => (skipped(g, t) ? null : at(t));
   // The room above and below the values: the share asked for, and never less than the latest
   // value's ring and the scale's numbers need, however short the chart.
   const above = () => Math.max(pad.top * H, RING), below = () => H - Math.max(pad.bottom * H, RING);
@@ -247,7 +283,7 @@ export function plot(el: HTMLElement, o: Options) {
   }
   function draw() {
     if (!place()) return;
-    const d = dx(), t0 = g.start + shown.from * g.step, t1 = g.start + shown.to * g.step;
+    const d = dx(), t0 = timeAt(g, shown.from), t1 = timeAt(g, shown.to);
     bx.clearRect(0, 0, cw, ch);
 
     // The field: faint dots, a hairline at its foot, and the market's regular hours a shade lighter.
@@ -255,7 +291,7 @@ export function plot(el: HTMLElement, o: Options) {
     for (let py = PITCH / 2; py < H; py += PITCH) for (let px = PITCH / 2; px < W; px += PITCH) bx.fillRect(Math.round(px), Math.round(py), 1, 1);
     if (o.hours) {
       bx.fillStyle = alpha(p.text3, 0.06);
-      for (const b of sessionBands(t0 - g.step, t1 + g.step, W, at)) bx.fillRect(b.left, 0, b.width, H);
+      for (const b of sessionBands(t0 - g.step, t1 + g.step, W, mark)) bx.fillRect(b.left, 0, b.width, H);
     }
     bx.fillStyle = p.line;
     bx.fillRect(0, H, cw, 1);
@@ -268,7 +304,7 @@ export function plot(el: HTMLElement, o: Options) {
       const py = Math.max(9, Math.min(H - 9, y(v)));
       if (!levels.some((l) => l.name && Math.abs(l.y - py) < 15)) numbers.push({ y: py, text: o.format(v) });
     }
-    times = timeMarks(t0, t1, W, at);
+    times = timeMarks(t0, t1, W, mark, (shown.to - shown.from) * g.step);
 
     bx.save();
     bx.beginPath(); bx.rect(0, 0, W * revealed, H); bx.clip();
@@ -588,7 +624,7 @@ export function plot(el: HTMLElement, o: Options) {
     window: (): ZoomWindow | null => {
       if (!moved) return o.zoom ?? null;
       if (shown.to - shown.from >= all.to - 1e-6) return null;
-      return { from: g.start + shown.from * g.step, to: g.start + shown.to * g.step };
+      return { from: timeAt(g, shown.from), to: timeAt(g, shown.to) };
     },
     destroy: () => {
       dead = true;
