@@ -29,7 +29,9 @@
     window.addEventListener("keydown", key);
     return () => { wide.removeEventListener("change", follow); window.removeEventListener("keydown", key); if (editor.board === board) editor.board = null; };
   });
-  const landing = $derived(board.gesture ? board.layout[board.gesture.id] : null);
+  // Moving a card: the cell it will land on, under it. Resizing one: its outline under the pointer.
+  const landing = $derived(board.gesture?.edge === "move" ? board.layout[board.gesture.id] : null);
+  const outline = $derived(board.outline);
   // The page's first moment: its cards fade in one after another.
   let arriving = $state(true);
   $effect(() => { const t = setTimeout(() => (arriving = false), 1200); return () => clearTimeout(t); });
@@ -38,6 +40,7 @@
 <div class="board" class:grid={board.wide} class:editing={board.editing} class:arriving bind:this={el} bind:clientWidth={board.width}
   style:--rows={board.rows} style:--row="{ROW}px">
   {#if landing}<div class="landing" style:grid-area="{landing.y + 1} / {landing.x + 1} / span {landing.h} / span {landing.w}"></div>{/if}
+  {#if outline}<div class="outline" style:left="calc(var(--board-pad) + {outline.left}px)" style:top="calc(var(--board-pad) + {outline.top}px)" style:width="{outline.width}px" style:height="{outline.height}px"></div>{/if}
   {#if card}
     {#each Object.entries(board.items).sort(([a], [b]) => (board.layout[a]?.y ?? 0) - (board.layout[b]?.y ?? 0) || (board.layout[a]?.x ?? 0) - (board.layout[b]?.x ?? 0)) as [id, item] (id)}
       {@render card({ id, ...item })}
@@ -50,15 +53,17 @@
 <style>
   .board { position: relative; display: flex; flex-direction: column; gap: var(--board-gap-y); min-width: 0; }
   /* Rows of ROW px pitch whatever the gap: a cell h rows tall is h × ROW − gap. */
-  .board.grid {
+  /* The grid at WIDE (state.svelte.ts) and up only: the server draws it whatever the screen. */
+  @media (min-width: 1000px) { .board.grid {
     display: grid; grid-template-columns: repeat(24, minmax(0, 1fr)); grid-auto-rows: calc(var(--row) - var(--board-gap-y));
     column-gap: var(--board-gap-x); row-gap: var(--board-gap-y);
     padding: var(--board-pad); margin: calc(var(--board-pad) * -1); background: var(--board-bg);
-  }
+  } }
   /* Being arranged: the grid its cards snap to, a dot at each corner of a cell. */
   .board.editing { user-select: none; -webkit-user-select: none;
     background-image: radial-gradient(circle, var(--text-3) 1px, transparent 1.6px);
     background-size: calc((100% + var(--board-gap-x)) / 24) 50px; background-position: calc(var(--board-gap-x) / -2 - (100% + var(--board-gap-x)) / 48) -30px; }
+  .outline { position: absolute; z-index: 7; border-radius: var(--card-radius); outline: 2px solid var(--accent); outline-offset: -1px; pointer-events: none; }
   .landing { z-index: 0; border-radius: var(--card-radius); background: var(--sunken); outline: 1.5px dashed var(--text-3); outline-offset: -1.5px; }
   .room { grid-column: 1 / -1; }
   /* Arriving: opacity only, so nothing is ever anywhere but its place. */

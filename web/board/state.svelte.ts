@@ -1,11 +1,11 @@
 // A board: a page's cards on a grid of COLS columns and ROW-pixel rows, as the account arranged
 // them (a preset by name, or cells of its own, kept by the app's LayoutStore) or as the page's default preset
 // has them. The grid is CSS's: each card sits in its cell by grid-area, so the browser lays them
-// out at any width; only a card being moved or resized is placed by hand, under the pointer, while
-// the cell it will land on shows behind it and the cards in its way move down.
+// out at any width. A card being moved follows the pointer from its cell while the cell it will
+// land on shows under it and the cards in its way slide aside (Board.grab).
 //
 // Narrower than WIDE, a board is a single column in the page's own order.
-import { getContext, setContext, untrack } from "svelte";
+import { flushSync, getContext, setContext, tick, untrack } from "svelte";
 
 /** Columns across a board. */
 export const COLS = 24;
@@ -45,23 +45,39 @@ const onGrid = (r: Rect): Rect => {
 };
 const hit = (a: Rect, b: Rect) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 const byPlace = (l: Layout) => (a: string, b: string) => l[a].y - l[b].y || l[a].x - l[b].x;
+/** A grid line a pointer is near, held until the pointer is three quarters of a step past it, so
+ *  a card resting on the midpoint between two lines doesn't flicker between them. */
+const sticky = (v: number, held: number, step: number) => (Math.abs(v - held) < step * 0.75 ? held : Math.round(v / step) * step);
+const BROWSER = typeof window !== "undefined";
 
 /** No two cards overlapping, nothing moved that needn't be: top to bottom, a card landing on one
- *  already placed goes just below it. `fixed` (the card in hand) is placed first and stays. With
- *  `up`, every card also rises as far as it fits (for a preset). */
-export function settle(layout: Layout, fixed?: string, up = false): Layout {
+ *  already placed goes just below it. `fixed` (the card in hand) is placed first and stays; with
+ *  `over` (a move), a card it lands on goes just above it instead when there is room, so two cards
+ *  trade places rather than one being shoved under the other. With `rise`, every card also goes as
+ *  high as it fits (a preset). */
+export function settle(layout: Layout, fixed?: string, { over = false, rise = false } = {}): Layout {
   const out: Layout = {};
   const placed: Rect[] = [];
-  if (fixed && layout[fixed]) placed.push((out[fixed] = onGrid(layout[fixed])));
+  const blocked = (r: Rect) => placed.some((p) => hit(p, r));
+  const f = fixed && layout[fixed] ? onGrid(layout[fixed]) : null;
+  if (f) placed.push((out[fixed!] = f));
   for (const k of Object.keys(layout).filter((k) => k !== fixed).sort(byPlace(layout))) {
-    const r = { ...onGrid(layout[k]), ...(up ? { y: 0 } : {}) };
-    for (let over = placed.filter((p) => hit(p, r)); over.length; over = placed.filter((p) => hit(p, r))) r.y = Math.max(...over.map((p) => p.y + p.h));
+    const r = onGrid(layout[k]);
+    if (f && over && hit(f, r)) { const above = { ...r, y: f.y - r.h }; if (above.y >= 0 && !blocked(above)) r.y = above.y; }
+    if (rise) while (r.y > 0 && !blocked({ ...r, y: r.y - STEP_Y })) r.y -= STEP_Y;
+    for (let on = placed.filter((p) => hit(p, r)); on.length; on = placed.filter((p) => hit(p, r))) r.y = Math.max(...on.map((p) => p.y + p.h));
     placed.push((out[k] = r));
   }
   return out;
 }
 
-type Gesture = { id: string; edge: string; from: Rect; start: Layout; x0: number; y0: number; dx: number; dy: number };
+type Gesture = {
+  id: string; edge: string; from: Rect; start: Layout; x0: number; y0: number; dx: number; dy: number;
+  /** The cell it lands on, as the pointer is now. */
+  to: Rect; gap: { x: number; y: number }; col: number;
+  /** The board's width inside its padding (px). */
+  inner: number;
+};
 
 export class Board {
   readonly page: string;
@@ -75,7 +91,9 @@ export class Board {
   adding = $state(false);
   el: HTMLElement | null = null;
   width = $state(0);
-  wide = $state(false);
+  /** At least WIDE across: a grid, not a single column. The server can't know, so it draws the
+   *  grid (CSS shows a phone the single column anyway), and the browser starts from the screen. */
+  wide = $state(BROWSER ? matchMedia(WIDE).matches : true);
   editing = $state(false);
   saving = $state(false);
   failed = $state("");
@@ -137,10 +155,14 @@ export class Board {
       if (c) out[id] = { x: c[0], y: c[1], w: c[2], h: c[3] };
       else { out[id] = { x: 0, y: bottom, w: COLS, h: 40 }; bottom += 40; }
     }
-    return settle(out, undefined, true);
+    return settle(out, undefined, { rise: true });
   }
   /** Every card's cell: the draft while editing, else the account's. */
-  readonly layout = $derived.by((): Layout => {
+  get layout(): Layout { return BROWSER ? this.#layout : this.layoutNow(); }
+  // On the server a $derived is worked out once, at its first read, before every card has said it
+  // is on the page; there the layout is worked out at each read instead.
+  readonly #layout = $derived.by(() => this.layoutNow());
+  private layoutNow(): Layout {
     const chosen = this.store.get(this.page);
     const base = this.draft ?? (chosen && "cards" in chosen ? chosen.cards : this.preset(this.current ?? this.fallback));
     const out: Layout = {};
@@ -151,37 +173,44 @@ export class Board {
       else { out[id] = { x: 0, y: bottom, w: COLS, h: 40 }; bottom += 40; }
     }
     return out;
-  });
+  }
   /** Rows the board takes; while editing, room below the last card to drag one into. */
-  readonly rows = $derived.by(() => {
-    return Math.max(0, ...Object.values(this.layout).map((r) => r.y + r.h)) + (this.editing ? 30 : 0);
-  });
-  private get gaps() {
-    const s = this.el ? getComputedStyle(this.el) : null;
-    return { x: parseFloat(s?.columnGap ?? "8") || 0, y: parseFloat(s?.rowGap ?? "8") || 0 };
-  }
+  get rows() { return Math.max(0, ...Object.values(this.layout).map((r) => r.y + r.h)) + (this.editing ? 30 : 0); }
   /** A cell in the board's pixels. */
-  box(r: Rect) {
-    const g = this.gaps, col = (this.width + g.x) / COLS;
-    return { left: r.x * col, top: r.y * ROW, width: r.w * col - g.x, height: r.h * ROW - g.y };
+  private box(r: Rect, g: Gesture) {
+    return { left: r.x * g.col, top: r.y * ROW, width: r.w * g.col - g.gap.x, height: r.h * ROW - g.gap.y };
   }
-  /** Where the card in hand is drawn, following the pointer, never past the board's edges. */
-  held(id: string) {
-    const g = this.gesture;
-    if (!g || g.id !== id) return null;
-    const b = this.box(g.from), min = this.box({ x: 0, y: 0, ...MIN });
+  /** Where the pointer has the card in hand, in the board's pixels: moved whole, or the edges in
+   *  hand moved, never smaller than the smallest card nor past the board's sides or top. */
+  private hand(g: Gesture) {
+    const b = this.box(g.from, g), min = this.box({ x: 0, y: 0, ...MIN }, g);
     let l = b.left, t = b.top, r = b.left + b.width, btm = b.top + b.height;
-    const e = g.edge === "move" ? "" : g.edge;
-    if (g.edge === "move") { l += g.dx; r += g.dx; t += g.dy; btm += g.dy; }
-    if (e.includes("w")) l = Math.min(r - min.width, l + g.dx);
-    if (e.includes("e")) r = Math.max(l + min.width, r + g.dx);
-    if (e.includes("n")) t = Math.min(btm - min.height, t + g.dy);
-    if (e.includes("s")) btm = Math.max(t + min.height, btm + g.dy);
-    if (g.edge === "move") { const shift = Math.max(0, -l) - Math.max(0, r - this.width); l += shift; r += shift; if (t < 0) { btm -= t; t = 0; } }
-    l = Math.max(0, l); r = Math.min(this.width, r); t = Math.max(0, t);
+    if (g.edge === "move") {
+      // No further down than just under the others: the page doesn't grow under the pointer.
+      const floor = Math.max(0, ...Object.entries(g.start).filter(([k]) => k !== g.id).map(([, r]) => r.y + r.h)) * ROW;
+      const x = Math.min(Math.max(0, l + g.dx), g.inner - b.width), y = Math.min(Math.max(0, t + g.dy), floor);
+      return { left: x, top: y, width: b.width, height: b.height };
+    }
+    if (g.edge.includes("w")) l = Math.max(0, Math.min(r - min.width, l + g.dx));
+    if (g.edge.includes("e")) r = Math.min(g.inner, Math.max(l + min.width, r + g.dx));
+    if (g.edge.includes("n")) t = Math.max(0, Math.min(btm - min.height, t + g.dy));
+    if (g.edge.includes("s")) btm = Math.max(t + min.height, btm + g.dy);
     return { left: l, top: t, width: r - l, height: btm - t };
   }
+  /** The card being moved, as far as the pointer has taken it from its cell (px), or null. */
+  lift(id: string) {
+    const g = this.gesture;
+    if (!g || g.id !== id || g.edge !== "move") return null;
+    const b = this.box(g.from, g), h = this.hand(g);
+    return { x: h.left - b.left, y: h.top - b.top };
+  }
+  /** The outline of a card being resized, under the pointer (px), or null. */
+  get outline() {
+    const g = this.gesture;
+    return g && g.edge !== "move" ? this.hand(g) : null;
+  }
 
+  /** A card on the page. Called as it is made, so the server draws it in its cell too. */
   register(id: string) {
     untrack(() => { if (!this.ids.includes(id)) this.ids = [...this.ids, id]; });
     return () => untrack(() => (this.ids = this.ids.filter((k) => k !== id)));
@@ -204,14 +233,17 @@ export class Board {
   }
   apply(name: string) {
     this.confirming = null;
-    this.draft = this.preset(name);
-    if (this.library) this.draftItems = this.presetItems(name);
+    this.slide(() => {
+      this.draft = this.preset(name);
+      if (this.library) this.draftItems = this.presetItems(name);
+    }, null);
     this.base = this.draft;
     this.baseItems = this.draftItems;
     this.basePreset = name;
   }
   cancel() {
     this.stop?.();
+    for (const c of this.el?.querySelectorAll<HTMLElement>(":scope > [data-card]") ?? []) slides.get(c)?.cancel();
     this.confirming = null;
     this.editing = false;
     this.adding = false;
@@ -265,22 +297,33 @@ export class Board {
   }
 
   /** Moves (`edge` "move") or resizes (n, s, e, w and the corners) a card with the pointer. The
-   *  page scrolls near the top or bottom of the screen; Escape puts everything back. */
+   *  card in hand follows the pointer; the cell it will land on shows under it and the others make
+   *  room, sliding there. Every step is worked out afresh from the layout as the gesture began, so
+   *  moving back puts everything back. The page scrolls near the top or bottom of the screen;
+   *  Escape puts everything back. */
   grab(id: string, edge: string, e: PointerEvent) {
-    if (!this.editing || e.button !== 0 || this.gesture) return;
+    if (!this.editing || e.button !== 0 || this.gesture || !this.el) return;
     e.preventDefault();
     e.stopPropagation();
-    const start = $state.snapshot(this.layout) as Layout;
+    const start = settle($state.snapshot(this.layout) as Layout);
     const target = e.currentTarget as HTMLElement;
-    target.setPointerCapture?.(e.pointerId);
+    const pointer = e.pointerId;
+    target.setPointerCapture?.(pointer);
+    const s = getComputedStyle(this.el);
+    const gap = { x: parseFloat(s.columnGap) || 0, y: parseFloat(s.rowGap) || 0 };
+    const inner = this.width - (parseFloat(s.paddingLeft) || 0) - (parseFloat(s.paddingRight) || 0);
     let client = { x: e.clientX, y: e.clientY };
-    this.gesture = { id, edge, from: start[id], start, x0: e.clientX + scrollX, y0: e.clientY + scrollY, dx: 0, dy: 0 };
+    this.draft = start;
+    this.gesture = { id, edge, from: start[id], start, x0: e.clientX + scrollX, y0: e.clientY + scrollY, dx: 0, dy: 0, to: start[id], gap, col: (inner + gap.x) / COLS, inner };
     const update = () => {
       const g = this.gesture;
       if (!g) return;
       g.dx = client.x + scrollX - g.x0;
       g.dy = client.y + scrollY - g.y0;
-      this.draft = this.snap(g);
+      const to = this.aim(g);
+      if (to.x === g.to.x && to.y === g.to.y && to.w === g.to.w && to.h === g.to.h) return;
+      g.to = to;
+      this.slide(() => (this.draft = settle({ ...g.start, [g.id]: to }, g.id, { over: g.edge === "move" })), g.id);
     };
     let frame = 0;
     const scroll = () => {
@@ -290,33 +333,72 @@ export class Board {
       frame = requestAnimationFrame(scroll);
     };
     frame = requestAnimationFrame(scroll);
-    const move = (m: PointerEvent) => { client = { x: m.clientX, y: m.clientY }; update(); };
-    const key = (k: KeyboardEvent) => { if (k.key === "Escape") { k.stopImmediatePropagation(); this.draft = start; finish(); } };
+    const move = (m: PointerEvent) => { if (m.pointerId !== pointer) return; client = { x: m.clientX, y: m.clientY }; update(); };
+    const up = (u: PointerEvent) => { if (u.pointerId === pointer) finish(true); };
+    const key = (k: KeyboardEvent) => { if (k.key === "Escape") { k.stopImmediatePropagation(); this.slide(() => (this.draft = start), null); finish(false); } };
     const selection = document.body.style.userSelect;
     document.body.style.userSelect = "none";
-    const finish = () => {
+    const lost = () => finish(true);
+    const finish = (drop: boolean) => {
       cancelAnimationFrame(frame);
       target.removeEventListener("pointermove", move);
-      target.removeEventListener("pointerup", finish);
-      target.removeEventListener("pointercancel", finish);
+      target.removeEventListener("pointerup", up);
+      target.removeEventListener("pointercancel", up);
+      target.removeEventListener("lostpointercapture", lost);
       window.removeEventListener("keydown", key, true);
       document.body.style.userSelect = selection;
-      this.gesture = null;
+      if (target.hasPointerCapture?.(pointer)) target.releasePointerCapture(pointer);
+      // Let go, the card glides from under the pointer into its cell.
+      if (drop) this.slide(() => (this.gesture = null), null, id);
+      else this.gesture = null;
       this.stop = null;
     };
-    this.stop = finish;
+    this.stop = () => finish(false);
     target.addEventListener("pointermove", move);
-    target.addEventListener("pointerup", finish);
-    target.addEventListener("pointercancel", finish);
+    target.addEventListener("pointerup", up);
+    target.addEventListener("pointercancel", up);
+    target.addEventListener("lostpointercapture", lost);
     window.addEventListener("keydown", key, true);
   }
-  private snap(g: Gesture): Layout {
-    const b = this.held(g.id)!, gap = this.gaps, col = (this.width + gap.x) / COLS;
-    const x = Math.round(b.left / col), right = Math.round((b.left + b.width + gap.x) / col);
-    const y = snapY(b.top / ROW), bottom = snapY((b.top + b.height + gap.y) / ROW);
-    return settle({ ...g.start, [g.id]: onGrid({ x, y, w: right - x, h: bottom - y }) }, g.id);
+  /** The cell the pointer has the card over: each edge in hand on the grid line it is nearest,
+   *  held there until it is well past the midpoint to the next. */
+  private aim(g: Gesture): Rect {
+    const h = this.hand(g), t = g.to;
+    if (g.edge === "move") return onGrid({ x: sticky(h.left / g.col, t.x, 1), y: sticky(h.top / ROW, t.y, STEP_Y), w: t.w, h: t.h });
+    let x0 = t.x, x1 = t.x + t.w, y0 = t.y, y1 = t.y + t.h;
+    if (g.edge.includes("w")) x0 = Math.min(sticky(h.left / g.col, x0, 1), x1 - MIN.w);
+    if (g.edge.includes("e")) x1 = Math.max(sticky((h.left + h.width + g.gap.x) / g.col, x1, 1), x0 + MIN.w);
+    if (g.edge.includes("n")) y0 = Math.min(sticky(h.top / ROW, y0, STEP_Y), y1 - MIN.h);
+    if (g.edge.includes("s")) y1 = Math.max(sticky((h.top + h.height + g.gap.y) / ROW, y1, STEP_Y), y0 + MIN.h);
+    return onGrid({ x: x0, y: y0, w: x1 - x0, h: y1 - y0 });
+  }
+  /** Changes where cards sit, each sliding from where it was drawn to its new place (FLIP): its
+   *  old place measured, the change made, then each played back from there. A slide under way
+   *  carries on from wherever it has got to. `skip` doesn't slide (the card in hand, which follows
+   *  the pointer); `only` slides just that card (one let go). */
+  private slide(change: () => void, skip: string | null, only?: string) {
+    const el = this.el;
+    if (!el || !BROWSER || matchMedia("(prefers-reduced-motion: reduce)").matches) { change(); return; }
+    // What is drawn now, the pointer's last step included, is where each slides from.
+    flushSync();
+    const cards = [...el.querySelectorAll<HTMLElement>(":scope > [data-card]")].filter((c) => c.dataset.card !== skip && (!only || c.dataset.card === only));
+    const first = new Map(cards.map((c) => [c, c.getBoundingClientRect()]));
+    change();
+    void tick().then(() => {
+      for (const c of cards) {
+        if (!c.isConnected) continue;
+        slides.get(c)?.cancel();
+        const a = first.get(c)!, b = c.getBoundingClientRect();
+        const dx = a.left - b.left, dy = a.top - b.top;
+        if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) continue;
+        // One let go stays over the others until it is down.
+        const keyframes: Keyframe[] = only ? [{ transform: `translate(${dx}px, ${dy}px)`, zIndex: 5 }, { transform: "none", zIndex: 5 }] : [{ transform: `translate(${dx}px, ${dy}px)` }, { transform: "none" }];
+        slides.set(c, c.animate(keyframes, { duration: 220, easing: "cubic-bezier(0.2, 0, 0, 1)" }));
+      }
+    });
   }
 }
+const slides = new WeakMap<HTMLElement, Animation>();
 
 /** The board on screen, for the app's Edit button. */
 export const editor = $state<{ board: Board | null }>({ board: null });

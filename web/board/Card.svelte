@@ -26,11 +26,16 @@
   } = $props();
   const board = useBoard();
   provideBoard(null);
-  $effect(() => { if (board) return board.register(id); });
+  // Said as it is made, not in an effect, so the server draws it in its cell too.
+  // svelte-ignore state_referenced_locally
+  const leave = board?.register(id);
+  $effect(() => leave);
   $effect(() => { if (full) return layer(() => (full = false)); });
   $effect(() => { if (board?.editing) full = false; });
-  const cell = $derived(board?.wide ? board.layout[id] : null);
-  const held = $derived(board?.held(id) ?? null);
+  // Being moved, it keeps its cell and follows the pointer from there.
+  const lift = $derived(board?.lift(id) ?? null);
+  const cell = $derived(board?.wide ? (lift ? board.gesture!.from : board.layout[id]) : null);
+  const held = $derived(board?.gesture?.id === id);
   const editing = $derived(!!board?.editing && !!cell);
   const edges = ["n", "s", "e", "w", "ne", "nw", "se", "sw"];
   const control = "a, button, input, select, textarea, label, summary, [role=button], [data-own-click]";
@@ -42,11 +47,10 @@
 
 {#if full}<div class="scrim" role="presentation" onclick={() => (full = false)}></div>{/if}
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions: the head's button does the same from the keyboard -->
-<section class="card" class:full class:cell={!!cell} class:held={!!held} class:editing class:opens={opens && !full && !editing} data-card={id} aria-label={label ?? title} onclick={open}
+<section class="card" class:full class:cell={!!cell} class:held class:editing class:opens={opens && !full && !editing} data-card={id} aria-label={label ?? title} onclick={open}
   role={full ? "dialog" : undefined} aria-modal={full ? "true" : undefined}
-  style:grid-area={cell && !held ? `${cell.y + 1} / ${cell.x + 1} / span ${cell.h} / span ${cell.w}` : undefined}
-  style:left={held ? `${held.left}px` : undefined} style:top={held ? `${held.top}px` : undefined}
-  style:width={held ? `${held.width}px` : undefined} style:height={held ? `${held.height}px` : undefined}
+  style:grid-area={cell ? `${cell.y + 1} / ${cell.x + 1} / span ${cell.h} / span ${cell.w}` : undefined}
+  style:transform={lift ? `translate(${lift.x}px, ${lift.y}px)` : undefined}
   style:--tall={tall}>
   <div class="head">
     <span class="tools">
@@ -80,6 +84,8 @@
   /* In a single column, a card whose content scrolls is as tall as it asks. */
   .card:not(.cell):not(.full) { height: var(--tall, auto); }
   .card.cell { overflow: hidden; }
+  /* Narrower than WIDE (state.svelte.ts), as the server draws a phone a grid it can't show. */
+  @media (max-width: 999.98px) { .card.cell:not(.full) { height: var(--tall, auto); overflow: visible; } }
   .card.opens { cursor: pointer; }
   @media (hover: hover) { .card.opens { transition: box-shadow var(--fast) ease; } .card.opens:hover { box-shadow: var(--card-edge), 0 0 0 1px color-mix(in srgb, var(--text-3) 45%, transparent); } }
   .ib { position: relative; display: grid; place-items: center; flex: none; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--text-3); cursor: pointer; transition: color var(--fast) ease, background-color var(--fast) ease, scale var(--fast) var(--ease); }
@@ -87,7 +93,7 @@
   @media (hover: hover) { .ib:hover { color: var(--text); background: var(--hover); } }
   .ib:active { scale: 0.92; }
   .ib[aria-pressed="true"] { color: var(--text); background: var(--hover); }
-  .card.held { position: absolute; z-index: 5; box-shadow: 0 0 0 2px var(--accent), var(--pop); }
+  .card.held { z-index: 5; box-shadow: 0 0 0 2px var(--accent), var(--pop); will-change: transform; }
   .card.editing:not(.held) { transition: none; }
 
   /* The head: its controls hold the top right corner; the title and what it counts run from the
