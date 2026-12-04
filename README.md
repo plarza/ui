@@ -156,11 +156,25 @@ from its id, kind and settings. While arranging, the dock's Add card opens the l
 be added as often as wanted, each with settings of its own, and each card has a button that takes
 it off. The account's cards and their settings are kept with its layout.
 
-A card sits in its cell on screens 1000 px and wider, and in a single column below that. Every
-card has a button that fills the screen with it (Escape leaves); with `opens`, a click anywhere
-on it that isn't on a control does the same. Its content is told `full`, to show more then, and
-`fill`, when it has a height of its own to fill. While arranging, cards are moved and resized
-with the pointer, snap to the grid and push the ones in their way down.
+A card sits in its cell on screens 1000 px and wider, and in a single column below that. Cards
+fall upward: none ever rests on nothing, and a layout kept with gaps under its cards comes with
+them closed. Each card is placed by CSS alone, so the server draws every card where it stays.
+Until `ready`, a card in the layout the page hasn't drawn yet (its data on the way) has its cell
+held open, with its title from `titles`, so nothing moves when it comes:
+
+```svelte
+{#await data}<Board page="home" {presets} fallback="Default" {store} {titles} ready={false} />
+{:then d}<Home {d} />{/await}
+```
+
+Every card has a button that fills the screen with it (Escape leaves); with `opens`, a click
+anywhere on it that isn't on a control does the same. Its content is told `full`, to show more
+then, and `fill`, when it has a height of its own to fill. While arranging, the card in hand
+follows the pointer over the spot it will land on, the place among the others nearest where it is
+held, and the others glide out of its way; it is resized by its sides and bottom corners. Arrows
+move a focused card, and Shift with them resizes it. The layout is worked out by `grid.ts`'s pure
+functions (`compact`, `move`, `resize`), each step from the layout as the gesture began, so
+taking a card back puts everything back.
 
 ## Chrome logo
 
