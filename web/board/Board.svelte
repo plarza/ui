@@ -74,23 +74,23 @@
   @media (min-width: 1000px) {
     .board { padding: var(--board-pad); margin: calc(var(--board-pad) * -1); background: var(--board-bg); }
     .cards { display: block; position: relative; height: calc(var(--rows) * var(--row) - var(--gy)); }
-    .spot, .cards > :global(.card.cell:not(.full)) { position: absolute;
+    .spot, .cards :global(.card.cell:not(.full)) { position: absolute;
       left: calc((100% + var(--gx)) * var(--x) / 24); top: calc(var(--y) * var(--row));
       width: calc((100% + var(--gx)) * var(--w) / 24 - var(--gx)); height: calc(var(--h) * var(--row) - var(--gy)); }
     /* The card in hand, and the one let go, over every other card and its handles. */
-    .cards > :global(.card.cell.held:not(.full)), .cards > :global(.card.cell.landing:not(.full)) { z-index: 20; }
+    .cards :global(.card.cell.held:not(.full)), .cards :global(.card.cell.landing:not(.full)) { z-index: 20; }
     /* The card in hand, where the pointer has it. */
-    .cards > :global(.card.held:not(.full)) { left: var(--hl); top: var(--ht); width: var(--hw); height: var(--hh); }
+    .cards :global(.card.held:not(.full)) { left: var(--hl); top: var(--ht); width: var(--hw); height: var(--hh); }
   }
   /* Being arranged: a dot at each corner of the grid's cells, and the cards gliding to where
      they go; the one in hand follows the pointer, and let go, glides into its spot. */
   .cards.editing { user-select: none; -webkit-user-select: none; }
   .cards.editing::before { content: ""; position: absolute; inset: calc(var(--gy) / -2) calc(var(--gx) / -2); pointer-events: none;
     background: radial-gradient(circle, var(--text-3) 1px, transparent 1.6px) calc(-100% / 46) -25px / calc(100% / 24) 50px; }
-  .cards.editing > :global(.card.cell) { transition: left 220ms var(--glide), top 220ms var(--glide); }
-  .cards.editing > :global(.card.held) { transition: none; }
-  .cards > :global(.card.landing) { transition: left 220ms var(--glide), top 220ms var(--glide), width 220ms var(--glide), height 220ms var(--glide); }
+  .cards.editing :global(.card.cell) { transition: left 220ms var(--glide), top 220ms var(--glide); }
+  .cards.editing :global(.card.held) { transition: none; }
+  .cards :global(.card.landing) { transition: left 220ms var(--glide), top 220ms var(--glide), width 220ms var(--glide), height 220ms var(--glide); }
   .spot { z-index: 0; border-radius: var(--card-radius); background: var(--sunken); outline: 1.5px dashed var(--text-3); outline-offset: -1.5px;
     transition: left 160ms var(--glide), top 160ms var(--glide), width 160ms var(--glide), height 160ms var(--glide); }
-  @media (prefers-reduced-motion: reduce) { .spot, .cards > :global(.card) { transition: none !important; } }
+  @media (prefers-reduced-motion: reduce) { .spot, .cards :global(.card) { transition: none !important; } }
 </style>
