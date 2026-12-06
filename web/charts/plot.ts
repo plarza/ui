@@ -67,6 +67,9 @@ export type Options = {
   pad?: { top: number; bottom: number };
   /** The scale's ends, from the values': to widen a flat stretch, say. */
   extent?: (lo: number, hi: number) => [number, number];
+  /** The values the scale names, the same whatever is in view (0, 50 and 100 for a share), in place
+   *  of the highest and lowest in view. */
+  marks?: number[];
   zoom?: ZoomWindow | null;
   /** Drawn in from the left the first time, not on a redraw. */
   enter?: boolean;
@@ -272,7 +275,7 @@ export function plot(el: HTMLElement, o: Options) {
     scale();
     H = Math.max(1, ch - AXIS);
     bx.font = font(600);
-    const widest = Math.max(...[lo, hi, ...(o.levels ?? []).filter((l) => l.name).map((l) => l.value)].map((v) => bx.measureText(o.format(v)).width));
+    const widest = Math.max(...[lo, hi, ...(o.marks ?? []), ...(o.levels ?? []).filter((l) => l.name).map((l) => l.value)].map((v) => bx.measureText(o.format(v)).width));
     W = Math.max(1, cw - Math.ceil(widest) - 18);
     if (!placed) {
       placed = true;
@@ -296,11 +299,14 @@ export function plot(el: HTMLElement, o: Options) {
     bx.fillStyle = p.line;
     bx.fillRect(0, H, cw, 1);
 
-    // The levels' names first, so the scale's own numbers keep off them. The scale names two
-    // values, the highest and the lowest in view, each at its height.
+    // The levels' names first, so the scale's own numbers keep off them. The scale names its
+    // marks, or else two values, the highest and the lowest in view, each at its height.
     const levels = (o.levels ?? []).map((l) => ({ ...l, y: y(l.value) })).filter((l) => l.y >= 0 && l.y <= H);
     numbers = [];
-    for (const v of high != null && low != null && y(low) - y(high) > 18 ? [high, low] : high != null ? [high] : []) {
+    const named = o.marks
+      ? o.marks.filter((v) => v >= lo && v <= hi).sort((a, b) => b - a).reduce<number[]>((kept, v) => (!kept.length || y(v) - y(kept.at(-1)!) > 18 ? [...kept, v] : kept), [])
+      : high != null && low != null && y(low) - y(high) > 18 ? [high, low] : high != null ? [high] : [];
+    for (const v of named) {
       const py = Math.max(9, Math.min(H - 9, y(v)));
       if (!levels.some((l) => l.name && Math.abs(l.y - py) < 15)) numbers.push({ y: py, text: o.format(v) });
     }
