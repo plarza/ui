@@ -6,7 +6,7 @@ Shared SwiftUI for Coach, Stream and Timeline: the parts that must look and beha
 
 | | |
 |---|---|
-| `.azaUI(name:icon:accent:appearance:appID:scopes:showsSignIn:)` | On the window's root view. Applies the theme and colour, provides `Account.shared`, shows the sign-in screen on first launch, and takes the aza app's answer when it opens the app. |
+| `.azaUI(name:icon:accent:appearance:appID:scopes:showsSignIn:)` | On the window's root view. Applies the theme (unless `appearance` is nil, for an app with a theme setting of its own) and colour, provides `Account.shared`, shows the sign-in screen on first launch, and takes the aza app's answer when it opens the app. |
 | `ProfileButton` | Top right of the main screen. Your picture in a glass ring when signed in, a glass person button when not. |
 | `AccountRow` | First row of the app's profile page: the `AccountChip`, opening the account page (picture, handle, ID, sign out), or Sign in with aza. |
 | `AccountChip` | An aza account in one element, the same in every app and in the aza app: picture, the aza mark as the @ before the name, then the handle and the start of the account's ID. |
