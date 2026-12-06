@@ -81,8 +81,9 @@ public final class Account {
         if let client { Task { await refresh(client) } }
     }
 
-    /// Set by `.azaUI`. A sample account from before the app had an app ID is signed out.
-    func configure(appID: String?, scopes: [String]) {
+    /// Set by `.azaUI`; an app whose window isn't SwiftUI calls it at launch, before taking the aza app's answer
+    /// with `receive`. A sample account from before the app had an app ID is signed out.
+    public func configure(appID: String?, scopes: [String]) {
         self.appID = appID
         self.scopes = scopes
         if appID != nil, profile?.isSample == true, ProcessInfo.processInfo.environment["SAMPLE_ACCOUNT"] != "1" {
