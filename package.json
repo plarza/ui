@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "type": "module",
   "private": true,
-  "packageManager": "bun@1.4.4",
+  "packageManager": "bun@1.5.0",
   "svelte": "./web/index.ts",
   "exports": {
     ".": {
@@ -31,7 +31,7 @@
   },
   "scripts": {
     "chrome": "bun web/cli.ts",
-    "check": "tsc -p tsconfig.json && svelte-check --tsconfig ./tsconfig.json --threshold error --tsgo",
+    "check": "bun check --no-script --runExternalCode",
     "test": "bun test tests"
   },
   "dependencies": {
@@ -42,13 +42,12 @@
     "three": "^0.187.0"
   },
   "devDependencies": {
-    "@types/bun": "^1.4.4",
+    "@sveltejs/ts-content-mapper": "^0.2.1",
+    "@types/bun": "^1.5.0",
     "@types/delaunator": "^5.0.3",
     "@types/three": "^0.187.0",
-    "@typescript/native": "npm:typescript@7",
+    "@typescript/native": "npm:typescript@^7.1.2",
     "svelte": "^5.57.3",
-    "svelte-check": "^4.7.7",
-    "typescript": "~6",
     "vite": "^8.3.5"
   }
 }
