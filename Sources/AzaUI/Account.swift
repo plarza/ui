@@ -58,7 +58,35 @@ public final class Account {
     /// On a Mac, the QR code to scan with the aza app on a phone while signing in.
     public private(set) var qr: String?
 
+    // The macOS login keychain can be shared across apps. Never publish a
+    // restored client until both the app and the signed-in identity match.
+    public private(set) var restoring = false
+    private var savedProfile: Profile?
+    private var generation = UUID()
     private var appID: String?
+    static func service(_ app: String) -> String { "aza." + app }
+    static func matches(_ client: AzaClient, app: String, identity: String?) async -> Bool {
+        guard await client.app() == app, let id = await client.identity() else { return false }
+        return identity == nil || identity == id
+    }
+
+    private func restore(_ saved: Profile, app: String, generation: UUID) async {
+        defer { if self.generation == generation { restoring = false } }
+        let service = Self.service(app)
+        let scoped = Keychain.read("client", service: service)
+        // Legacy credentials may belong to another app. Leave them intact.
+        guard let data = scoped ?? Keychain.read("client"),
+              let candidate = try? AzaClient.load(saved: data),
+              await Self.matches(candidate, app: app, identity: saved.identity),
+              let identity = await candidate.identity(), self.generation == generation else { return }
+        if scoped == nil { Keychain.write("client", data, service: service) }
+        var verified = saved
+        verified.identity = identity
+        client = candidate
+        profile = verified
+        restoring = false
+        await refresh(candidate)
+    }
     private var scopes = ["sign-in"]
     private var pending: AzaClient?
     private let defaults: UserDefaults
@@ -74,18 +102,22 @@ public final class Account {
             return
         }
         let saved = defaults.data(forKey: Self.profileKey).flatMap { try? JSONDecoder().decode(Profile.self, from: $0) }
-        let client = saved == nil ? nil : Keychain.read("client").flatMap { try? AzaClient.load(saved: $0) }
-        self.client = client
-        profile = saved?.isSample == true || client != nil ? saved : nil
+        if saved?.isSample == true { profile = saved } else { savedProfile = saved }
+        restoring = saved != nil && saved?.isSample != true
         answered = defaults.bool(forKey: Self.answeredKey) || saved != nil
-        if let client { Task { await refresh(client) } }
     }
 
     /// Set by `.azaUI`; an app whose window isn't SwiftUI calls it at launch, before taking the aza app's answer
     /// with `receive`. A sample account from before the app had an app ID is signed out.
     public func configure(appID: String?, scopes: [String]) {
-        self.appID = appID
         self.scopes = scopes
+        if let configured = self.appID, configured != appID { return }
+        self.appID = appID
+        if let appID, let saved = savedProfile {
+            savedProfile = nil
+            let request = generation
+            Task { await restore(saved, app: appID, generation: request) }
+        }
         if appID != nil, profile?.isSample == true, ProcessInfo.processInfo.environment["SAMPLE_ACCOUNT"] != "1" {
             profile = nil
             save()
@@ -116,7 +148,10 @@ public final class Account {
     private func signInHere(_ client: AzaClient, open: OpenURLAction) async throws {
         guard let url = client.approveUrl().flatMap(URL.init(string:)) else { return }
         // iOS may end this app while the aza app is open, so the waiting client is kept where it can come back.
-        Keychain.write("pending", await client.save())
+        guard let appID, Keychain.write("pending", await client.save(), service: Self.service(appID)) else {
+            problem = .failed("Couldn’t save the sign-in request.")
+            return
+        }
         pending = client
         waiting = true
         open(url) { [self] opened in
@@ -187,17 +222,28 @@ public final class Account {
     private func finish(_ url: URL) async {
         defer { waiting = false }
         do {
-            guard let client = try pending ?? Keychain.read("pending").map({ try AzaClient.load(saved: $0) }) else {
+            guard let appID else { return }
+            let service = Self.service(appID)
+            guard let client = try pending ?? Keychain.read("pending", service: service).map({ try AzaClient.load(saved: $0) }),
+                  await client.app() == appID else { return }
+            let request = UUID()
+            generation = request
+            restoring = false
+            try await client.receive(url: url.absoluteString)
+            guard let identity = await client.identity() else { return }
+            let data = await client.save()
+            guard generation == request else { return }
+            guard Keychain.write("client", data, service: service) else {
+                problem = .failed("Couldn’t save the sign-in.")
                 return
             }
-            try await client.receive(url: url.absoluteString)
-            Keychain.write("client", await client.save())
-            Keychain.delete("pending")
+            Keychain.delete("pending", service: service)
             pending = nil
             self.client = client
-            profile = (try? await Self.profile(of: client)) ?? Profile(name: "aza account")
+            profile = Profile(name: "aza account", identity: identity)
             answered = true
             save()
+            await refresh(client)
         } catch {
             problem = .failed(error.localizedDescription)
         }
@@ -243,7 +289,14 @@ public final class Account {
     /// Forgets this app's client. Revoking it, so it can never be used again, is done in the aza app.
     public func signOut() {
         if let picture = profile?.picture, picture.isFileURL { try? FileManager.default.removeItem(at: picture) }
-        Keychain.delete("client")
+        generation = UUID()
+        restoring = false
+        savedProfile = nil
+        cancelSignIn()
+        if let appID {
+            Keychain.delete("client", service: Self.service(appID))
+            Keychain.delete("pending", service: Self.service(appID))
+        }
         client = nil
         profile = nil
         save()

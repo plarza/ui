@@ -27,6 +27,10 @@ let package = Package(
     ],
     dependencies: [azaKit],
     targets: [
+        .testTarget(
+            name: "AccountTests", dependencies: ["AzaUI", .product(name: "AzaKit", package: protocolIdentity)],
+            path: "tests/AccountTests", swiftSettings: settings
+        ),
         .target(
             name: "AzaUI",
             dependencies: [.product(name: "AzaKit", package: protocolIdentity)],
