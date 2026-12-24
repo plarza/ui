@@ -23,6 +23,7 @@ import SwiftUI
     /// Six hex digits. `standard` is black on light and white on dark.
     public var accent: String { didSet { if accent != oldValue { defaults.set(accent, forKey: "accent") } } }
     public static let standard = "FFFFFF"
+    private(set) var own = standard
 
     private let defaults: UserDefaults
     public init(defaults: UserDefaults = .standard) {
@@ -33,6 +34,7 @@ import SwiftUI
 
     /// The app's own accent, until one is picked.
     func start(accent: String) {
+        own = accent
         defaults.register(defaults: ["accent": accent])
         self.accent = defaults.string(forKey: "accent") ?? accent
         apply()
@@ -45,13 +47,13 @@ import SwiftUI
     }
     /// For a large fill, as it was picked. `onFill` is what reads on it.
     public var fill: Color { accent == Self.standard ? .primary : Color(RGBA(hex: accent) ?? .black) }
-    public var onFill: Color {
+    public var onFill: Color { accent == Self.standard ? ground : Color((RGBA(hex: accent) ?? .black).ink) }
+    var ground: Color {
         #if os(macOS)
-        let ground = Color(nsColor: .windowBackgroundColor)
+        Color(nsColor: .windowBackgroundColor)
         #else
-        let ground = Color(uiColor: .systemBackground)
+        Color(uiColor: .systemBackground)
         #endif
-        return accent == Self.standard ? ground : Color((RGBA(hex: accent) ?? .black).ink)
     }
 
     // MARK: Sync
@@ -94,21 +96,31 @@ public struct AppearanceSection: View {
 
     public var body: some View {
         Section("Appearance") {
+            // Both one tap, as they always were.
             Picker("Theme", selection: $appearance.mode) { ForEach(Appearance.Mode.choices) { Text($0.title).tag($0) } }
-                .accessibilityIdentifier("theme")
-            Picker("Colour", selection: $appearance.accent) {
-                ForEach(choices, id: \.0) { hex, name in
-                    Label { Text(name) } icon: { Image(systemName: "circle.fill").foregroundStyle(hex == Appearance.standard ? .primary : Color(RGBA(hex: hex) ?? .black)) }
-                        .tag(hex).accessibilityIdentifier("accent.\(hex)")
-                }
+                .pickerStyle(.segmented).labelsHidden().accessibilityIdentifier("theme")
+            // One row of seven, or two even ones of four when the app has a colour of its own.
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(minimum: 44), spacing: 0), count: choices.count < 7 ? 7 : 4), spacing: 0) {
+                ForEach(choices, id: \.0) { hex, name in swatch(hex, name) }
+                ColorPicker("Another colour", selection: Binding { appearance.fill } set: { appearance.accent = $0.hex }, supportsOpacity: false)
+                    .labelsHidden().frame(minWidth: 44, minHeight: 44)
             }
-            .accessibilityIdentifier("accent")
-            ColorPicker("Custom colour", selection: Binding { appearance.fill } set: { appearance.accent = $0.hex }, supportsOpacity: false)
+            .accessibilityElement(children: .contain).accessibilityLabel("Colour").accessibilityIdentifier("accent")
         }
     }
 
-    /// The app's own colour, or one picked by hand, is a choice too.
-    private var choices: [(String, String)] { Self.presets + (Self.presets.contains { $0.0 == appearance.accent } ? [] : [(appearance.accent, "Custom")]) }
+    private func swatch(_ hex: String, _ name: String) -> some View {
+        let chosen = appearance.accent == hex, rgba = RGBA(hex: hex) ?? .black
+        return Button { appearance.accent = hex } label: {
+            Circle().fill(hex == Appearance.standard ? .primary : Color(rgba)).frame(width: 30, height: 30)
+                .overlay { if chosen { Image(systemName: "checkmark").font(.footnote.weight(.bold)).foregroundStyle(hex == Appearance.standard ? appearance.ground : Color(rgba.ink)) } }
+                .frame(maxWidth: .infinity, minHeight: 44).contentShape(.rect)
+        }
+        .buttonStyle(.plain).controlRow().accessibilityLabel(name).accessibilityIdentifier("accent.\(hex)").accessibilityAddTraits(chosen ? .isSelected : [])
+    }
+
+    /// The app's own colour comes first, so it can always be had back.
+    private var choices: [(String, String)] { (Self.presets.contains { $0.0 == appearance.own } ? [] : [(appearance.own, "The app’s own")]) + Self.presets }
 }
 
 extension Color {

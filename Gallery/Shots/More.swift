@@ -285,6 +285,8 @@ final class More: XCTestCase {
         reach("Sign in", any("signIn")); reach("Not now", any("skip")); any("skip").tap(); wait(1.5)
         say("Not now goes on to the app", app.staticTexts["Settings"].exists); shot("gallery-signedout")
         app.terminate(); start("network.aza.ui.gallery", me); shot("gallery-form", after: 3)
+        for hex in ["A5F23C", "FFFFFF", "0A84FF"] { reach("Colour \(hex), 1 tap", any("accent.\(hex)")) }
+        any("accent.0A84FF").tap(); wait(0.8); say("A colour, 1 tap", any("accent.0A84FF").isSelected); shot("gallery-blue"); any("accent.A5F23C").tap(); wait(0.8); say("And the app's own back, 1 tap", any("accent.A5F23C").isSelected)
         reach("Your account, 1 tap", any("account")); any("account").tap(); shot("gallery-account", after: 1.5)
         any("signOut").tap(); wait(1); say("Signing out asks first", app.buttons["Sign out"].exists); shot("gallery-signout", after: 0.5)
         app.terminate(); start("network.aza.ui.gallery", me, ["-screen", "parts"]); shot("gallery-parts", after: 3)

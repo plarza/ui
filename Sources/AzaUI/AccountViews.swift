@@ -8,7 +8,11 @@ public struct Avatar: View {
     public var body: some View {
         AsyncImage(url: picture) { $0.resizable().scaledToFill() } placeholder: {
             let ground = Self.colour(id)
-            Text(Self.initials(name)).font(.system(size: size * 0.4, weight: .semibold)).foregroundStyle(Color(ground.ink)).frame(width: size, height: size).background(Color(ground))
+            Group {
+                // A phone number has no initials: the same figure Contacts draws.
+                if Self.initials(name).isEmpty { Image(systemName: "person.fill") } else { Text(Self.initials(name)) }
+            }
+            .font(.system(size: size * 0.4, weight: .semibold)).foregroundStyle(Color(ground.ink)).frame(width: size, height: size).background(Color(ground))
         }
         .frame(width: size, height: size).clipShape(.circle).accessibilityHidden(true)
     }
@@ -44,7 +48,8 @@ public struct AccountRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(p.name).font(.title2.weight(.semibold))
                 if let handle = p.handle { Text(handle).foregroundStyle(.secondary) }
-                if let id = p.shortID { Text(id).font(.callout.monospaced()) }
+                // Whole at any size: it tells your account from one with the same name.
+                if let id = p.shortID { Text(id).font(.callout.monospaced()).lineLimit(nil) }
             }
             .lineLimit(1)
         }
