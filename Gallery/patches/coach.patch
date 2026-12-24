@@ -222,10 +222,19 @@ index 9945e8c..d1ca549 100644
              .background(Capsule().fill(fill))
              .foregroundStyle(accent)
 diff --git a/Coach/UI/Days.swift b/Coach/UI/Days.swift
-index 960cf06..19ea8fe 100644
+index 960cf06..d2f80b7 100644
 --- a/Coach/UI/Days.swift
 +++ b/Coach/UI/Days.swift
-@@ -91,7 +91,12 @@ enum Days {
+@@ -15,6 +15,8 @@ struct DayItem: Identifiable {
+     var workout: Workout?
+     var run: Run?
+     var planned: Planned.Item?
++
++    @MainActor var symbol: String { kind == .lift ? "dumbbell.fill" : Palette.symbol(run?.type ?? planned?.type) }
+ }
+ 
+ /// What each day holds, from the lift plan, logged workouts, the calendar and COROS runs.
+@@ -91,7 +93,17 @@ enum Days {
      /// Goal days, in the app's fitness green.
      static let goal = Color(hex: "A5F23C")
      static func lift(_ name: String) -> Color { Color(hex: liftHex(name)) }
@@ -236,11 +245,16 @@ index 960cf06..19ea8fe 100644
 +        let deep = ["A5F23C": "4A7F00", "FFD60A": "7A6200", "FF453A": "C4160C", "64D2FF": "00708F", "FF375F": "C2093A", "8E8E93": "6C6C70"][bright] ?? bright
 +        return Color(uiColor: UIColor { UIColor(Color(hex: $0.userInterfaceStyle == .dark ? bright : deep)) })
 +    }
++
++    /// Each kind of run has a symbol as well as a colour, the same in the week and on its row.
++    static func symbol(_ type: String?) -> String {
++        ["Tempo": "speedometer", "Intervals": "chart.bar.fill", "Long": "road.lanes", "Race": "flag.checkered"][type ?? "Other"] ?? "figure.run"
++    }
  
      static func liftHex(_ name: String) -> String {
          colors[[1, 5, 6, 7, 0, 2][abs(name.hashValueStable) % 6]]
 diff --git a/Coach/UI/HomeView.swift b/Coach/UI/HomeView.swift
-index e987f08..f852572 100644
+index e987f08..af6c5f9 100644
 --- a/Coach/UI/HomeView.swift
 +++ b/Coach/UI/HomeView.swift
 @@ -5,14 +5,12 @@ import SwiftUI
@@ -626,7 +640,7 @@ index e987f08..f852572 100644
          }
      }
  
-@@ -316,59 +266,83 @@ struct HomeView: View {
+@@ -316,59 +266,81 @@ struct HomeView: View {
      }
  }
  
@@ -646,7 +660,7 @@ index e987f08..f852572 100644
 +/// One run on a day that also has a lift, on one line.
  private struct RunLine: View {
      let item: DayItem
-     @Environment(\.coachInk) private var ink
+-    @Environment(\.coachInk) private var ink
  
      var body: some View {
 -        HStack(spacing: 14) {
@@ -654,7 +668,8 @@ index e987f08..f852572 100644
 -            VStack(alignment: .leading, spacing: 3) {
 -                HStack(spacing: 6) {
 +        HStack(spacing: 12) {
-+            Image(systemName: "figure.run").font(.title2).foregroundStyle(ink).frame(width: 40)
++            // The same symbol and colour as in the week: this row is what they mean.
++            Image(systemName: item.symbol).font(.title2).foregroundStyle(item.color).frame(width: 40)
 +            Beside {
 +                VStack(alignment: .leading, spacing: 2) {
                      Text(item.title).font(.headline)
@@ -679,7 +694,7 @@ index e987f08..f852572 100644
      }
  }
  
-+/// Seven days to choose from. Under each letter, what the day holds: a run, a lift, or both; solid once done.
++/// Seven days to choose from. Under each letter, what the day holds: a kind of run, a lift, or both.
  struct WeekStrip: View {
      let day: Int
      /// What each day, Monday to Sunday, holds.
@@ -707,11 +722,11 @@ index e987f08..f852572 100644
 +                            .frame(width: 36, height: 36)
 +                            .background { if on { Circle().fill(Color(.label)) } }
 +                        HStack(spacing: 2) {
-+                            ForEach(kinds(items[d - 1]), id: \.symbol) { kind in
-+                                Image(systemName: kind.symbol).foregroundStyle(kind.done ? .primary : .secondary)
++                            ForEach(marks(items[d - 1])) { item in
++                                Image(systemName: item.symbol).foregroundStyle(item.kind == .run ? AnyShapeStyle(item.color) : AnyShapeStyle(.primary))
 +                            }
 +                        }
-+                        .font(.caption2).frame(height: 16)
++                        .font(.caption).frame(height: 16)
                      }
 -                    // Solid, and drawn over the chosen day's disc.
 -                    .overlay { DayRing(items: rings[d - 1], lineWidth: 2.6, fadesPlanned: false) }
@@ -733,11 +748,9 @@ index e987f08..f852572 100644
 -        .animation(.spring(duration: 0.35, bounce: 0.2), value: day)
 +    }
 +
-+    private func kinds(_ items: [DayItem]) -> [(symbol: String, done: Bool)] {
-+        [(DayItem.Kind.run, "figure.run"), (.lift, "dumbbell.fill")].compactMap { kind, symbol in
-+            let same = items.filter { $0.kind == kind }
-+            return same.isEmpty ? nil : (symbol, same.allSatisfy(\.done))
-+        }
++    /// One mark for each kind: two easy runs are one.
++    private func marks(_ items: [DayItem]) -> [DayItem] {
++        items.reduce(into: []) { out, item in if !out.contains(where: { $0.symbol == item.symbol }) { out.append(item) } }
      }
  }
 diff --git a/Coach/UI/LiftDetail.swift b/Coach/UI/LiftDetail.swift

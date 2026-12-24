@@ -1,0 +1,794 @@
+diff --git a/ios/Mail/ComposeView.swift b/ios/Mail/ComposeView.swift
+index 9e28c93..4c285e6 100644
+--- a/ios/Mail/ComposeView.swift
++++ b/ios/Mail/ComposeView.swift
+@@ -80,7 +80,7 @@ struct ComposeView: View {
+                     }
+                     field("Subject") {
+                         TextField("", text: $draft.subject)
+-                            .font(.system(size: 16, weight: .semibold))
++                            .font(.headline)
+                             .focused($focus, equals: .subject)
+                             .submitLabel(.next)
+                             .onSubmit { focus = .body }
+@@ -88,21 +88,21 @@ struct ComposeView: View {
+                     }
+                     if !files.isEmpty { attachments }
+                     TextEditor(text: $draft.text)
+-                        .font(.system(size: 16))
++                        .font(.body)
+                         .lineSpacing(3)
+                         .scrollContentBackground(.hidden)
+                         .scrollDisabled(true)
+                         .frame(minHeight: 260, alignment: .topLeading)
+-                        .padding(.horizontal, 15)
++                        .padding(.horizontal, 11)
+                         .padding(.top, 10)
+                         .focused($focus, equals: .body)
+                         .accessibilityIdentifier("compose.body")
+                     if let sig = store.identities.first(where: { $0.id == draft.from })?.signature, !sig.isEmpty {
+                         Text(Self.plain(sig))
+-                            .font(.system(size: 14))
+-                            .foregroundStyle(.tertiary)
++                            .font(.subheadline)
++                            .foregroundStyle(.secondary)
+                             .frame(maxWidth: .infinity, alignment: .leading)
+-                            .padding(.horizontal, 20)
++                            .scenePadding(.horizontal)
+                     }
+                 }
+             }
+@@ -216,12 +216,12 @@ struct ComposeView: View {
+ 
+     private func field<Content: View>(_ label: String, @ViewBuilder _ content: () -> Content) -> some View {
+         HStack(alignment: .firstTextBaseline, spacing: 10) {
+-            Text(label).font(.system(size: 15)).foregroundStyle(.secondary).frame(width: 58, alignment: .leading)
++            Text(label).font(.body).foregroundStyle(.secondary).fixedSize()
+             content()
+         }
+-        .padding(.horizontal, 20)
++        .scenePadding(.horizontal)
+         .padding(.vertical, 13)
+-        .overlay(alignment: .bottom) { Divider().padding(.leading, 20) }
++        .overlay(alignment: .bottom) { Divider().padding(.leading, 16) }
+     }
+ 
+     private func people(_ label: String, _ key: WritableKeyPath<Draft, [Person]>, _ f: Field) -> some View {
+@@ -236,17 +236,14 @@ struct ComposeView: View {
+                         } label: {
+                             HStack(spacing: 4) {
+                                 Text(p.name.isEmpty ? p.email : p.name).lineLimit(1)
+-                                Image(systemName: "xmark").font(.system(size: 9, weight: .bold)).foregroundStyle(.tertiary)
++                                Image(systemName: "xmark").imageScale(.small).foregroundStyle(.secondary)
+                             }
+-                            .font(.system(size: 15, weight: .medium))
+-                            .padding(.horizontal, 10)
+-                            .frame(height: 28)
+-                            .background(.primary.opacity(0.06), in: .capsule)
+                         }
+-                        .buttonStyle(.plain)
++                        .buttonStyle(.bordered).buttonBorderShape(.capsule).controlSize(.small).tint(.primary)
++                        .accessibilityLabel("Remove \(p.name.isEmpty ? p.email : p.name)")
+                     }
+                     TextField(draft[keyPath: key].isEmpty ? "" : "", text: text)
+-                        .font(.system(size: 16))
++                        .font(.body)
+                         .keyboardType(.emailAddress)
+                         .textContentType(.emailAddress)
+                         .textInputAutocapitalization(.never)
+@@ -265,7 +262,7 @@ struct ComposeView: View {
+                 }
+                 if f == .to && !showCc {
+                     Button("Cc") { withAnimation { showCc = true } }
+-                        .font(.system(size: 15))
++                        .font(.body)
+                         .foregroundStyle(.secondary)
+                 }
+             }
+@@ -279,12 +276,12 @@ struct ComposeView: View {
+                             HStack(spacing: 12) {
+                                 Monogram(person: Person(name: c.name, email: c.email), size: 32)
+                                 VStack(alignment: .leading, spacing: 1) {
+-                                    Text(c.name.isEmpty ? c.email : c.name).font(.system(size: 15, weight: .medium)).foregroundStyle(.primary)
+-                                    if !c.name.isEmpty { Text(c.email).font(.system(size: 13)).foregroundStyle(.secondary) }
++                                    Text(c.name.isEmpty ? c.email : c.name).font(.body).foregroundStyle(.primary)
++                                    if !c.name.isEmpty { Text(c.email).font(.subheadline).foregroundStyle(.secondary) }
+                                 }
+                                 Spacer()
+                             }
+-                            .padding(.horizontal, 20)
++                            .scenePadding(.horizontal)
+                             .padding(.vertical, 8)
+                             .contentShape(.rect)
+                         }
+@@ -310,21 +307,21 @@ struct ComposeView: View {
+                 ForEach(files, id: \.id) { f in
+                     HStack(spacing: 8) {
+                         Image(systemName: "doc").foregroundStyle(.secondary)
+-                        Text(f.name).lineLimit(1).font(.system(size: 14, weight: .medium))
+-                        Text(When.size(UInt64(f.size))).font(.system(size: 12)).foregroundStyle(.secondary)
+-                        Button { files.removeAll { $0.id == f.id } } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.tertiary) }
++                        Text(f.name).lineLimit(1).font(.subheadline)
++                        Text(When.size(UInt64(f.size))).font(.footnote).foregroundStyle(.secondary)
++                        Button { files.removeAll { $0.id == f.id } } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }
+                             .buttonStyle(.plain)
+                     }
+                     .padding(.horizontal, 10)
+                     .frame(height: 36)
+-                    .background(.primary.opacity(0.05), in: .rect(cornerRadius: 10))
++                    .background(.fill.tertiary, in: .rect(cornerRadius: 10))
+                 }
+             }
+-            .padding(.horizontal, 20)
++            .scenePadding(.horizontal)
+         }
+         .scrollIndicators(.hidden)
+         .padding(.vertical, 10)
+-        .overlay(alignment: .bottom) { Divider().padding(.leading, 20) }
++        .overlay(alignment: .bottom) { Divider().padding(.leading, 16) }
+     }
+ 
+     // MARK: Sending
+diff --git a/ios/Mail/ConversationView.swift b/ios/Mail/ConversationView.swift
+index dacc569..280d723 100644
+--- a/ios/Mail/ConversationView.swift
++++ b/ios/Mail/ConversationView.swift
+@@ -21,17 +21,15 @@ struct ConversationView: View {
+                 if let v = view {
+                     VStack(alignment: .leading, spacing: 0) {
+                         Text(v.thread.subject.isEmpty ? "(no subject)" : v.thread.subject)
+-                            .font(.system(size: 26, weight: .bold))
+-                            .tracking(-0.5)
+-                            .lineSpacing(1)
+-                            .padding(.horizontal, 20)
++                            .font(.title2.bold())
++                            .scenePadding(.horizontal)
+                             .padding(.top, 4)
+                             .textSelection(.enabled)
+                             .accessibilityIdentifier("subject")
+                         tags(v)
+                         LazyVStack(alignment: .leading, spacing: 0) {
+                             ForEach(Array(v.messages.enumerated()), id: \.element.message.id) { i, mv in
+-                                Divider().padding(.horizontal, 20)
++                                Divider().scenePadding(.horizontal)
+                                 MessageSection(
+                                     view: mv,
+                                     open: expanded.contains(mv.message.id),
+@@ -43,7 +41,7 @@ struct ConversationView: View {
+                         }
+                         .padding(.top, 14)
+                     }
+-                    .padding(.bottom, 120)
++                    .padding(.bottom, 24)
+                 }
+             }
+             .onChange(of: view?.messages.last?.message.id, initial: true) { _, last in
+@@ -57,7 +55,7 @@ struct ConversationView: View {
+         .confirmationDialog("Delete forever?", isPresented: $deleting, titleVisibility: .visible) {
+             Button("Delete", role: .destructive) { finish(.delete, "Deleted") }
+         }
+-        .safeAreaInset(edge: .bottom, spacing: 0) { actionBar }
++        .toolbar { actions }
+         .task(id: id) { load(markRead: true) }
+         .onChange(of: store.version) { load(markRead: false) }
+     }
+@@ -72,7 +70,7 @@ struct ConversationView: View {
+                 if t.muted { Tag(text: "Muted", systemImage: "bell.slash.fill") }
+                 ForEach(names, id: \.self) { Tag(text: $0) }
+             }
+-            .padding(.horizontal, 20)
++            .scenePadding(.horizontal)
+             .padding(.top, 10)
+         }
+     }
+@@ -110,56 +108,28 @@ struct ConversationView: View {
+         }
+     }
+ 
+-    private var actionBar: some View {
+-        GlassEffectContainer(spacing: 10) {
+-            HStack(spacing: 10) {
+-                HStack(spacing: 0) {
+-                    bar(view?.starred == true ? "star.fill" : "star", view?.starred == true ? "Unstar" : "Star") {
+-                        guard let v = view else { return }
+-                        store.act(.star(!v.starred), [id], label: v.starred ? "Unstarred" : "Starred")
+-                        load(markRead: false)
+-                    }
+-                    .accessibilityIdentifier("star")
+-                    bar("trash", view?.trash == true ? "Delete forever" : "Trash") {
+-                        if view?.trash == true { deleting = true } else { finish(.trash, "Moved to trash") }
+-                    }
+-                        .accessibilityIdentifier("trash")
+-                    menu
+-                }
+-                .glassEffect(.regular.interactive(), in: .capsule)
+-
+-                Spacer(minLength: 0)
+-
+-                Button {
+-                    if let v = view { compose = Draft.reply(to: v, kind: 2, me: store.identities) }
+-                } label: {
+-                    HStack(spacing: 8) {
+-                        Image(systemName: "arrowshape.turn.up.left.fill").font(.system(size: 15, weight: .semibold))
+-                        Text("Reply").font(.system(size: 16, weight: .semibold))
+-                    }
+-                    .foregroundStyle(.white)
+-                    .padding(.horizontal, 22)
+-                    .frame(height: 50)
+-                    .contentShape(.capsule)
+-                }
+-                .buttonStyle(.plain)
+-                .glassEffect(.regular.tint(Ink.accent).interactive(), in: .capsule)
+-                .accessibilityIdentifier("reply")
++    @ToolbarContentBuilder private var actions: some ToolbarContent {
++        ToolbarItemGroup(placement: .bottomBar) {
++            Button(view?.starred == true ? "Unstar" : "Star", systemImage: view?.starred == true ? "star.fill" : "star") {
++                guard let v = view else { return }
++                store.act(.star(!v.starred), [id], label: v.starred ? "Unstarred" : "Starred")
++                load(markRead: false)
+             }
++            .tint(.primary).accessibilityIdentifier("star")
++            Button(view?.trash == true ? "Delete forever" : "Trash", systemImage: "trash") {
++                if view?.trash == true { deleting = true } else { finish(.trash, "Moved to trash") }
++            }
++            .tint(.primary).accessibilityIdentifier("trash")
++            menu.tint(.primary)
+         }
+-        .padding(.horizontal, 16)
+-        .padding(.bottom, 6)
+-    }
+-
+-    private func bar(_ icon: String, _ name: String, action: @escaping () -> Void) -> some View {
+-        Button(action: action) {
+-            Image(systemName: icon)
+-                .font(.system(size: 18, weight: .medium))
+-                .frame(width: 54, height: 50)
+-                .contentShape(.rect)
++        ToolbarSpacer(.flexible, placement: .bottomBar)
++        ToolbarItem(placement: .bottomBar) {
++            Button { if let v = view { compose = Draft.reply(to: v, kind: 2, me: store.identities) } } label: {
++                HStack(spacing: 6) { Image(systemName: "arrowshape.turn.up.left.fill").imageScale(.small); Text("Reply") }.fontWeight(.semibold).foregroundStyle(.white)
++            }
++            .buttonStyle(.glassProminent).tint(Ink.accent)
++            .accessibilityIdentifier("reply")
+         }
+-        .buttonStyle(.plain)
+-        .accessibilityLabel(name)
+     }
+ 
+     private var menu: some View {
+@@ -195,13 +165,9 @@ struct ConversationView: View {
+                 }
+             }
+         } label: {
+-            Image(systemName: "ellipsis")
+-                .font(.system(size: 18, weight: .medium))
+-                .frame(width: 54, height: 50)
+-                .contentShape(.rect)
++            Label("More", systemImage: "ellipsis")
+         }
+-        .buttonStyle(.plain)
+-        .accessibilityLabel("More")
++        .accessibilityIdentifier("more")
+     }
+ }
+ 
+@@ -219,32 +185,32 @@ struct MessageSection: View {
+         VStack(alignment: .leading, spacing: 0) {
+             Button(action: toggle) {
+                 HStack(alignment: open ? .top : .center, spacing: 12) {
+-                    Monogram(person: m.from, size: open ? 38 : 30)
++                    SenderAvatar(person: m.from, size: open ? 40 : 32)
+                     VStack(alignment: .leading, spacing: 2) {
+                         HStack(alignment: .firstTextBaseline) {
+                             Text(name(m.from))
+-                                .font(.system(size: 15.5, weight: .semibold))
++                                .font(.headline)
+                                 .lineLimit(1)
+                             Spacer(minLength: 8)
+                             Text(m.scheduled.map { "Sends \(When.describe($0))" } ?? When.short(m.date))
+-                                .font(.system(size: 13))
++                                .font(.subheadline)
+                                 .monospacedDigit()
+                                 .foregroundStyle(.secondary)
+                         }
+                         if open {
+                             Text("to " + recipients)
+-                                .font(.system(size: 13.5))
++                                .font(.subheadline)
+                                 .foregroundStyle(.secondary)
+                                 .lineLimit(2)
+                         } else {
+                             Text(m.draft ? "Draft" : m.snippet)
+-                                .font(.system(size: 14.5))
++                                .font(.subheadline)
+                                 .foregroundStyle(m.draft ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
+                                 .lineLimit(1)
+                         }
+                     }
+                 }
+-                .padding(.horizontal, 20)
++                .scenePadding(.horizontal)
+                 .padding(.vertical, open ? 16 : 12)
+                 .contentShape(.rect)
+             }
+@@ -253,14 +219,14 @@ struct MessageSection: View {
+             if open {
+                 if let body = view.body {
+                     MessageBody(message: m, body: body)
+-                        .padding(.horizontal, 20)
++                        .scenePadding(.horizontal)
+                 } else {
+                     VStack(alignment: .leading, spacing: 10) {
+                         ForEach([0.92, 0.84, 0.46], id: \.self) { w in
+                             Capsule().fill(.primary.opacity(0.06)).frame(height: 9).frame(maxWidth: .infinity, alignment: .leading).scaleEffect(x: w, anchor: .leading)
+                         }
+                     }
+-                    .padding(.horizontal, 20)
++                    .scenePadding(.horizontal)
+                     .padding(.bottom, 8)
+                 }
+                 let files = m.attachments.filter { !$0.inline }
+@@ -271,23 +237,23 @@ struct MessageSection: View {
+                                 Link(destination: store.attachmentURL(message: m.id, attachment: a.id)) {
+                                     HStack(spacing: 10) {
+                                         Text((a.name.split(separator: ".").last.map(String.init) ?? "").prefix(4).uppercased())
+-                                            .font(.system(size: 10, weight: .bold, design: .rounded))
++                                            .font(.caption2.bold())
+                                             .foregroundStyle(.secondary)
+                                             .frame(width: 34, height: 34)
+-                                            .background(.primary.opacity(0.05), in: .rect(cornerRadius: 8))
++                                            .background(.fill.tertiary, in: .rect(cornerRadius: 8))
+                                         VStack(alignment: .leading, spacing: 1) {
+-                                            Text(a.name).font(.system(size: 14, weight: .medium)).lineLimit(1).foregroundStyle(.primary)
+-                                            Text(When.size(a.size)).font(.system(size: 12)).foregroundStyle(.secondary)
++                                            Text(a.name).font(.subheadline).lineLimit(1).foregroundStyle(.primary)
++                                            Text(When.size(a.size)).font(.footnote).foregroundStyle(.secondary)
+                                         }
+                                     }
+                                     .padding(8)
+                                     .padding(.trailing, 6)
+                                     .frame(maxWidth: 240, alignment: .leading)
+-                                    .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(.primary.opacity(0.08)))
++                                    .background(.fill.quaternary, in: .rect(cornerRadius: 12))
+                                 }
+                             }
+                         }
+-                        .padding(.horizontal, 20)
++                        .scenePadding(.horizontal)
+                     }
+                     .scrollIndicators(.hidden)
+                     .padding(.top, 12)
+@@ -351,7 +317,7 @@ struct MessageBody: View {
+         let link = dark ? "#8fa1ff" : "#3b5bfd"
+         let css = """
+         html,body{margin:0;padding:0;background:transparent}
+-        body{font:16px/1.55 -apple-system,system-ui,sans-serif;color:\(ink);overflow-wrap:anywhere;-webkit-text-size-adjust:100%}
++        body{font:-apple-system-body;line-height:1.5;color:\(ink);overflow-wrap:anywhere;-webkit-text-size-adjust:100%}
+         img{max-width:100%;height:auto} table{max-width:100%!important}
+         a{color:\(link);text-underline-offset:2px}
+         pre{white-space:pre-wrap} .plain{white-space:pre-wrap}
+diff --git a/ios/Mail/Design.swift b/ios/Mail/Design.swift
+index 02c708c..8c13ca7 100644
+--- a/ios/Mail/Design.swift
++++ b/ios/Mail/Design.swift
+@@ -87,14 +87,13 @@ struct Tag: View {
+ 
+     var body: some View {
+         HStack(spacing: 3) {
+-            if let systemImage { Image(systemName: systemImage).font(.system(size: 9, weight: .bold)) }
++            if let systemImage { Image(systemName: systemImage) }
+             Text(text).lineLimit(1)
+         }
+-        .font(.system(size: 11.5, weight: .medium))
++        .font(.footnote)
+         .foregroundStyle(tint)
+-        .padding(.horizontal, 7)
+-        .frame(height: 20)
+-        .background(tint.opacity(0.1), in: .rect(cornerRadius: 6))
++        .padding(.horizontal, 8).padding(.vertical, 4)
++        .background(tint.opacity(0.1), in: .rect(cornerRadius: 8))
+     }
+ }
+ 
+@@ -225,3 +224,8 @@ enum Haptic {
+     static func tap() { UIImpactFeedbackGenerator(style: .light).impactOccurred() }
+     static func done() { UINotificationFeedbackGenerator().notificationOccurred(.success) }
+ }
++
++extension View {
++    /// Small things side by side grow as far as the largest standard text size, as the system's bars do.
++    func controlTextSize() -> some View { dynamicTypeSize(...DynamicTypeSize.xxxLarge) }
++}
+diff --git a/ios/Mail/Filters.swift b/ios/Mail/Filters.swift
+index 4729241..e90f6ae 100644
+--- a/ios/Mail/Filters.swift
++++ b/ios/Mail/Filters.swift
+@@ -3,74 +3,61 @@ import SwiftUI
+ /// Unread, Starred, Attachments and a date range above a list, always there: quiet tabs, the ones
+ /// that are on filled. They narrow the mailbox and search alike; searching, where to look too.
+ struct FilterBar: View {
+-    @State private var store = MailStore.shared
++    @Bindable private var store = MailStore.shared
+ 
+     private static let dates: [(Int?, String)] = [(nil, "Any time"), (7, "Past week"), (30, "Past month"), (365, "Past year")]
+     private static let places: [(String, String)] = [("all", "Anywhere"), ("inbox", "Inbox"), ("sent", "Sent"), ("drafts", "Drafts"), ("trash", "Trash"), ("spam", "Spam")]
+ 
+     var body: some View {
+         ScrollView(.horizontal) {
+-            HStack(spacing: 2) {
+-                tab("Unread", on: store.filter.unread) { store.filter.unread.toggle() }
+-                    .accessibilityIdentifier("filter.unread")
+-                tab("Starred", on: store.filter.starred) { store.filter.starred.toggle() }
+-                tab("Attachments", on: store.filter.files) { store.filter.files.toggle() }
++            HStack(spacing: 8) {
++                chip("Unread", $store.filter.unread).accessibilityIdentifier("filter.unread")
++                chip("Starred", $store.filter.starred)
++                chip("Files", $store.filter.files)
+                 // Searching: where to look.
+                 if !(store.search ?? "").trimmingCharacters(in: .whitespaces).isEmpty {
+-                    Menu {
+-                        Picker("Where", selection: Bindable(store).scope) {
+-                            ForEach(Self.places, id: \.0) { p in Text(p.1).tag(p.0) }
+-                        }
+-                    } label: {
+-                        HStack(spacing: 4) {
+-                            Text(Self.places.first(where: { $0.0 == store.scope })?.1 ?? "Anywhere")
+-                            Image(systemName: "chevron.down").font(.system(size: 10, weight: .bold))
+-                        }
+-                        .modifier(Tab(on: store.scope != "all"))
++                    choice("Where", Self.places.first(where: { $0.0 == store.scope })?.1 ?? "Anywhere", on: store.scope != "all") {
++                        Picker("Where", selection: $store.scope) { ForEach(Self.places, id: \.0) { Text($0.1).tag($0.0) } }
+                     }
+-                    .tint(.primary)
+                 }
+-                Menu {
+-                    Picker("Date", selection: Bindable(store).filter.days) {
+-                        ForEach(Self.dates, id: \.1) { d in Text(d.1).tag(d.0) }
+-                    }
+-                } label: {
+-                    HStack(spacing: 4) {
+-                        Text(Self.dates.first(where: { $0.0 == store.filter.days })?.1 ?? "Any time")
+-                        Image(systemName: "chevron.down").font(.system(size: 10, weight: .bold))
+-                    }
+-                    .modifier(Tab(on: store.filter.days != nil))
++                choice("Date", Self.dates.first(where: { $0.0 == store.filter.days })?.1 ?? "Any time", on: store.filter.days != nil) {
++                    Picker("Date", selection: $store.filter.days) { ForEach(Self.dates, id: \.1) { Text($0.1).tag($0.0) } }
+                 }
+-                .tint(.primary)
+             }
+-            .padding(.horizontal, 14)
+-            .padding(.vertical, 6)
++            .font(.subheadline)
++            .scenePadding(.horizontal)
++            .padding(.vertical, 2)
++            .controlTextSize()
++            .tint(Ink.accent)
+         }
+         .scrollIndicators(.hidden)
++        .sensoryFeedback(.selection, trigger: store.filter)
+     }
+ 
+-    private func tab(_ name: String, on: Bool, action: @escaping () -> Void) -> some View {
+-        Button {
+-            Haptic.tap()
+-            action()
+-        } label: {
+-            Text(name).modifier(Tab(on: on))
+-        }
+-        .buttonStyle(.plain)
+-        .accessibilityAddTraits(on ? .isSelected : [])
++    /// On is the app's colour and a filled chip; off is a grey one.
++    private func chip(_ name: String, _ on: Binding<Bool>) -> some View {
++        Button(name) { on.wrappedValue.toggle() }
++            .buttonStyle(ChipStyle(on: on.wrappedValue))
++            .accessibilityAddTraits(on.wrappedValue ? .isSelected : [])
++    }
++
++    private func choice(_ name: String, _ value: String, on: Bool, @ViewBuilder picker: () -> some View) -> some View {
++        Menu { picker() } label: { HStack(spacing: 4) { Text(value); Image(systemName: "chevron.down").imageScale(.small) } }
++            .buttonStyle(ChipStyle(on: on))
++            .accessibilityLabel("\(name): \(value)")
+     }
+ }
+ 
+-private struct Tab: ViewModifier {
++/// The system's small filled capsule, but answering over 44 points: its own answers only where it's drawn, 34 high.
++struct ChipStyle: ButtonStyle {
+     var on: Bool
+-
+-    func body(content: Content) -> some View {
+-        content
+-            .font(.system(size: 14, weight: .medium))
+-            .foregroundStyle(on ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
+-            .padding(.horizontal, 11)
+-            .frame(height: 32)
+-            .background(on ? Color.primary.opacity(0.09) : .clear, in: .rect(cornerRadius: 9, style: .continuous))
+-            .contentShape(.rect)
++    func makeBody(configuration: Configuration) -> some View {
++        configuration.label
++            .lineLimit(1)
++            .foregroundStyle(on ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
++            .padding(.horizontal, 14).frame(minHeight: 34)
++            .background(on ? AnyShapeStyle(.tint) : AnyShapeStyle(Color(.secondarySystemFill)), in: .capsule)
++            .opacity(configuration.isPressed ? 0.6 : 1)
++            .padding(.vertical, 5).contentShape(.rect)
+     }
+ }
+diff --git a/ios/Mail/InboxView.swift b/ios/Mail/InboxView.swift
+index c16bb8d..bcb2093 100644
+--- a/ios/Mail/InboxView.swift
++++ b/ios/Mail/InboxView.swift
+@@ -86,6 +86,7 @@ struct MailboxScreen: View {
+     private var content: some View {
+         MailList(path: $path, label: $label, deleting: $deleting, searching: !text.isEmpty)
+             .safeAreaBar(edge: .top) { FilterBar() }
++            .scrollEdgeEffectStyle(.soft, for: .bottom)
+     }
+ 
+     private var leading: some ToolbarContent {
+@@ -128,14 +129,10 @@ struct MailList: View {
+             let names = Dictionary(store.labels.filter { !$0.folder }.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a })
+             List {
+                 ForEach(store.rows) { t in
+-                    Button {
+-                        path.append(.thread(t.id))
+-                    } label: {
+-                        ThreadRow(thread: t, mine: mine, labels: names)
+-                    }
+-                    .buttonStyle(RowStyle())
+-                    .listRowInsets(EdgeInsets(top: 0, leading: 24, bottom: 0, trailing: 18))
+-                    .alignmentGuide(.listRowSeparatorLeading) { _ in 52 }
++                    NavigationLink(value: Route.thread(t.id)) { ThreadRow(thread: t, mine: mine, labels: names) }
++                    // The chevron sits by the time, as in Mail, so the text keeps the row's width.
++                    .navigationLinkIndicatorVisibility(.hidden)
++                    .listRowInsets(EdgeInsets(top: 10, leading: 8, bottom: 10, trailing: 16))
+                     .listRowBackground(t.unread ? Ink.rowUnread : Ink.row)
+                     .swipeActions(edge: .leading, allowsFullSwipe: true) {
+                         Button { store.act(.read(t.unread), [t.id], label: t.unread ? "Marked read" : "Marked unread") } label: {
+@@ -176,15 +173,6 @@ struct MailList: View {
+     }
+ }
+ 
+-/// A row's press: a quiet wash, no blue.
+-struct RowStyle: ButtonStyle {
+-    func makeBody(configuration: Configuration) -> some View {
+-        configuration.label
+-            .foregroundStyle(.primary)
+-            .background(configuration.isPressed ? Color.primary.opacity(0.05) : .clear)
+-    }
+-}
+-
+ /// The long-press menu on a conversation.
+ struct ThreadMenu: View {
+     var thread: Row
+@@ -225,24 +213,16 @@ struct EmptyList: View {
+     @State private var store = MailStore.shared
+ 
+     var body: some View {
+-        VStack(spacing: 14) {
+-            Spacer()
++        Group {
+             if store.token == nil && Account.shared.client != nil {
+-                if store.online {
+-                    ProgressView()
+-                } else {
+-                    Text("Can't reach Mail").font(.system(size: 15)).foregroundStyle(.secondary)
+-                }
++                if store.online { ProgressView() } else { ContentUnavailableView("Can't reach Mail", systemImage: "wifi.slash") }
+             } else if !store.synced && store.token != nil {
+                 ProgressView()
+             } else {
+-                Text(headline).font(.system(size: 17, weight: .medium)).foregroundStyle(.secondary)
++                ContentUnavailableView(headline, systemImage: searching ? "magnifyingglass" : "tray")
+             }
+-            Spacer()
+-            Spacer()
+         }
+-        .frame(maxWidth: .infinity)
+-        .padding(.horizontal, 40)
++        .frame(maxWidth: .infinity, maxHeight: .infinity)
+         .background(Ink.row)
+     }
+ 
+@@ -252,23 +232,22 @@ struct EmptyList: View {
+     }
+ }
+ 
+-/// Undo, in glass above the bar.
++/// What just happened, above the bar: one button that takes it back.
+ struct ToastView: View {
+     @State private var store = MailStore.shared
+ 
+     var body: some View {
+         if let t = store.toast {
+-            HStack(spacing: 14) {
+-                Text(t.text).font(.system(size: 15, weight: .medium))
++            Group {
+                 if t.undo != nil {
+-                    Button("Undo") { withAnimation(.snappy) { store.undo() } }
+-                        .font(.system(size: 15, weight: .semibold))
+-                        .foregroundStyle(Ink.accent)
++                    Button { withAnimation(.snappy) { store.undo() } } label: {
++                        HStack(spacing: 12) { Text(t.text).foregroundStyle(.primary); Text("Undo").fontWeight(.semibold).foregroundStyle(Ink.accent) }.lineLimit(1).fixedSize()
++                    }
++                    .buttonStyle(.glass).controlSize(.large).tint(.primary)
++                } else {
++                    Text(t.text).padding(.horizontal, 16).padding(.vertical, 12).background(.regularMaterial, in: .capsule)
+                 }
+             }
+-            .padding(.horizontal, 18)
+-            .frame(height: 44)
+-            .glassEffect(.regular, in: .capsule)
+             .transition(.move(edge: .bottom).combined(with: .opacity))
+             .id(t.id)
+             .accessibilityIdentifier("toast")
+diff --git a/ios/Mail/Rows.swift b/ios/Mail/Rows.swift
+index 3ebf0ee..0c824a5 100644
+--- a/ios/Mail/Rows.swift
++++ b/ios/Mail/Rows.swift
+@@ -9,78 +9,51 @@ struct ThreadRow: View {
+ 
+     private static let chips = 2
+ 
++    @ScaledMetric private var avatar = 40.0
++    @Environment(\.dynamicTypeSize) private var size
++
+     var body: some View {
+-        HStack(alignment: .top, spacing: 12) {
+-            SenderAvatar(person: lead, size: 40)
++        HStack(alignment: .top, spacing: 8) {
++            Circle().fill(thread.unread ? Ink.accent : .clear).frame(width: 10, height: 10).padding(.top, 15)
++                .accessibilityLabel(thread.unread ? "Unread" : "")
++            if !size.isAccessibilitySize { SenderAvatar(person: lead, size: avatar).padding(.trailing, 4) }
+             VStack(alignment: .leading, spacing: 2) {
+                 HStack(alignment: .firstTextBaseline, spacing: 6) {
+-                    Text(sender)
+-                        .font(.system(size: 15.5, weight: thread.unread ? .bold : .medium))
+-                        .foregroundStyle(thread.unread ? AnyShapeStyle(.primary) : AnyShapeStyle(Ink.ink2))
+-                        .lineLimit(1)
+-                    if thread.count > 1 {
+-                        Text("\(thread.count)")
+-                            .font(.system(size: 13, weight: .medium))
+-                            .foregroundStyle(.tertiary)
+-                    }
++                    Text(sender).font(.headline).fontWeight(thread.unread ? .semibold : .regular).lineLimit(1)
++                    if thread.count > 1 { Text("\(thread.count)").font(.subheadline).foregroundStyle(.secondary) }
+                     Spacer(minLength: 8)
+-                    if thread.spam {
+-                        Image(systemName: "exclamationmark.shield.fill")
+-                            .font(.system(size: 12.5))
+-                            .foregroundStyle(.red)
+-                            .accessibilityLabel("Spam")
+-                    }
+-                    if thread.attachments && thread.files.isEmpty {
+-                        Image(systemName: "paperclip").font(.system(size: 11.5, weight: .semibold)).foregroundStyle(.tertiary)
+-                    }
+-                    if thread.starred {
+-                        Image(systemName: "star.fill").font(.system(size: 11)).foregroundStyle(Ink.star)
+-                    }
+-                    Text(When.short(thread.date))
+-                        .font(.system(size: 13, weight: thread.unread ? .bold : .regular))
+-                        .monospacedDigit()
+-                        .foregroundStyle(thread.unread ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
+-                }
+-                HStack(spacing: 6) {
+-                    if thread.has_draft {
+-                        Text("Draft").font(.system(size: 15, weight: .medium)).foregroundStyle(.red)
+-                    }
+-                    Text(thread.subject.isEmpty ? "(no subject)" : thread.subject)
+-                        .font(.system(size: 15, weight: thread.unread ? .bold : .regular))
+-                        .foregroundStyle(thread.unread ? AnyShapeStyle(.primary) : AnyShapeStyle(Ink.ink2))
+-                        .lineLimit(1)
+-                    Spacer(minLength: 0)
++                    Text(When.short(thread.date)).font(.subheadline).monospacedDigit().foregroundStyle(.secondary)
++                    Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary).accessibilityHidden(true)
+                 }
+-                if !thread.snippet.isEmpty {
+-                    Text(thread.snippet)
+-                        .font(.system(size: 14.5))
+-                        .foregroundStyle(.secondary)
+-                        .lineLimit(2)
+-                        .lineSpacing(1)
++                HStack(alignment: .firstTextBaseline, spacing: 6) {
++                    if thread.has_draft { Text("Draft").foregroundStyle(.red) }
++                    Text(thread.subject.isEmpty ? "(no subject)" : thread.subject).fontWeight(thread.unread ? .semibold : .regular).lineLimit(size.isAccessibilitySize ? 2 : 1)
++                    Spacer(minLength: 8)
++                    // Everything about the message's state in one place, under the time.
++                    marks
+                 }
++                .font(.subheadline)
++                if !thread.snippet.isEmpty { Text(thread.snippet).font(.subheadline).foregroundStyle(.secondary).lineLimit(2) }
+                 if !thread.files.isEmpty {
+                     HStack(spacing: 6) {
+                         ForEach(thread.files.prefix(Self.chips), id: \.id) { FileChip(name: $0.name, mime: $0.mime) }
+-                        if thread.files.count > Self.chips {
+-                            Text("+\(thread.files.count - Self.chips)")
+-                                .font(.system(size: 12.5, weight: .medium))
+-                                .foregroundStyle(.secondary)
+-                        }
++                        if thread.files.count > Self.chips { Text("+\(thread.files.count - Self.chips)").font(.footnote).foregroundStyle(.secondary) }
+                     }
+-                    .padding(.top, 6)
+-                }
+-                if !tags.isEmpty {
+-                    HStack(spacing: 6) {
+-                        ForEach(tags, id: \.self) { Tag(text: $0) }
+-                    }
+-                    .padding(.top, 5)
++                    .padding(.top, 4)
++                    .controlTextSize()
+                 }
++                if !tags.isEmpty { HStack(spacing: 6) { ForEach(tags, id: \.self) { Tag(text: $0) } }.padding(.top, 4) }
+             }
+         }
+-        .padding(.vertical, 12)
+         .contentShape(.rect)
+     }
+ 
++    @ViewBuilder private var marks: some View {
++        if thread.spam { Image(systemName: "exclamationmark.shield.fill").foregroundStyle(.red).accessibilityLabel("Spam") }
++        if thread.attachments && thread.files.isEmpty { Image(systemName: "paperclip").foregroundStyle(.secondary).accessibilityLabel("Has files") }
++        if thread.starred { Image(systemName: "star.fill").foregroundStyle(Ink.star).accessibilityLabel("Starred") }
++    }
++
+     /// The person the row is about: the last one who isn't me.
+     private var lead: Person? {
+         thread.senders.last(where: { !mine.contains($0.email.lowercased()) && $0.name != "me" }) ?? thread.senders.first
+@@ -158,15 +131,14 @@ struct FileChip: View {
+         let ext = dot.map { String(name[name.index(after: $0)...]).lowercased() } ?? ""
+         let kind = Self.kind(mime: mime.lowercased(), ext: ext)
+         HStack(spacing: 5) {
+-            Image(systemName: kind.symbol).font(.system(size: 11.5, weight: .semibold)).foregroundStyle(kind.tint)
++            Image(systemName: kind.symbol).foregroundStyle(kind.tint)
+             Text(stem).lineLimit(1).truncationMode(.middle)
+-            if !ext.isEmpty { Text(ext).foregroundStyle(.secondary) }
++            if !ext.isEmpty { Text(ext).fixedSize().foregroundStyle(.secondary) }
+         }
+-        .font(.system(size: 12.5))
+-        .padding(.horizontal, 8)
+-        .frame(height: 26)
++        .font(.footnote)
++        .padding(.horizontal, 8).padding(.vertical, 4)
++        .background(.fill.tertiary, in: .rect(cornerRadius: 8))
+         .frame(maxWidth: 170, alignment: .leading)
+-        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(.primary.opacity(0.12)))
+         .fixedSize(horizontal: false, vertical: true)
+     }
+ 
+diff --git a/ios/Mail/SettingsView.swift b/ios/Mail/SettingsView.swift
+index 09785d4..0715b13 100644
+--- a/ios/Mail/SettingsView.swift
++++ b/ios/Mail/SettingsView.swift
+@@ -32,7 +32,7 @@ struct SettingsView: View {
+                         ForEach(store.identities) { i in
+                             VStack(alignment: .leading, spacing: 2) {
+                                 Text(i.email)
+-                                if !i.name.isEmpty { Text(i.name).font(.system(size: 13)).foregroundStyle(.secondary) }
++                                if !i.name.isEmpty { Text(i.name).font(.subheadline).foregroundStyle(.secondary) }
+                             }
+                         }
+                     }
+diff --git a/tests/showcase.rs b/tests/showcase.rs
+index 80f9f8c..0b59d23 100644
+--- a/tests/showcase.rs
++++ b/tests/showcase.rs
+@@ -111,8 +111,17 @@ async fn showcase() {
+     for (n, line) in MAILBOX.iter().enumerate() {
+         let db = server.store.db();
+         let r = mail_server::body::Rendered { html: String::new(), text: line.11.to_string(), remote_images: false };
+-        mail_server::mail::put_body(&db, &format!("m{n}"), &r, &serde_json::json!({ "X-Original-To": line.3 }), &[]).unwrap();
++        let file = |id: &str, name: &str, mime: &str, size: i64| serde_json::from_value(serde_json::json!({ "ID": id, "Name": name, "Size": size, "MIMEType": mime })).ok();
++        let files: Vec<_> = match line.0 {
++            "c1" => vec![file("f1", "Wordmark round two.pdf", "application/pdf", 2_400_000), file("f2", "Palettes.png", "image/png", 820_000)],
++            "c2" => vec![file("f3", "Harbour St lease signed.pdf", "application/pdf", 640_000)],
++            "c10" => vec![file("f4", "Invoice 2041.pdf", "application/pdf", 88_000)],
++            _ => vec![],
++        }.into_iter().flatten().collect();
++        mail_server::mail::put_body(&db, &format!("m{n}"), &r, &serde_json::json!({ "X-Original-To": line.3 }), &files).unwrap();
+     }
++    // The previews come from the bodies.
++    server.recompute(MAILBOX.iter().map(|l| l.0.to_string()).collect::<Vec<_>>()).unwrap();
+     server.store.notify();
+ 
+     let app = Arc::new(mail_server::http::App {

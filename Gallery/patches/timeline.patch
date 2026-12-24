@@ -1,0 +1,1162 @@
+diff --git a/Timeline/UI/CalendarView.swift b/Timeline/UI/CalendarView.swift
+index 9803a61..ef15997 100644
+--- a/Timeline/UI/CalendarView.swift
++++ b/Timeline/UI/CalendarView.swift
+@@ -13,7 +13,7 @@ struct CalendarView: View {
+     @State private var dragged: Period?
+     @State private var gridWidth: CGFloat = 300
+     private let cal = Calendar.current
+-    private let row: CGFloat = 40
++    private let row: CGFloat = 44
+     private let rowGap: CGFloat = 2
+ 
+     /// Opens on `month` from the first frame, so the grid isn't swapped in mid-animation.
+@@ -30,10 +30,10 @@ struct CalendarView: View {
+                         .font(.title3.weight(.bold))
+                         .contentTransition(.numericText())
+                     Spacer()
+-                    Button { step(-1) } label: { Image(systemName: "chevron.left").frame(width: 36, height: 36) }
++                    Button { step(-1) } label: { Image(systemName: "chevron.left").frame(width: 44, height: 44) }
+                         .disabled(!canGoBack)
+                         .accessibilityLabel("Previous month")
+-                    Button { step(1) } label: { Image(systemName: "chevron.right").frame(width: 36, height: 36) }
++                    Button { step(1) } label: { Image(systemName: "chevron.right").frame(width: 44, height: 44) }
+                         .disabled(cal.isDate(month, equalTo: .now, toGranularity: .month))
+                         .accessibilityLabel("Next month")
+                 }
+@@ -55,7 +55,9 @@ struct CalendarView: View {
+                     .transition(.blurReplace)
+             }
+         }
+-        .padding(16)
++        .padding(12)
++        // Seven columns: like the system's own calendar, it stops growing before they collide.
++        .dynamicTypeSize(...DynamicTypeSize.xLarge)
+         .fixedSize(horizontal: false, vertical: true)
+         .animation(.smooth, value: month)
+         .onChange(of: app.cue) { if app.cue?.move == .previousMonth { step(-1) } }
+@@ -75,17 +77,12 @@ struct CalendarView: View {
+         return HStack(spacing: 6) {
+             ForEach(options, id: \.0) { title, period in
+                 let on = app.period == period && !period.isDay
+-                Button { withAnimation(.smooth) { app.show(period) } } label: {
+-                    Text(title)
+-                        .font(.subheadline.weight(.semibold))
+-                        .foregroundStyle(on ? onAccent : .primary)
+-                        .frame(maxWidth: .infinity, minHeight: 34)
+-                        .background(on ? AnyShapeStyle(accent) : AnyShapeStyle(.fill.tertiary), in: .capsule)
+-                        .contentShape(.capsule)
+-                }
+-                .buttonStyle(.plain)
++                Button { withAnimation(.smooth) { app.show(period) } } label: { Text(title).frame(maxWidth: .infinity) }
++                    .buttonStyle(ChipStyle(on: on, ink: onAccent))
++                    .accessibilityAddTraits(on ? .isSelected : [])
+             }
+         }
++        .font(.footnote.weight(.medium))
+     }
+ 
+     // MARK: - Days
+@@ -205,3 +202,18 @@ struct CalendarView: View {
+         month = cal.date(byAdding: .month, value: n, to: month)!
+     }
+ }
++
++/// The system's small filled capsule, but answering over 44 points: its own answers only where it's drawn, 34 high.
++struct ChipStyle: ButtonStyle {
++    var on: Bool
++    var ink: Color
++    func makeBody(configuration: Configuration) -> some View {
++        configuration.label
++            .lineLimit(1)
++            .foregroundStyle(on ? AnyShapeStyle(ink) : AnyShapeStyle(.primary))
++            .padding(.horizontal, 6).frame(minHeight: 34)
++            .background(on ? AnyShapeStyle(.tint) : AnyShapeStyle(Color(.secondarySystemFill)), in: .capsule)
++            .opacity(configuration.isPressed ? 0.6 : 1)
++            .padding(.vertical, 5).contentShape(.rect)
++    }
++}
+diff --git a/Timeline/UI/DayCard.swift b/Timeline/UI/DayCard.swift
+index 4e4829d..dfc4bb7 100644
+--- a/Timeline/UI/DayCard.swift
++++ b/Timeline/UI/DayCard.swift
+@@ -6,9 +6,6 @@ import SwiftUI
+ /// grows into the calendar in place, and shrinks back from wherever it got to when tapped away.
+ struct DayCard: View {
+     @Environment(AppModel.self) private var app
+-    @Namespace private var glass
+-    @Environment(\.colorScheme) private var scheme
+-    @State private var width: CGFloat = 390
+     /// How far a sideways swipe has pulled the card's contents, and which way the last one went.
+     @State private var swipe: CGFloat = 0
+     @State private var stepped = 0
+@@ -18,8 +15,7 @@ struct DayCard: View {
+     private var topPadding: CGFloat { app.position == .collapsed ? 16 : 22 }
+ 
+     var body: some View {
+-        GlassEffectContainer(spacing: 8) {
+-            VStack(spacing: 0) {
++        VStack(spacing: 0) {
+                 // Collapsed, the title and buttons sit in the middle of the card.
+                 if app.position == .collapsed { Spacer(minLength: 0) }
+                 Group {
+@@ -33,39 +29,7 @@ struct DayCard: View {
+                 }
+                 Spacer(minLength: 0)
+             }
+-            .offset(x: swipe)
+-            .opacity(app.showCalendar ? 0.25 : 1)
+-            // The calendar lies over the card rather than in it, so the card (and the map buttons riding on it)
+-            // keep their size and place while it opens.
+-            .overlay {
+-                if app.showCalendar {
+-                    Color.clear
+-                        .contentShape(.rect)
+-                        .onTapGesture(perform: app.closeCalendar)
+-                        .accessibilityLabel("Close calendar")
+-                        .accessibilityAddTraits(.isButton)
+-                }
+-            }
+-            .overlay(alignment: .topTrailing) {
+-                if app.showCalendar {
+-                    CalendarView(month: app.period.last)
+-                        .frame(width: width - 32)
+-                        .glassEffect(.regular, in: .rect(cornerRadius: 32))
+-                        .glassEffectID("calendar", in: glass)
+-                        .padding(.top, topPadding - 6)
+-                        .padding(.trailing, 16)
+-                }
+-            }
+-            // The calendar may reach over the home indicator.
+-            .ignoresSafeArea(.container, edges: .bottom)
+-        }
+-        // A little darker than the glass alone, so the day reads over a busy map. All the way up the sheet is
+-        // already solid, so no darker there.
+-        .background {
+-            Rectangle().fill(.black.opacity(app.position == .expanded ? 0 : GlassCircle.shade(scheme)))
+-                .ignoresSafeArea()
+-                .animation(.smooth, value: app.position)
+-        }
++        .offset(x: swipe)
+         .gesture(swipeGesture)
+         .sensoryFeedback(.selection, trigger: stepped)
+         .animation(.spring(duration: 0.4, bounce: 0.15), value: app.position)
+@@ -73,7 +37,6 @@ struct DayCard: View {
+             app.cardHeight = $0.height
+             app.cardTop = $0.minY
+         }
+-        .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { width = $0 }
+     }
+ 
+     /// Sideways anywhere on the card, at any height: left for the next day (or week, month, year), right for the
+@@ -81,7 +44,7 @@ struct DayCard: View {
+     /// list, and a drag along a chart to the chart.
+     private var swipeGesture: SideSwipe {
+         SideSwipe { point in
+-            !app.showCalendar && !app.charts.values.contains { $0.contains(point) }
++            !app.charts.values.contains { $0.contains(point) }
+         } changed: { x in
+             if !app.swiping {
+                 // From here a row or button the finger lifts off isn't tapped.
+@@ -111,32 +74,28 @@ struct DayCard: View {
+             HStack(alignment: .center, spacing: 10) {
+                 VStack(alignment: .leading, spacing: 1) {
+                     Text(app.title)
+-                        .font(.system(size: 28, weight: .bold))
+-                        .tracking(-0.6)
++                        .font(.title.bold())
+                         .contentTransition(.numericText())
+                         .accessibilityIdentifier("title.\(SampleStore.key(for: app.day))")
+                     Text(summary)
+-                        .font(.subheadline.weight(.medium))
+-                        .foregroundStyle(.secondary)
++                        .font(.subheadline)
+                         .monospacedDigit()
+                         .contentTransition(.numericText())
+-                        .lineLimit(1)
++                        .lineLimit(2)
+                 }
+                 .animation(.smooth, value: app.period)
+                 Spacer(minLength: 0)
+                 HStack(spacing: 8) {
+-                    if app.period.isDay, !app.timeline.items.isEmpty, !app.showCalendar {
+-                        GlassCircle(symbol: app.replay == nil ? "play.fill" : "stop.fill", label: "Replay the day", size: 40, flat: true) {
++                    if app.period.isDay, !app.timeline.items.isEmpty {
++                        GlassCircle(symbol: app.replay == nil ? "play.fill" : "stop.fill", label: "Replay the day", flat: true) {
+                             app.replay == nil ? app.startReplay() : app.stopReplay()
+                         }
+                         .transition(.blurReplace)
+                     }
+-                    if app.showCalendar {
+-                        Color.clear.frame(width: 40, height: 40)
+-                    } else {
+-                        GlassCircle(symbol: "calendar", label: "Calendar", size: 40, flat: true, action: app.openCalendar)
+-                            .glassEffectID("calendar", in: glass)
+-                    }
++                    GlassCircle(symbol: "calendar", label: "Calendar", flat: true, action: app.openCalendar)
++                        .popover(isPresented: Binding { app.showCalendar } set: { if !$0 { app.closeCalendar() } }) {
++                            CalendarView(month: app.period.last).frame(idealWidth: 344).presentationCompactAdaptation(.popover)
++                        }
+                 }
+             }
+             if app.period.isDay, !app.timeline.items.isEmpty, app.position != .collapsed {
+@@ -164,12 +123,12 @@ struct DayCard: View {
+                     } else if app.period.isDay {
+                         if app.position == .expanded, !app.timeline.items.isEmpty {
+                             DayStats(timeline: app.timeline)
++                                .panel(padding: 16, vertical: 14)
+                                 .padding(.horizontal, Design.margin)
+-                                .padding(.top, 6)
+-                                .padding(.bottom, 14)
++                                .padding(.bottom, 12)
+                                 .transition(.blurReplace.combined(with: .move(edge: .top)))
+                         }
+-                        Spine(timeline: app.timeline)
++                        Spine(timeline: app.timeline).padding(.horizontal, Design.margin)
+                     } else {
+                         PeriodView()
+                             .padding(.horizontal, Design.margin)
+diff --git a/Timeline/UI/DayMap.swift b/Timeline/UI/DayMap.swift
+index 8324b62..1f19f16 100644
+--- a/Timeline/UI/DayMap.swift
++++ b/Timeline/UI/DayMap.swift
+@@ -250,7 +250,7 @@ private struct MapControls: View {
+     var body: some View {
+         HStack(alignment: .bottom) {
+             GlassStack(controls: [
+-                .init(symbol: "globe.americas.fill", label: "Satellite", on: satellite, scale: 0.46) {
++                .init(symbol: "globe.americas.fill", label: "Satellite", on: satellite) {
+                     withAnimation(.smooth) { satellite.toggle() }
+                 },
+                 .init(symbol: "flame.fill", label: "Heat map", on: app.heat) {
+diff --git a/Timeline/UI/Design.swift b/Timeline/UI/Design.swift
+index 6eb1f66..3dd474e 100644
+--- a/Timeline/UI/Design.swift
++++ b/Timeline/UI/Design.swift
+@@ -3,15 +3,15 @@ import SwiftUI
+ 
+ /// The measures and the few pieces every surface is made of, so they all read as one thing.
+ ///
+-/// Glass is for what floats over the map: the card itself and the controls around it. What's on the card is
+-/// plain type on that glass, set in sections divided by a hairline, with numbers in the rounded face. Colour is
++/// Glass is for what floats over the map: the card itself and the controls around it. What's on the card sits on
++/// solid panels, as in Maps, so it reads over sea, park and street alike. Colour is
+ /// for what it means (a place's kind, a way of travelling, the accent for what's on or tappable), never for
+ /// decoration.
+ enum Design {
+     /// From the card's edge to its content.
+-    static let margin: CGFloat = 20
++    static let margin: CGFloat = 16
+     /// Between sections of a page.
+-    static let section: CGFloat = 24
++    static let section: CGFloat = 16
+     /// The corner of a panel on the card.
+     static let panel: CGFloat = 22
+     /// The round node of a place, in the list and on the map.
+@@ -33,8 +33,20 @@ struct Figures: View {
+     var figures: [Figure]
+ 
+     init(_ figures: [Figure]) { self.figures = figures }
++    @Environment(\.dynamicTypeSize) private var textSize
+ 
+     var body: some View {
++        if textSize.isAccessibilitySize {
++            // One under the other once they can't share a line.
++            VStack(spacing: 8) {
++                ForEach(figures) { (f: Figure) in
++                    LabeledContent(f.label) { Text(f.unit.isEmpty ? f.value : "\(f.value) \(f.unit)").fontWeight(.semibold).foregroundStyle(Color.primary) }
++                }
++            }
++        } else { row }
++    }
++
++    private var row: some View {
+         HStack(alignment: .top, spacing: 0) {
+             ForEach(Array(figures.enumerated()), id: \.element.id) { k, figure in
+                 if k > 0 {
+@@ -42,16 +54,16 @@ struct Figures: View {
+                 }
+                 VStack(alignment: .leading, spacing: 2) {
+                     Text(figure.label)
+-                        .font(.footnote.weight(.medium))
++                        .font(.footnote)
+                         .foregroundStyle(.secondary)
+                         .lineLimit(1)
+                     HStack(alignment: .firstTextBaseline, spacing: 2) {
+                         Text(figure.value)
+-                            .font(.system(size: figures.count > 3 ? 19 : 22, weight: .semibold, design: .rounded))
++                            .font(.system(figures.count > 3 ? .headline : .title2, design: .rounded, weight: .semibold))
+                             .contentTransition(.numericText())
+                         if !figure.unit.isEmpty {
+                             Text(figure.unit)
+-                                .font(.system(size: 13, weight: .semibold, design: .rounded))
++                                .font(.system(.footnote, design: .rounded, weight: .semibold))
+                                 .foregroundStyle(.secondary)
+                         }
+                     }
+@@ -98,10 +110,22 @@ extension SectionTitle where Trailing == Text {
+ extension View {
+     /// A group of rows on the card: the things that can be said or switched about an item, or one day of a
+     /// period.
+-    func panel(padding: CGFloat = 16) -> some View {
+-        self.padding(.horizontal, padding)
++    func panel(padding: CGFloat = 16, vertical: CGFloat = 0) -> some View {
++        self.padding(.horizontal, padding).padding(.vertical, vertical)
+             .frame(maxWidth: .infinity, alignment: .leading)
+-            .background(.fill.quaternary, in: .rect(cornerRadius: Design.panel))
++            .modifier(PanelGround())
++    }
++
++    /// Controls in a fixed row or grid grow as far as the largest standard text size, as the system's bars do.
++    func controlRow() -> some View { dynamicTypeSize(...DynamicTypeSize.xxxLarge) }
++}
++
++/// White on the glass card; on the full-height card, which is white itself, a step down from it.
++private struct PanelGround: ViewModifier {
++    @Environment(AppModel.self) private var app
++    @Environment(\.colorScheme) private var scheme
++    func body(content: Content) -> some View {
++        content.background(Color(app.position == .expanded && scheme == .light ? .secondarySystemBackground : .secondarySystemGroupedBackground), in: .rect(cornerRadius: Design.panel))
+     }
+ }
+ 
+diff --git a/Timeline/UI/GlassCircle.swift b/Timeline/UI/GlassCircle.swift
+index 0a265bf..90b4695 100644
+--- a/Timeline/UI/GlassCircle.swift
++++ b/Timeline/UI/GlassCircle.swift
+@@ -1,76 +1,52 @@
+ import AzaUI
+ import SwiftUI
+ 
+-/// A round button with a symbol: every map and card control. Over the map it's Liquid Glass with the card's own
+-/// darkening on it, so it reads as the card does; on the card (`flat`) it's a quiet filled circle, since glass
+-/// doesn't sit on glass. The symbol is the text colour, and the accent when the thing it switches is on.
++/// A round system button with a symbol. Over the map it's Liquid Glass; on the card (`flat`) it's a quiet filled
++/// circle, since glass doesn't sit on glass. The symbol takes the accent when the thing it switches is on.
+ struct GlassCircle: View {
+-    @Environment(\.accent) private var accent
+-    @Environment(\.colorScheme) private var scheme
+     var symbol: String
+     var label: String
+-    var size: CGFloat = 44
+-    /// The symbol's size against the button's.
+-    var scale: CGFloat = 0.39
+     var on = false
+     /// Sits on the card rather than the map.
+     var flat = false
+     var action: () -> Void
+ 
+-    /// How much black the card and the buttons over the map lay on the glass, so they read as one darker set.
+-    static func shade(_ scheme: ColorScheme) -> Double { scheme == .dark ? 0.32 : 0.08 }
+-
+     var body: some View {
+-        Button(action: action) {
+-            Image(systemName: symbol)
+-                .font(.system(size: size * scale, weight: .semibold))
+-                .foregroundStyle(on ? AnyShapeStyle(accent) : AnyShapeStyle(.primary))
+-                .contentTransition(.symbolEffect(.replace))
+-                .frame(width: size, height: size)
+-                .background {
+-                    if flat {
+-                        Circle().fill(.fill.quaternary)
+-                    } else {
+-                        Circle().fill(.black.opacity(Self.shade(scheme)))
+-                    }
+-                }
+-                .contentShape(.circle)
++        let button = Button(action: action) {
++            Image(systemName: symbol).fontWeight(.semibold).contentTransition(.symbolEffect(.replace)).frame(width: 24, height: 24)
++        }
++        .buttonBorderShape(.circle).controlSize(.large)
++        Group {
++            if flat { button.buttonStyle(.bordered) } else { button.buttonStyle(.glass) }
+         }
+-        .buttonStyle(.plain)
+-        // Flat buttons keep an invisible glass, so the calendar can still grow out of its button.
+-        .glassEffect(flat ? .identity : .regular.interactive(), in: .circle)
++        .tint(on ? nil : .primary)
++        .controlRow()
+         .accessibilityLabel(label)
+         .accessibilityAddTraits(on ? .isSelected : [])
+         .sensoryFeedback(.selection, trigger: on)
+     }
+ }
+ 
+-/// Buttons that belong together over the map, as one capsule of glass: satellite and heat.
++/// Buttons that belong together over the map, joined as one piece of glass as Maps joins its own: satellite and heat.
+ struct GlassStack: View {
+     struct Control: Identifiable {
+         var symbol: String
+         var label: String
+         var on: Bool
+-        var scale: CGFloat = 0.39
+         var action: () -> Void
+         var id: String { label }
+     }
+ 
+     @Environment(\.accent) private var accent
+-    @Environment(\.colorScheme) private var scheme
+     var controls: [Control]
+-    var size: CGFloat = 44
+ 
+     var body: some View {
+         VStack(spacing: 0) {
+-            ForEach(Array(controls.enumerated()), id: \.element.id) { k, control in
+-                if k > 0 { Rectangle().fill(.separator).frame(width: size * 0.5, height: 1) }
++            ForEach(controls) { control in
+                 Button(action: control.action) {
+-                    Image(systemName: control.symbol)
+-                        .font(.system(size: size * control.scale, weight: .semibold))
++                    Image(systemName: control.symbol).fontWeight(.semibold)
+                         .foregroundStyle(control.on ? AnyShapeStyle(accent) : AnyShapeStyle(.primary))
+-                        .frame(width: size, height: size)
+-                        .contentShape(.rect)
++                        .frame(width: 48, height: 48).contentShape(.rect)
+                 }
+                 .buttonStyle(.plain)
+                 .accessibilityLabel(control.label)
+@@ -78,7 +54,7 @@ struct GlassStack: View {
+                 .sensoryFeedback(.selection, trigger: control.on)
+             }
+         }
+-        .background(.black.opacity(GlassCircle.shade(scheme)), in: .capsule)
++        .controlRow()
+         .glassEffect(.regular.interactive(), in: .capsule)
+     }
+ }
+diff --git a/Timeline/UI/ItemPage.swift b/Timeline/UI/ItemPage.swift
+index 9eb91f0..1e77c9d 100644
+--- a/Timeline/UI/ItemPage.swift
++++ b/Timeline/UI/ItemPage.swift
+@@ -19,7 +19,7 @@ struct ItemHeader: View {
+             case .gap: EmptyView()
+             }
+             Spacer(minLength: 8)
+-            GlassCircle(symbol: "xmark", label: "Back to \(app.title)", size: 40, scale: 0.36, flat: true) {
++            GlassCircle(symbol: "xmark", label: "Back to \(app.title)", flat: true) {
+                 withAnimation(Design.spring) { app.selection = nil }
+             }
+             .accessibilityIdentifier("backToDay")
+@@ -28,33 +28,24 @@ struct ItemHeader: View {
+ 
+     @ViewBuilder private func tripTitle(_ trip: Trip) -> some View {
+         Badge(symbol: trip.mode.symbol, color: trip.mode.color, size: 44)
+-        VStack(alignment: .leading, spacing: 1) {
+-            Button { app.fixing = trip } label: {
++        let ends = app.ends(of: trip)
++        // Both lines are the button, so there's a full target to hit.
++        Button { app.fixing = trip } label: {
++            VStack(alignment: .leading, spacing: 1) {
+                 HStack(spacing: 6) {
+-                    Text(trip.mode.title)
+-                        .font(.system(size: 28, weight: .bold))
+-                        .tracking(-0.6)
+-                        .contentTransition(.numericText())
+-                    Image(systemName: "chevron.down")
+-                        .font(.footnote.weight(.bold))
+-                        .foregroundStyle(.secondary)
+-                        .frame(width: 22, height: 22)
+-                        .background(.fill.tertiary, in: .circle)
++                    Text(trip.mode.title).font(.title.bold()).contentTransition(.numericText())
++                    Image(systemName: "chevron.down").font(.footnote.weight(.bold)).foregroundStyle(.secondary)
+                 }
+-                .contentShape(.rect)
++                Text(collapsed ? "\(Fmt.duration(trip.duration)) · \(Fmt.distance(trip.distance))"
++                     : "\(ends.from.map(app.name) ?? "Somewhere") → \(ends.to.map(app.name) ?? (trip.isLive ? "now" : "Somewhere"))")
++                    .font(.subheadline).monospacedDigit().lineLimit(2).multilineTextAlignment(.leading)
+             }
+-            .buttonStyle(.plain)
+-            .accessibilityLabel("Travelled by \(trip.mode.title)")
+-            .accessibilityHint("Change how you travelled")
+-            .accessibilityIdentifier("fixMode")
+-            let ends = app.ends(of: trip)
+-            Text(collapsed ? "\(Fmt.duration(trip.duration)) · \(Fmt.distance(trip.distance))"
+-                 : "\(ends.from.map(app.name) ?? "Somewhere") → \(ends.to.map(app.name) ?? (trip.isLive ? "now" : "Somewhere"))")
+-                .font(.subheadline.weight(.medium))
+-                .foregroundStyle(.secondary)
+-                .monospacedDigit()
+-                .lineLimit(1)
++            .contentShape(.rect)
+         }
++        .buttonStyle(.plain)
++        .accessibilityLabel("Travelled by \(trip.mode.title)")
++        .accessibilityHint("Change how you travelled")
++        .accessibilityIdentifier("fixMode")
+     }
+ 
+     @ViewBuilder private func visitTitle(_ visit: Visit) -> some View {
+@@ -62,13 +53,11 @@ struct ItemHeader: View {
+         Badge(symbol: style.symbol, color: style.color, size: 44)
+         VStack(alignment: .leading, spacing: 1) {
+             Text(app.name(visit))
+-                .font(.system(size: 28, weight: .bold))
+-                .tracking(-0.6)
++                .font(.title.bold())
+                 .lineLimit(1)
+                 .minimumScaleFactor(0.65)
+             Text(collapsed ? (visit.isLive ? "Now" : Fmt.duration(visit.duration)) : (app.detail(visit) ?? Fmt.range(visit.start, visit.end, visit.zone)))
+-                .font(.subheadline.weight(.medium))
+-                .foregroundStyle(.secondary)
++                .font(.subheadline)
+                 .monospacedDigit()
+                 .lineLimit(1)
+         }
+@@ -98,9 +87,7 @@ struct ItemPage: View {
+     private var pager: some View {
+         let items = app.openable
+         let k = items.firstIndex { $0.id == item.id }
+-        return VStack(spacing: 0) {
+-            Divider()
+-            HStack(spacing: 8) {
++        return HStack(spacing: 8) {
+                 Group {
+                     if let k, k > 0 { step(items[k - 1], back: true) } else { Color.clear }
+                 }
+@@ -118,8 +105,8 @@ struct ItemPage: View {
+                 }
+                 .frame(maxWidth: .infinity, alignment: .trailing)
+             }
+-            .frame(height: 52)
+-        }
++            .frame(height: 44)
++            .panel()
+     }
+ 
+     private func step(_ to: Item, back: Bool) -> some View {
+@@ -173,6 +160,7 @@ struct TripDetail: View {
+                     .foregroundStyle(.secondary)
+                     .monospacedDigit()
+             }
++            .panel(vertical: 14)
+ 
+             if profile.speed.count > 1 {
+                 ProfileChart(title: "Speed", unit: Fmt.speedUnit, points: profile.speed.map { .init(time: $0.time, value: Fmt.speedValue($0.value)) },
+@@ -289,7 +277,7 @@ private struct ProfileChart: View {
+                 }
+             }
+             .chartYAxis {
+-                AxisMarks(position: .leading, values: .automatic(desiredCount: 3)) { _ in
++                AxisMarks(position: .trailing, values: .automatic(desiredCount: 3)) { _ in
+                     AxisGridLine().foregroundStyle(.separator)
+                     AxisValueLabel()
+                 }
+@@ -300,6 +288,7 @@ private struct ProfileChart: View {
+             .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { app.charts[title] = $0 }
+             .onDisappear { app.charts[title] = nil }
+         }
++        .panel(vertical: 14)
+         .accessibilityElement(children: .combine)
+         .accessibilityLabel("\(title) along the trip")
+     }
+@@ -324,6 +313,7 @@ struct VisitDetail: View {
+             Figures([Figure(label: "Arrived", value: Fmt.time(visit.start, visit.zone), unit: zone),
+                      visit.isLive ? Figure(label: "Left", value: "–") : Figure(label: "Left", value: Fmt.time(visit.end, visit.zone), unit: zone),
+                      Figure(label: visit.isLive ? "So far" : "Stayed", value: Fmt.duration(visit.duration))])
++                .panel(vertical: 14)
+ 
+             Button { app.naming = visit } label: {
+                 LabeledContent("Name") {
+@@ -354,9 +344,7 @@ struct FixSheet: View {
+     var body: some View {
+         VStack(alignment: .leading, spacing: 18) {
+             VStack(alignment: .leading, spacing: 3) {
+-                Text("How did you travel?")
+-                    .font(.system(size: 24, weight: .bold))
+-                    .tracking(-0.4)
++                Text("How did you travel?").font(.title2.bold())
+                 let v = Fmt.speed(trip.averageSpeed)
+                 Text("\(Fmt.range(trip.start, trip.end, app.timeline.zone)) · \(Fmt.distance(trip.distance)) · \(v.0) \(v.1)")
+                     .font(.subheadline.weight(.medium))
+@@ -372,14 +360,14 @@ struct FixSheet: View {
+                     } label: {
+                         VStack(spacing: 7) {
+                             Image(systemName: mode.symbol)
+-                                .font(.system(size: 22, weight: .semibold))
++                                .font(.title2.weight(.semibold))
+                                 .foregroundStyle(on ? .white : mode.color)
+                                 .frame(width: 58, height: 58)
+                                 .background(on ? AnyShapeStyle(mode.color.gradient) : AnyShapeStyle(mode.color.opacity(0.16)), in: .circle)
+                                 .overlay(alignment: .bottomTrailing) {
+                                     if on {
+                                         Image(systemName: "checkmark.circle.fill")
+-                                            .font(.system(size: 18))
++                                            .font(.headline)
+                                             .foregroundStyle(.white, accent)
+                                             .offset(x: 3, y: 3)
+                                     }
+@@ -485,22 +473,14 @@ struct NameSheet: View {
+                         .contentTransition(.numericText())
+                         .padding(.horizontal, 16)
+ 
+-                    Button(action: save) {
+-                        Text("Save").font(.headline).frame(maxWidth: .infinity, minHeight: 46)
+-                    }
+-                    .buttonStyle(.glassProminent)
+-                    .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
+-                    .accessibilityIdentifier("saveName")
+-
+                     if let existing {
+                         Button(role: .destructive) {
+                             app.name(existing, remove: true)
+                             dismiss()
+                         } label: {
+-                            Text("Remove name").font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity, minHeight: 44)
++                            Text("Remove name")
+                         }
+-                        .buttonStyle(.plain)
+-                        .foregroundStyle(.red)
++                        .buttonStyle(.bordered).controlSize(.large).buttonSizing(.flexible)
+                     }
+                 }
+                 .padding(.horizontal, Design.margin)
+@@ -509,8 +489,11 @@ struct NameSheet: View {
+             .navigationTitle("Name a place")
+             .navigationBarTitleDisplayMode(.inline)
+             .toolbar {
+-                ToolbarItem(placement: .topBarTrailing) {
+-                    Button(role: .close) { dismiss() }
++                ToolbarItem(placement: .cancellationAction) { Button(role: .cancel) { dismiss() } }
++                ToolbarItem(placement: .confirmationAction) {
++                    Button(role: .confirm, action: save)
++                        .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
++                        .accessibilityIdentifier("saveName")
+                 }
+             }
+         }
+diff --git a/Timeline/UI/PeriodView.swift b/Timeline/UI/PeriodView.swift
+index 564da75..f548a95 100644
+--- a/Timeline/UI/PeriodView.swift
++++ b/Timeline/UI/PeriodView.swift
+@@ -21,10 +21,10 @@ struct PeriodView: View {
+                     .padding(.top, 8)
+             } else {
+                 VStack(alignment: .leading, spacing: Design.section) {
+-                    totals(summary)
+-                    if summary.period.length <= 7 { WeekGrid(summary: summary) }
+-                    travel(summary).id("byDay")
+-                    mostTime(summary)
++                    totals(summary).panel(vertical: 14)
++                    if summary.period.length <= 7 { WeekGrid(summary: summary).panel(vertical: 14) }
++                    travel(summary).panel(vertical: 14).id("byDay")
++                    mostTime(summary).panel(vertical: 14)
+                     DayCards(summary: summary).id("days")
+                 }
+             }
+@@ -103,7 +103,7 @@ struct PeriodView: View {
+                 AxisMarks { _ in AxisValueLabel() }
+             }
+             .chartYAxis {
+-                AxisMarks(position: .leading, values: .automatic(desiredCount: 3)) { value in
++                AxisMarks(position: .trailing, values: .automatic(desiredCount: 3)) { value in
+                     AxisGridLine().foregroundStyle(.separator)
+                     AxisValueLabel {
+                         if let n = value.as(Double.self) {
+@@ -135,6 +135,7 @@ struct PeriodView: View {
+                             .frame(minWidth: 58, alignment: .trailing)
+                     }
+                     .monospacedDigit()
++                    .controlRow()
+                     .frame(minHeight: 46)
+                     .accessibilityElement(children: .combine)
+                 }
+@@ -218,7 +219,7 @@ private struct WeekGrid: View {
+                         if h != "24" { Spacer(minLength: 0) }
+                     }
+                 }
+-                .font(.caption2.weight(.medium))
++                .font(.caption2)
+                 .foregroundStyle(.secondary)
+                 .monospacedDigit()
+                 .frame(height: height + 12)
+@@ -231,7 +232,7 @@ private struct WeekGrid: View {
+                         VStack(spacing: 6) {
+                             VStack(spacing: 0) {
+                                 Text(day.formatted(.dateTime.weekday(.narrow)))
+-                                    .font(.caption2.weight(.medium))
++                                    .font(.caption2)
+                                     .foregroundStyle(.secondary)
+                                 Text("\(cal.component(.day, from: day))")
+                                     .font(.system(.subheadline, design: .rounded, weight: .semibold))
+@@ -249,6 +250,7 @@ private struct WeekGrid: View {
+                     .accessibilityLabel(day.formatted(.dateTime.weekday(.wide).day().month(.wide)))
+                 }
+             }
++            .dynamicTypeSize(...DynamicTypeSize.xLarge)
+         }
+     }
+ 
+diff --git a/Timeline/UI/ProfileView.swift b/Timeline/UI/ProfileView.swift
+index 6166c62..eab6a2b 100644
+--- a/Timeline/UI/ProfileView.swift
++++ b/Timeline/UI/ProfileView.swift
+@@ -21,70 +21,45 @@ struct ProfileView: View {
+     var body: some View {
+         NavigationStack {
+             ScrollViewReader { proxy in
+-                ScrollView {
+-                    VStack(alignment: .leading, spacing: 12) {
+-                        AccountRow().padding(.top, 8)
+-                        if let sync = app.account, let status = syncStatus(sync) { footnote(status) }
++                Form {
++                    Section { AccountRow() } footer: { if let sync = app.account, let status = syncStatus(sync) { Text(status) } }
+ 
+-                        heading("Recording")
+-                        card {
+-                            Toggle(isOn: Binding(get: { app.recorder.isPaused }, set: { paused in
+-                                withAnimation { paused ? app.recorder.pause() : app.recorder.resume() }
+-                                app.rebuild()
+-                            })) {
+-                                Text("Pause recording")
+-                            }
+-                            .accessibilityIdentifier("pauseRecording")
+-                            .frame(minHeight: 50)
+-                            Divider().opacity(0.5)
+-                            Button { app.recorder.openSettings() } label: {
+-                                LabeledContent("Location access", value: Recorder.name(app.recorder.authorization)).frame(minHeight: 50)
+-                            }
+-                            .buttonStyle(.plain)
+-                            Divider().opacity(0.5)
+-                            Button {
+-                                app.motion.access == "Not asked" ? app.motion.requestPermission() : app.recorder.openSettings()
+-                            } label: {
+-                                LabeledContent("Motion & Fitness", value: app.motion.access).frame(minHeight: 50)
+-                            }
+-                            .buttonStyle(.plain)
+-                        }
++                    Section("Recording") {
++                        Toggle("Pause recording", isOn: Binding(get: { app.recorder.isPaused }, set: { paused in
++                            withAnimation { paused ? app.recorder.pause() : app.recorder.resume() }
++                            app.rebuild()
++                        }))
++                        .accessibilityIdentifier("pauseRecording")
++                        Button { app.recorder.openSettings() } label: { LabeledContent("Location access", value: Recorder.name(app.recorder.authorization)) }
++                        Button {
++                            app.motion.access == "Not asked" ? app.motion.requestPermission() : app.recorder.openSettings()
++                        } label: { LabeledContent("Motion & Fitness", value: app.motion.access) }
++                    }
++                    .tint(.primary)
+ 
+-                        heading("Distance")
+-                        card {
+-                            Picker("Distance", selection: $units) {
+-                                Text("Kilometres").tag("km")
+-                                Text("Miles").tag("mi")
+-                            }
+-                            .pickerStyle(.segmented)
+-                            .padding(.vertical, 12)
++                    Section("Distance") {
++                        Picker("Distance", selection: $units) {
++                            Text("Kilometres").tag("km")
++                            Text("Miles").tag("mi")
+                         }
++                        .pickerStyle(.segmented).labelsHidden()
++                    }
+ 
+-                        heading("Your data").id("data")
+-                        card {
+-                            row("Export Timeline file", "square.and.arrow.up", note: "everything", busy: working == .timeline) { export(.timeline) }
+-                                .disabled(app.store.dayKeys.isEmpty || working != nil)
+-                            Divider().opacity(0.5)
+-                            row("Import Timeline file", "square.and.arrow.down") { importing = .timeline }
+-                                .disabled(working != nil)
+-                            Divider().opacity(0.5)
+-                            row("Export GPX", "point.topleft.down.to.point.bottomright.curvepath", note: "fixes only", busy: working == .gpx) { export(.gpx) }
+-                                .disabled(app.store.dayKeys.isEmpty || working != nil)
+-                            Divider().opacity(0.5)
+-                            row("Import GPX", "square.and.arrow.down") { importing = .gpx }
+-                                .disabled(working != nil)
+-                            Divider().opacity(0.5)
+-                            row("Export logs", "doc.text.magnifyingglass", note: "no places", busy: working == .logs) { export(.logs) }
+-                                .accessibilityIdentifier("exportLogs")
+-                                .disabled(working != nil)
+-                        }
+-                        if let message { footnote(message) }
++                    Section {
++                        row("Export Timeline file", "square.and.arrow.up", note: "everything", busy: working == .timeline) { export(.timeline) }
++                            .disabled(app.store.dayKeys.isEmpty || working != nil)
++                        row("Import Timeline file", "square.and.arrow.down") { importing = .timeline }
++                            .disabled(working != nil)
++                        row("Export GPX", "point.topleft.down.to.point.bottomright.curvepath", note: "fixes only", busy: working == .gpx) { export(.gpx) }
++                            .disabled(app.store.dayKeys.isEmpty || working != nil)
++                        row("Import GPX", "square.and.arrow.down") { importing = .gpx }
++                            .disabled(working != nil)
++                        row("Export logs", "doc.text.magnifyingglass", note: "no places", busy: working == .logs) { export(.logs) }
++                            .accessibilityIdentifier("exportLogs")
++                            .disabled(working != nil)
++                    } header: { Text("Your data").id("data") } footer: { if let message { Text(message) } }
+ 
+-                        heading("Appearance")
+-                        AppearanceSection()
+-                    }
+-                    .padding(.horizontal, 20)
+-                    .padding(.bottom, 30)
++                    AppearanceSection()
+                 }
+                 .onChange(of: app.cue) {
+                     guard case .scroll(let id, let anchor)? = app.cue?.move else { return }
+@@ -160,37 +135,12 @@ struct ProfileView: View {
+ 
+     private func row(_ title: String, _ symbol: String, note: String? = nil, busy: Bool = false, action: @escaping () -> Void) -> some View {
+         Button(action: action) {
+-            HStack {
++            LabeledContent { if busy { ProgressView() } else if let note { Text(note) } } label: {
+                 Label { Text(title).foregroundStyle(Color.primary) } icon: { Image(systemName: symbol) }
+-                Spacer()
+-                if busy { ProgressView() } else if let note { Text(note).font(.subheadline).foregroundStyle(Color.secondary) }
+             }
+-            .frame(maxWidth: .infinity, minHeight: 50, alignment: .leading)
+-            .contentShape(.rect)
+         }
+     }
+ 
+-    private func heading(_ text: String) -> some View {
+-        Text(text)
+-            .font(.title3.weight(.bold))
+-            .padding(.leading, 4)
+-            .padding(.top, 20)
+-            .accessibilityAddTraits(.isHeader)
+-    }
+-
+-    private func card(@ViewBuilder _ content: () -> some View) -> some View {
+-        VStack(alignment: .leading, spacing: 0) { content() }
+-            .padding(.horizontal, 16)
+-            .glassEffect(.regular, in: .rect(cornerRadius: 24))
+-    }
+-
+-    private func footnote(_ text: String) -> some View {
+-        Text(text)
+-            .font(.footnote)
+-            .foregroundStyle(.secondary)
+-            .padding(.horizontal, 4)
+-    }
+-
+     /// When the days last reached the account, or why they aren't getting there.
+     private func syncStatus(_ sync: AccountSync) -> String? {
+         if let problem = sync.problem { return "Not syncing: \(problem)" }
+diff --git a/Timeline/UI/RootView.swift b/Timeline/UI/RootView.swift
+index 9ce815a..f6454a3 100644
+--- a/Timeline/UI/RootView.swift
++++ b/Timeline/UI/RootView.swift
+@@ -22,16 +22,6 @@ struct RootView: View {
+                     .padding(.top, 64)
+             }
+             .overlay(alignment: .bottom) { BottomAccessory() }
+-            .overlay {
+-                // A tap anywhere on the map closes the calendar.
+-                if app.showCalendar {
+-                    Color.clear
+-                        .contentShape(.rect)
+-                        .ignoresSafeArea()
+-                        .onTapGesture(perform: app.closeCalendar)
+-                        .accessibilityHidden(true)
+-                }
+-            }
+             // Waits for the sign-in screen: only one thing can be presented at a time.
+             .sheet(isPresented: .constant(account.answered)) {
+                 DayCard()
+@@ -102,7 +92,6 @@ struct RootView: View {
+ /// Above the card: replay controls, or the way back to today.
+ private struct BottomAccessory: View {
+     @Environment(AppModel.self) private var app
+-    @Environment(\.colorScheme) private var scheme
+ 
+     private enum Shown { case replay, back, none }
+ 
+@@ -120,14 +109,8 @@ private struct BottomAccessory: View {
+                     withAnimation(.smooth) { app.show(.day(.now)) }
+                 } label: {
+                     Label("Back to Today", systemImage: "arrow.uturn.forward")
+-                        .font(.subheadline.weight(.semibold))
+-                        .padding(.horizontal, 16)
+-                        .frame(height: 44)
+-                        .background(.black.opacity(GlassCircle.shade(scheme)), in: .capsule)
+-                        .contentShape(.capsule)
+                 }
+-                .buttonStyle(.plain)
+-                .glassEffect(.regular.interactive(), in: .capsule)
++                .buttonStyle(.glass).controlSize(.large).tint(.primary)
+                 .transition(.blurReplace.combined(with: .scale(0.9)))
+             }
+         }
+@@ -140,7 +123,6 @@ private struct BottomAccessory: View {
+ /// (trips in their colours, stays kept short), and skips to the trip before and after.
+ private struct ReplayPanel: View {
+     @Environment(AppModel.self) private var app
+-    @Environment(\.colorScheme) private var scheme
+     @Bindable var replay: Replay
+ 
+     private var what: String {
+@@ -158,7 +140,7 @@ private struct ReplayPanel: View {
+         VStack(spacing: 8) {
+             HStack(alignment: .firstTextBaseline, spacing: 10) {
+                 Text(Fmt.time(replay.time, replay.zone))
+-                    .font(.system(size: 24, weight: .semibold, design: .rounded))
++                    .font(.system(.title2, design: .rounded, weight: .semibold))
+                     .monospacedDigit()
+                     .contentTransition(.numericText())
+                 Text(what)
+@@ -167,59 +149,39 @@ private struct ReplayPanel: View {
+                     .monospacedDigit()
+                     .lineLimit(1)
+                 Spacer(minLength: 0)
+-                Button { replay.faster() } label: {
+-                    Text("\(Int(replay.speed))×")
+-                        .font(.system(.subheadline, design: .rounded, weight: .semibold))
+-                        .monospacedDigit()
+-                        .frame(width: 42, height: 30)
+-                        .background(.fill.tertiary, in: .capsule)
+-                        .contentTransition(.numericText())
+-                }
+-                .buttonStyle(.plain)
+-                .accessibilityLabel("Speed")
+-                .accessibilityValue("\(Int(replay.speed)) times")
+-                Button {
+-                    app.stopReplay()
+-                } label: {
+-                    Image(systemName: "xmark")
+-                        .font(.system(size: 13, weight: .bold))
+-                        .frame(width: 30, height: 30)
+-                        .background(.fill.tertiary, in: .circle)
+-                }
+-                .buttonStyle(.plain)
+-                .accessibilityLabel("Close replay")
++                Button { replay.faster() } label: { Text("\(Int(replay.speed))×").monospacedDigit().contentTransition(.numericText()) }
++                    .buttonStyle(.bordered).buttonBorderShape(.capsule).controlSize(.large)
++                    .accessibilityLabel("Speed")
++                    .accessibilityValue("\(Int(replay.speed)) times")
++                Button("Close replay", systemImage: "xmark") { app.stopReplay() }
++                    .labelStyle(.iconOnly).buttonStyle(.bordered).buttonBorderShape(.circle).controlSize(.large)
+             }
++            .tint(.primary)
+ 
+             ReplayStrip(replay: replay)
+ 
+-            HStack(spacing: 34) {
+-                Button { replay.skip(-1) } label: {
+-                    Image(systemName: "backward.end.fill").frame(width: 40, height: 34)
+-                }
+-                .accessibilityLabel("Trip before")
++            HStack(spacing: 32) {
++                Button { replay.skip(-1) } label: { Image(systemName: "backward.end.fill").frame(width: 44, height: 44).contentShape(.rect) }
++                    .accessibilityLabel("Trip before")
+                 Button {
+                     replay.playing ? replay.pause() : replay.play()
+                 } label: {
+-                    Image(systemName: replay.playing ? "pause.fill" : "play.fill")
+-                        .font(.system(size: 22, weight: .semibold))
+-                        .contentTransition(.symbolEffect(.replace))
+-                        .frame(width: 44, height: 34)
++                    Image(systemName: replay.playing ? "pause.fill" : "play.fill").font(.title.bold())
++                        .contentTransition(.symbolEffect(.replace)).frame(width: 52, height: 44).contentShape(.rect)
+                 }
+                 .accessibilityLabel(replay.playing ? "Pause" : "Play")
+-                Button { replay.skip(1) } label: {
+-                    Image(systemName: "forward.end.fill").frame(width: 40, height: 34)
+-                }
+-                .accessibilityLabel("Next trip")
++                Button { replay.skip(1) } label: { Image(systemName: "forward.end.fill").frame(width: 44, height: 44).contentShape(.rect) }
++                    .accessibilityLabel("Next trip")
+             }
+-            .font(.system(size: 17, weight: .semibold))
++            .font(.title3)
+             .buttonStyle(.plain)
+         }
+         .padding(.horizontal, 16)
+         .padding(.top, 12)
+         .padding(.bottom, 8)
+-        .background(.black.opacity(GlassCircle.shade(scheme)), in: .rect(cornerRadius: 28))
+         .glassEffect(.regular, in: .rect(cornerRadius: 28))
+         .padding(.horizontal, 16)
++        .controlRow()
+         .sensoryFeedback(.selection, trigger: replay.speed)
+     }
+ }
+@@ -250,14 +212,14 @@ private struct ReplayStrip: View {
+                         .shadow(color: .black.opacity(0.35), radius: 2, y: 1)
+                         .offset(x: min(max(replay.progress * w - 2.5, 0), w - 5))
+                 }
+-                .frame(height: 26)
++                .frame(height: 44)
+                 .contentShape(.rect)
+                 .gesture(DragGesture(minimumDistance: 0).onChanged { drag in
+                     replay.pause()
+                     replay.progress = min(max(drag.location.x / max(w, 1), 0), 1)
+                 })
+             }
+-            .frame(height: 26)
++            .frame(height: 44)
+             HStack {
+                 Text(Fmt.time(replay.legs.first?.start ?? .now, replay.zone))
+                 Spacer()
+@@ -300,7 +262,7 @@ private struct StatusBanner: View {
+                 .padding(.leading, 16)
+                 .padding(.trailing, 6)
+                 .padding(.vertical, 6)
+-                .glassEffect(.regular.tint(.orange.opacity(0.15)).interactive(), in: .capsule)
++                .glassEffect(.regular, in: .capsule)
+                 .transition(.move(edge: .top).combined(with: .blurReplace))
+             }
+         }
+diff --git a/Timeline/UI/Spine.swift b/Timeline/UI/Spine.swift
+index b59fa3b..cb6c42d 100644
+--- a/Timeline/UI/Spine.swift
++++ b/Timeline/UI/Spine.swift
+@@ -12,7 +12,7 @@ struct Spine: View {
+         Group {
+             if timeline.items.isEmpty {
+                 EmptyDay()
+-                    .padding(.horizontal, Design.margin)
++                    .panel(vertical: 16)
+                     .padding(.top, 8)
+             } else {
+                 // Not lazy: a day is a few dozen rows, and a lazy stack loses its place when the card's page changes.
+@@ -23,6 +23,7 @@ struct Spine: View {
+                             .id(item.id)
+                     }
+                 }
++                .panel(padding: 0, vertical: 8)
+             }
+         }
+         .accessibilityElement(children: .contain)
+@@ -48,24 +49,50 @@ private struct SpineLayout<Marker: View, Content: View>: View {
+     var time: String?
+     @ViewBuilder var marker: Marker
+     @ViewBuilder var content: Content
++    @Environment(\.dynamicTypeSize) private var textSize
+ 
+     var body: some View {
++        let large = textSize.isAccessibilitySize
+         HStack(alignment: .center, spacing: 0) {
+-            Text(time ?? "")
+-                .font(.footnote.weight(.medium))
+-                .foregroundStyle(.secondary)
+-                .monospacedDigit()
+-                .frame(width: 48, alignment: .trailing)
++            if !large {
++                Text(time ?? "")
++                    .font(.footnote)
++                    .foregroundStyle(.secondary)
++                    .monospacedDigit()
++                    .lineLimit(1)
++                    .minimumScaleFactor(0.8)
++                    .frame(width: 48, alignment: .trailing)
++            }
+             marker
+                 .frame(width: 48)
+                 .frame(maxHeight: .infinity)
+-            content
+-                .padding(.trailing, Design.margin)
++            VStack(alignment: .leading, spacing: 0) {
++                if large, let time { Text(time).font(.footnote).foregroundStyle(.secondary).monospacedDigit() }
++                content
++            }
++            .padding(.trailing, Design.margin)
+         }
+     }
+ }
+ 
++/// Two things on a line; one over the other once the text is too large for that.
++private struct Beside<Content: View>: View {
++    var spacing: CGFloat
++    /// Pushed to the two ends.
++    var apart = false
++    @ViewBuilder var content: Content
++    @Environment(\.dynamicTypeSize) private var textSize
++
++    var body: some View {
++        if textSize.isAccessibilitySize { VStack(alignment: .leading, spacing: 2) { content }.frame(maxWidth: .infinity, alignment: .leading) }
++        else if apart {
++            Group(subviews: content) { parts in HStack(spacing: spacing) { ForEach(parts) { part in if part.id == parts.last?.id { Spacer(minLength: 0) }; part } } }
++        } else { HStack(spacing: spacing) { content } }
++    }
++}
++
+ private struct VisitRow: View {
++    @Environment(\.dynamicTypeSize) private var textSize
+     @Environment(\.accent) private var accent
+     @Environment(AppModel.self) private var app
+     var visit: Visit
+@@ -92,18 +119,21 @@ private struct VisitRow: View {
+             }
+         } content: {
+             HStack(spacing: 10) {
++              Beside(spacing: 10, apart: true) {
+                 VStack(alignment: .leading, spacing: 1) {
+-                    Text(app.name(visit)).font(.headline).lineLimit(1)
++                    Text(app.name(visit)).font(.headline).lineLimit(textSize.isAccessibilitySize ? 2 : 1)
+                     if let detail = app.detail(visit) {
+                         Text(detail).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
+                     }
+                 }
+-                Spacer(minLength: 0)
+                 Text(visit.isLive ? "Now" : Fmt.duration(visit.duration))
+                     .font(.system(.subheadline, design: .rounded, weight: .semibold))
+                     .foregroundStyle(visit.isLive ? accent : .primary)
+                     .monospacedDigit()
+                     .contentTransition(.numericText())
++                    .fixedSize()
++              }
++                Opens()
+             }
+             .padding(.vertical, 10)
+         }
+@@ -122,29 +152,39 @@ private struct TripRow: View {
+                 .padding(.vertical, -1)
+         } content: {
+             HStack(spacing: 7) {
++              Beside(spacing: 7) {
++                HStack(spacing: 7) {
+                 Image(systemName: trip.mode.symbol)
+                     .font(.footnote.weight(.semibold))
+                     .foregroundStyle(trip.mode.color)
+                     .contentTransition(.symbolEffect(.replace))
+-                    .frame(width: 20)
++                    .frame(minWidth: 20)
+                 Text(trip.mode.title).font(.subheadline.weight(.semibold))
++                }
+                 Text("\(Fmt.duration(trip.duration)) · \(Fmt.distance(trip.distance))")
+                     .font(.subheadline)
+                     .foregroundStyle(.secondary)
+                     .monospacedDigit()
+                     .contentTransition(.numericText())
++              }
+                 if trip.isLive {
+                     Circle().fill(accent).frame(width: 7, height: 7)
+                         .phaseAnimator([0.4, 1]) { $0.opacity($1) } animation: { _ in .easeInOut(duration: 0.9) }
+                 }
+                 Spacer(minLength: 0)
++                Opens()
+             }
+         }
+-        .frame(minHeight: 42)
++        .frame(minHeight: 44)
+         .accessibilityElement(children: .combine)
+     }
+ }
+ 
++/// The row opens a page.
++private struct Opens: View {
++    var body: some View { Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary).accessibilityHidden(true) }
++}
++
+ private struct GapRow: View {
+     var gap: Gap
+ 
+@@ -156,7 +196,7 @@ private struct GapRow: View {
+         } content: {
+             HStack(spacing: 7) {
+                 Image(systemName: gap.paused ? "pause.circle" : "questionmark.circle")
+-                    .frame(width: 20)
++                    .frame(minWidth: 20)
+                 Text(gap.paused ? "Paused" : "No data")
+                 Text(Fmt.duration(gap.end.timeIntervalSince(gap.start))).monospacedDigit()
+                 Spacer(minLength: 0)
+@@ -192,7 +232,7 @@ private struct EmptyDay: View {
+                 } label: {
+                     Text(auth == .notDetermined ? "Allow Location" : "Open Settings")
+                         .font(.headline)
+-                        .frame(maxWidth: .infinity, minHeight: 46)
++                        
+                 }
+                 .buttonStyle(.glassProminent)
+                 .padding(.top, 8)

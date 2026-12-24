@@ -65,16 +65,22 @@ public enum SignInProblem: Error, Equatable, Sendable {
     public init(defaults: UserDefaults = .standard, session: URLSession = .shared) {
         self.defaults = defaults; self.session = session
         answered = defaults.bool(forKey: Self.answeredKey) || defaults.data(forKey: Self.profileKey) != nil
-        if ProcessInfo.processInfo.environment["SAMPLE_ACCOUNT"] == "1" { state = .signedIn(.sample); answered = true }
+        // `1`, or an invented person for pictures: `Mira Osei|mira.example|9557a8…`.
+        if let sample = Self.invented { state = .signedIn(sample); answered = true }
     }
 
     // MARK: Launch
 
     /// Reads who was signed in. Returns without waiting for the network; the profile is brought up to date after.
     /// Call again once the device is unlocked if the state is still `unknown`.
+    private nonisolated static let invented: Profile? = ProcessInfo.processInfo.environment["SAMPLE_ACCOUNT"].map {
+        let p = $0.split(separator: "|").map(String.init)
+        return p.count == 3 ? Profile(name: p[0], handle: p[1], identity: p[2]) : .sample
+    }
+
     public func configure(_ app: AzaApp) async {
         self.app = app
-        if profile?.isSample == true, ProcessInfo.processInfo.environment["SAMPLE_ACCOUNT"] == "1" { return }
+        if Self.invented != nil { return }
         let saved = defaults.data(forKey: Self.profileKey).flatMap { try? JSONDecoder().decode(Profile.self, from: $0) }
         guard let appID = app.appID else { state = saved?.isSample == true ? .signedIn(.sample) : .signedOut; return }
         // Without a saved profile, Keychain items are from an install that was deleted: not signed in.

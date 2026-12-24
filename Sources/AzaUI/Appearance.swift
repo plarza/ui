@@ -38,9 +38,14 @@ import SwiftUI
         apply()
     }
 
-    public var tint: Color { accent == Self.standard ? .primary : Color(RGBA(hex: accent) ?? .black) }
-    /// What reads on the tint.
-    public var onTint: Color {
+    /// For text, symbols and thin lines: the accent, darkened on light grounds until it reads (lime on white is 1.4 to 1).
+    public var tint: Color {
+        guard accent != Self.standard, let c = RGBA(hex: accent) else { return .primary }
+        return Color(light: c.readable(on: .white), dark: c.readable(on: .black))
+    }
+    /// For a large fill, as it was picked. `onFill` is what reads on it.
+    public var fill: Color { accent == Self.standard ? .primary : Color(RGBA(hex: accent) ?? .black) }
+    public var onFill: Color {
         #if os(macOS)
         let ground = Color(nsColor: .windowBackgroundColor)
         #else
@@ -72,6 +77,13 @@ import SwiftUI
 
 public extension Color {
     nonisolated init(_ c: RGBA) { self.init(.sRGB, red: c.red, green: c.green, blue: c.blue, opacity: c.alpha) }
+    nonisolated init(light: RGBA, dark: RGBA) {
+        #if os(macOS)
+        self.init(nsColor: NSColor(name: nil) { NSColor(Color($0.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? dark : light)) })
+        #else
+        self.init(uiColor: UIColor { UIColor(Color($0.userInterfaceStyle == .dark ? dark : light)) })
+        #endif
+    }
 }
 
 /// Theme and accent, as a section of the app's settings `Form`.
@@ -91,7 +103,7 @@ public struct AppearanceSection: View {
                 }
             }
             .accessibilityIdentifier("accent")
-            ColorPicker("Custom colour", selection: Binding { appearance.tint } set: { appearance.accent = $0.hex }, supportsOpacity: false)
+            ColorPicker("Custom colour", selection: Binding { appearance.fill } set: { appearance.accent = $0.hex }, supportsOpacity: false)
         }
     }
 

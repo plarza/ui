@@ -26,13 +26,22 @@ public struct SignInScreen: View {
         .signInProblems()
     }
 
-    @ViewBuilder private var welcome: some View {
-        Spacer()
-        Image(icon).resizable().aspectRatio(1, contentMode: .fit).frame(width: 112).clipShape(.rect(cornerRadius: 26, style: .continuous)).accessibilityHidden(true)
-        Text(app.name).font(.largeTitle.bold())
-        Spacer(); Spacer()
-        SignInButton()
-        Button("Not now") { account.skip() }.buttonStyle(.glass).controlSize(.extraLarge).buttonSizing(.flexible).accessibilityIdentifier("skip")
+    private var welcome: some View {
+        ScrollView {
+            VStack(spacing: 12) {
+                Image(icon).resizable().aspectRatio(1, contentMode: .fit).frame(width: 112).clipShape(.rect(cornerRadius: 26, style: .continuous)).accessibilityHidden(true)
+                Text(app.name).font(.largeTitle.bold()).multilineTextAlignment(.center)
+            }
+            .frame(maxWidth: .infinity)
+        }
+        .defaultScrollAnchor(.center, for: .alignment)
+        .scrollBounceBehavior(.basedOnSize)
+        .safeAreaBar(edge: .bottom) {
+            VStack(spacing: 12) {
+                SignInButton()
+                Button("Not now") { account.skip() }.buttonStyle(.glass).controlSize(.extraLarge).buttonSizing(.flexible).accessibilityIdentifier("skip")
+            }
+        }
     }
 }
 
@@ -45,7 +54,7 @@ struct SignInButton: View {
                 Label { Text(account.asking ? "Waiting for aza" : "Sign in with aza") } icon: { if account.asking { ProgressView() } else { AzaLogo().fill(.foreground, style: FillStyle(eoFill: true)).frame(width: 24, height: 24) } }
                     .fontWeight(.semibold)
             }
-            .buttonStyle(.glassProminent).controlSize(.extraLarge).buttonSizing(.flexible).foregroundStyle(appearance.onTint).accessibilityIdentifier("signIn")
+            .mainAction().accessibilityIdentifier("signIn")
         }
     }
 }

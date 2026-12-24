@@ -29,6 +29,16 @@ public struct RGBA: Hashable, Sendable {
         let a = luminance, b = other.luminance
         return (max(a, b) + 0.05) / (min(a, b) + 0.05)
     }
+    /// This colour, or as near to it as reads on `ground`: 4.5 to 1, Apple's minimum for body text.
+    public func readable(on ground: RGBA, _ ratio: Double = 4.5) -> RGBA {
+        let away = ground.ink
+        for step in 0...64 {
+            let t = Double(step) / 64, mix = { (a: Double, b: Double) in UInt32(((a + (b - a) * t) * 255).rounded()) }
+            let c = RGBA(mix(red, away.red) << 24 | mix(green, away.green) << 16 | mix(blue, away.blue) << 8 | value & 0xFF)
+            if c.contrast(ground) >= ratio { return c }
+        }
+        return away
+    }
     private var luminance: Double {
         func linear(_ c: Double) -> Double { c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4) }
         return 0.2126 * linear(red) + 0.7152 * linear(green) + 0.0722 * linear(blue)

@@ -7,4 +7,4 @@ stream) exec ~/aza/rebuild/build.sh sh -c "cd $S/stream && xcodegen generate -q 
 coach) exec ~/aza/rebuild/build.sh sh -c "cd $S/coach && xcodegen generate -q && xcodebuild -project Coach.xcodeproj -scheme Coach -configuration Debug -destination 'generic/platform=iOS Simulator' ARCHS=arm64 -derivedDataPath $S/dd-coach -quiet build";;
 esac
 one() { exec ~/aza/rebuild/build.sh sh -c "cd $S/$1 && xcodegen generate -q && xcodebuild -project $2.xcodeproj -scheme $3 -destination 'generic/platform=iOS Simulator' ARCHS=arm64 -derivedDataPath $S/dd-$1 -quiet build"; }
-case $1 in timeline) one timeline Timeline Timeline;; read) one read Read Read-iOS;; app) one app Aza Aza;; esac
+case $1 in mail) exec ~/aza/rebuild/build.sh sh -c "cd $S/mail/ios && xcodegen generate -q && xcodebuild -project Mail.xcodeproj -scheme Mail -destination 'generic/platform=iOS Simulator' ARCHS=arm64 -derivedDataPath $S/dd-mail -quiet build";; timeline) one timeline Timeline Timeline;; read) one read Read Read-iOS;; app) one app Aza Aza;; esac

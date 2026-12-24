@@ -12,3 +12,23 @@ public struct BigNumber: View {
     public init(_ value: String, size: CGFloat) { self.value = value; _size = ScaledMetric(wrappedValue: size, relativeTo: .largeTitle) }
     public var body: some View { Text(value).font(.number(size)).lineLimit(1).minimumScaleFactor(0.3).contentTransition(.numericText()) }
 }
+
+public extension View {
+    /// A screen's one main action: the system's prominent button, full width, in the app's colour.
+    func mainAction() -> some View {
+        buttonStyle(.glassProminent).controlSize(.extraLarge).buttonSizing(.flexible)
+            .tint(Appearance.shared.fill).foregroundStyle(Appearance.shared.onFill)
+    }
+
+    /// Content on a solid ground, as a grouped list draws its rows. Never glass: that's for what floats.
+    func card() -> some View {
+        #if os(macOS)
+        background(.quinary, in: .rect(cornerRadius: 24))
+        #else
+        background(Color(uiColor: .secondarySystemGroupedBackground), in: .rect(cornerRadius: 24))
+        #endif
+    }
+
+    /// Symbols side by side in a fixed row grow with the text up to the largest standard size, as the system's bars do.
+    func controlRow() -> some View { dynamicTypeSize(...DynamicTypeSize.xxxLarge) }
+}
