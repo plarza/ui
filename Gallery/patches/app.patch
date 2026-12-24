@@ -12,11 +12,14 @@ index 2d75091..1c9a926 100644
          }
      }
 diff --git a/Aza/UI/AppPage.swift b/Aza/UI/AppPage.swift
-index 89b9fb9..755e880 100644
+index 89b9fb9..27912f7 100644
 --- a/Aza/UI/AppPage.swift
 +++ b/Aza/UI/AppPage.swift
-@@ -10,11 +10,10 @@ struct AppPage: View {
+@@ -8,13 +8,13 @@ struct AppPage: View {
+     let app: String
+     @State private var signingOut: AccountState.Client?
      @State private var removing = false
++    @Environment(\.dynamicTypeSize) private var textSize
  
      var body: some View {
 -        ScrollView {
@@ -30,7 +33,7 @@ index 89b9fb9..755e880 100644
          .navigationBarTitleDisplayMode(.inline)
          .refreshable { await identity.refresh(alert: true) }
          .onChange(of: identity.apps.contains { $0.app == app }) { _, present in if !present { dismiss() } }
-@@ -41,50 +40,33 @@ struct AppPage: View {
+@@ -41,50 +41,34 @@ struct AppPage: View {
      /// Revoking a client hides every record it published (protocol section 10).
      private static let postsGo = "Its posts disappear for good."
  
@@ -75,7 +78,8 @@ index 89b9fb9..755e880 100644
 +        }
 +        Section("Signed in on") {
 +            ForEach(access.clients, id: \.client) { client in
-+                HStack(spacing: 8) {
++                let layout = textSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
++                layout {
 +                    Row(title: client.label ?? AppAccess.unnamed,
 +                        subtitle: [approvedLine(client),
 +                                   client.scopes.sorted() == access.scopes.sorted() ? nil : Scope.summary(client.scopes)]
@@ -83,7 +87,7 @@ index 89b9fb9..755e880 100644
 +                        RowSymbol(name: DeviceKind.symbol(client.label))
                      }
 -                    if client.client != access.clients.last?.client { RowDivider() }
-+                    Spacer(minLength: 0)
++                    if !textSize.isAccessibilitySize { Spacer(minLength: 0) }
 +                    Button("Sign out") { signingOut = client }
 +                        .buttonStyle(.bordered).tint(.primary)
 +                        .controlSize(.large)
@@ -103,7 +107,7 @@ index 89b9fb9..755e880 100644
      }
  
      private func approvedLine(_ client: AccountState.Client) -> String? {
-@@ -99,15 +81,7 @@ struct PermissionRow: View {
+@@ -99,15 +83,7 @@ struct PermissionRow: View {
      let permission: Scope.Permission
  
      var body: some View {
@@ -308,7 +312,7 @@ index a908e7c..19e6e8e 100644
              Spacer()
              primary("Back up now") { backingUp = true }
 diff --git a/Aza/UI/Design.swift b/Aza/UI/Design.swift
-index e9a54cc..6abe825 100644
+index e9a54cc..7cfbe41 100644
 --- a/Aza/UI/Design.swift
 +++ b/Aza/UI/Design.swift
 @@ -2,63 +2,48 @@ import AzaKit
@@ -404,12 +408,13 @@ index e9a54cc..6abe825 100644
  }
  
  /// A symbol in the leading column of a row.
-@@ -67,33 +52,13 @@ struct RowSymbol: View {
+@@ -67,33 +52,14 @@ struct RowSymbol: View {
  
      var body: some View {
          Image(systemName: name)
 -            .font(.system(size: 20))
 +            .font(.title3)
++            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
              .foregroundStyle(.secondary)
 -            .frame(width: 34, height: 34)
 +            .frame(width: 34)
@@ -440,7 +445,7 @@ index e9a54cc..6abe825 100644
  /// An app's icon, from its app details; until it has one, its first letter on a colour picked from its app ID.
  struct AppIcon: View {
      @Environment(Identity.self) private var identity
-@@ -115,7 +80,7 @@ struct AppIcon: View {
+@@ -115,7 +81,7 @@ struct AppIcon: View {
          }
          .frame(width: size, height: size)
          .clipShape(.rect(cornerRadius: size * 0.225, style: .continuous))
@@ -449,7 +454,7 @@ index e9a54cc..6abe825 100644
          .accessibilityHidden(true)
      }
  }
-@@ -133,11 +98,6 @@ extension Identity {
+@@ -133,11 +99,6 @@ extension Identity {
          return parts.isEmpty ? nil : parts.joined(separator: " · ")
      }
  

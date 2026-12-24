@@ -664,7 +664,7 @@ index 24af25b..368d3ba 100644
                  switch page {
                  case .edit: EditRoomPage(roomId: roomId, can: can)
 diff --git a/ios/Chat/UI/RoomScreen.swift b/ios/Chat/UI/RoomScreen.swift
-index 941d09f..198b8a3 100644
+index 941d09f..77eeea5 100644
 --- a/ios/Chat/UI/RoomScreen.swift
 +++ b/ios/Chat/UI/RoomScreen.swift
 @@ -60,7 +60,6 @@ struct RoomScreen: View {
@@ -742,13 +742,13 @@ index 941d09f..198b8a3 100644
 +        if threadRoot == nil {
 +            ToolbarItemGroup(placement: .topBarTrailing) {
 +                if let room, !room.pinned.isEmpty {
-+                    Button(room.pinned.count > 1 ? "\(room.pinned.count) pinned messages" : "Pinned message", icon: "pin") { showPinned = true }
++                    Button(room.pinned.count > 1 ? "\(room.pinned.count) pinned messages" : "Pinned message", icon: "pin") { showPinned = true }.tint(theme.fg)
                  }
 -                .buttonStyle(.plain)
 -                .glassEffect(.regular.interactive(), in: .circle)
 -                .accessibilityLabel(room.pinned.count > 1 ? "\(room.pinned.count) pinned messages" : "Pinned message")
 -                .transition(.scale(scale: 0.6).combined(with: .opacity))
-+                Button("Search", icon: "search") { searching = true }
++                Button("Search", icon: "search") { searching = true }.tint(theme.fg)
              }
          }
 -        }
@@ -760,7 +760,16 @@ index 941d09f..198b8a3 100644
      }
  
      /// The chat's picture, name and what's happening in it, as the header's pill shows them.
-@@ -546,24 +505,20 @@ struct MessageList: View {
+@@ -428,6 +387,8 @@ struct MessageList: View {
+         .scrollPosition($position)
+         // Tapping the conversation puts the keyboard away.
+         .simultaneousGesture(TapGesture().onEnded { UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil) })
++        // A name and a line under it have to be read over moving words: the soft edge left both showing.
++        .scrollEdgeEffectStyle(.hard, for: .top)
+         .defaultScrollAnchor(onPresent == nil ? .bottom : .center, for: .initialOffset)
+         .defaultScrollAnchor(.bottom, for: .alignment)
+         .defaultScrollAnchor(onPresent == nil && nearBottom && !dragging && destination == nil && jump == nil ? .bottom : nil, for: .sizeChanges)
+@@ -546,24 +507,20 @@ struct MessageList: View {
                  // Reading old history: the way back to the chat as it is now.
                  Button { onPresent(); Haptics.tap() } label: {
                      Label("Jump to present", icon: "arrow-down")
@@ -790,7 +799,7 @@ index 941d09f..198b8a3 100644
                          .overlay(alignment: .top) {
                              if unseen > 0 {
                                  Text(unseen > 99 ? "99+" : "\(unseen)").font(.ui(size: 11, weight: .bold).monospacedDigit())
-@@ -572,10 +527,9 @@ struct MessageList: View {
+@@ -572,10 +529,9 @@ struct MessageList: View {
                                      .background(theme.accent, in: .capsule).foregroundStyle(theme.accentFg)
                                      .offset(y: -8)
                                      .transition(.scale)
@@ -802,7 +811,7 @@ index 941d09f..198b8a3 100644
                  .padding(Spacing.margin)
                  .accessibilityLabel(unseen == 1 ? "1 new message" : unseen > 0 ? "\(unseen) new messages" : "Jump to the latest")
                  .transition(.scale(scale: 0.6).combined(with: .opacity))
-@@ -796,15 +750,14 @@ struct Composer: View {
+@@ -796,15 +752,17 @@ struct Composer: View {
                  if canSend {
                      Button(action: send) {
                          Image(icon: editing != nil ? "check" : "arrow-up")
@@ -812,18 +821,19 @@ index 941d09f..198b8a3 100644
 -                            .frame(width: 36, height: 36)
                              .foregroundStyle(theme.accentFg)
 -                            .glassEffect(.regular.tint(theme.accent).interactive(), in: .circle)
--                            .frame(width: 44, height: 44)
--                            .contentShape(.rect)
-+                            .frame(width: 20, height: 20)
++                            .frame(width: 34, height: 34)
++                            // Solid: the field it sits in is already glass. Drawn here because the system's round
++                            // button answers only where it shows, and at 44 points it would fill the field.
++                            .background(theme.accent, in: .circle)
+                             .frame(width: 44, height: 44)
+                             .contentShape(.rect)
                      }
 -                    .buttonStyle(.plain)
-+                    // Solid: the field it sits in is already glass.
-+                    .buttonStyle(.borderedProminent).buttonBorderShape(.circle).tint(theme.accent)
-+                    .frame(width: 44, height: 44)
++                    .buttonStyle(PressScale())
                      .accessibilityLabel(editing != nil ? "Save" : "Send")
                      .transition(.scale(scale: 0.5).combined(with: .opacity))
                  }
-@@ -816,7 +769,6 @@ struct Composer: View {
+@@ -816,7 +774,6 @@ struct Composer: View {
          .padding(.horizontal, Spacing.margin)
          // Room to breathe above the keyboard.
          .padding(.bottom, 8)
@@ -831,7 +841,7 @@ index 941d09f..198b8a3 100644
          .padding(.top, 4)
          .animation(.snappy(duration: 0.2), value: canSend)
          .animation(.snappy(duration: 0.2), value: replying?.eventId)
-@@ -1202,22 +1154,3 @@ struct NoticeRun: View {
+@@ -1202,22 +1159,3 @@ struct NoticeRun: View {
          .padding(.vertical, 2)
      }
  }

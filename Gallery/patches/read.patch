@@ -490,7 +490,7 @@ index 4814b38..59b6165 100644
 -    }
  }
 diff --git a/Shared/Views/ReaderPanels.swift b/Shared/Views/ReaderPanels.swift
-index 835def7..30f9827 100644
+index 835def7..d13fd4d 100644
 --- a/Shared/Views/ReaderPanels.swift
 +++ b/Shared/Views/ReaderPanels.swift
 @@ -10,13 +10,6 @@ struct ContentsPanel: View {
@@ -714,7 +714,7 @@ index 835def7..30f9827 100644
          .task(id: "\(text) \(model.library.indexing)") {
              guard let found = await model.library.find(text, in: id) else { return }
              // Indexing reruns the search; the list only changes if what it found did, so a tap isn't lost to a redraw.
-@@ -269,45 +234,31 @@ struct BookSearchPanel: View {
+@@ -269,45 +234,32 @@ struct BookSearchPanel: View {
              }
              .frame(maxHeight: .infinity)
          } else {
@@ -744,7 +744,7 @@ index 835def7..30f9827 100644
 +            List {
 +                Text(hits.count == 1 ? "1 match" : "\(hits.count) matches")
 +                    .font(.footnote).foregroundStyle(.primary.opacity(0.7))
-+                    .listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 20)).listRowSeparator(.hidden)
++                    .listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 20)).listRowSeparator(.hidden).listRowBackground(Color.clear)
 +                ForEach(groups, id: \.part) { group in
 +                    Section(heading(group.part)) {
 +                        ForEach(group.hits) { hit in
@@ -766,6 +766,7 @@ index 835def7..30f9827 100644
 -                                .padding(.top, 14)
 -                                .padding(.bottom, 2)
 -                                        }
++                            .listRowBackground(Color.clear)
 +                            .accessibilityIdentifier("search.hit")
 +                        }
                      }
@@ -781,7 +782,7 @@ index 835def7..30f9827 100644
              .scrollDismissesKeyboard(.interactively)
          }
      }
-@@ -328,37 +279,6 @@ struct BookSearchPanel: View {
+@@ -328,37 +280,6 @@ struct BookSearchPanel: View {
      }
  }
  
@@ -819,7 +820,19 @@ index 835def7..30f9827 100644
  /// A search result's words, the match marked as a highlighter would.
  struct Snippet: View {
      let hit: SearchHit
-@@ -389,13 +309,15 @@ struct AppearancePanel: View {
+@@ -368,9 +289,9 @@ struct Snippet: View {
+         match.backgroundColor = Color.yellow.opacity(0.35)
+         match.foregroundColor = .primary
+         var before = AttributedString(hit.before)
+-        before.foregroundColor = .secondary
++        before.foregroundColor = Color.primary.opacity(0.7)
+         var after = AttributedString(hit.after)
+-        after.foregroundColor = .secondary
++        after.foregroundColor = Color.primary.opacity(0.7)
+         return Text(before + match + after)
+             .font(.system(.callout, design: .serif))
+             .lineLimit(3)
+@@ -389,13 +310,15 @@ struct AppearancePanel: View {
  
      var body: some View {
          #if os(iOS)
@@ -841,7 +854,7 @@ index 835def7..30f9827 100644
          Group {
              if choosingFace {
                  faces.transition(.move(edge: .trailing).combined(with: .opacity))
-@@ -405,11 +327,9 @@ struct AppearancePanel: View {
+@@ -405,11 +328,9 @@ struct AppearancePanel: View {
          }
          .quietTint()
          .padding(Design.margin)
@@ -854,7 +867,7 @@ index 835def7..30f9827 100644
      }
  
      private func show(faces: Bool) {
-@@ -437,26 +357,20 @@ struct AppearancePanel: View {
+@@ -437,26 +358,20 @@ struct AppearancePanel: View {
                      Hairline()
                      switchRow("Hyphenate", $typography.hyphens, "appearance.hyphens")
                  }
@@ -890,7 +903,7 @@ index 835def7..30f9827 100644
      }
  
      private var typeface: some View {
-@@ -464,8 +378,8 @@ struct AppearancePanel: View {
+@@ -464,8 +379,8 @@ struct AppearancePanel: View {
              HStack {
                  Text("Typeface").foregroundStyle(.primary)
                  Spacer(minLength: 12)
@@ -901,7 +914,7 @@ index 835def7..30f9827 100644
              }
              .frame(minHeight: Design.row)
              .padding(.horizontal, 14)
-@@ -519,7 +433,7 @@ struct AppearancePanel: View {
+@@ -519,7 +434,7 @@ struct AppearancePanel: View {
  
      private func step(_ label: String, _ identifier: String, font: Font, action: @escaping () -> Void) -> some View {
          Button(action: action) {
@@ -910,7 +923,7 @@ index 835def7..30f9827 100644
          }
          .buttonStyle(PressStyle())
          .buttonRepeatBehavior(.enabled)
-@@ -542,8 +456,8 @@ struct AppearancePanel: View {
+@@ -542,8 +457,8 @@ struct AppearancePanel: View {
                                      .strokeBorder(chosen ? AnyShapeStyle(.primary) : AnyShapeStyle(.separator), lineWidth: chosen ? 2 : 1)
                              }
                          Text(paper.name)
@@ -921,7 +934,7 @@ index 835def7..30f9827 100644
                      }
                  }
                  .buttonStyle(PressStyle())
-@@ -577,25 +491,20 @@ struct AppearancePanel: View {
+@@ -577,25 +492,20 @@ struct AppearancePanel: View {
  
      private var faces: some View {
          VStack(alignment: .leading, spacing: 14) {

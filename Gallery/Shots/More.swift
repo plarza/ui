@@ -159,13 +159,13 @@ final class More: XCTestCase {
         room("paradoxes").press(forDuration: 1.2); shot("chat-menu", after: 1); app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.97)).tap(); wait(1)
         room("paradoxes").tap(); shot("chat-room", after: 5)
         let field = any("composer"); say("Write, 1 tap", field.exists && field.isHittable, size(field))
-        field.tap(); wait(1); field.typeText("One box, then dinner"); shot("chat-typing", after: 1.2)
+        field.tap(); wait(1); app.typeText("One box, then dinner"); shot("chat-typing", after: 1.2)
         reach("Send, 1 tap", app.buttons["Send"].firstMatch); app.buttons["Send"].firstMatch.tap(); wait(2)
         say("It's sent", app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'One box, then dinner'")).firstMatch.exists); shot("chat-sent")
         app.swipeDown(velocity: .slow); wait(1)
         let words = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'rather be rich than right'")).firstMatch
         if words.exists { words.press(forDuration: 1.2); shot("chat-message", after: 1); app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.97)).tap(); wait(1) }
-        app.swipeRight(velocity: .fast); wait(1.5); if !app.buttons["Settings"].exists { app.buttons["Back"].firstMatch.tap(); wait(1.5) }
+        app.swipeRight(velocity: .fast); wait(1.5); if !app.buttons["Settings"].exists { (app.buttons["Back"].exists ? app.buttons["Back"] : app.navigationBars.buttons.element(boundBy: 0)).firstMatch.tap(); wait(1.5) }
         room("general").tap(); shot("chat-pictures", after: 4)
         app.terminate(); app.launch(); _ = room("paradoxes").waitForExistence(timeout: 32); wait(2)
         app.swipeUp(velocity: .fast); shot("chat-end", after: 1.5); app.swipeDown(velocity: .fast); app.swipeDown(velocity: .fast); wait(1)
@@ -231,16 +231,18 @@ final class More: XCTestCase {
         let words = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'My words'")).firstMatch
         words.tap(); shot("anzi-words", after: 1.5); app.navigationBars.buttons.firstMatch.tap(); wait(1)
         app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Card library'")).firstMatch.tap(); shot("anzi-cards", after: 2)
-        reach("Review cards, 1 tap", app.buttons["Review cards"].firstMatch); app.buttons["Review cards"].firstMatch.tap(); shot("anzi-review", after: 2)
+        let review = app.buttons[app.buttons["Resume review"].exists ? "Resume review" : "Review cards"].firstMatch; reach("Review cards, 1 tap", review); review.tap(); shot("anzi-review", after: 2)
     }
 
     // MARK: Browser, on pages of this Mac's own (site/, port 18300)
 
     func testBrowser() {
         start("network.aza.browser"); let new_ = app.buttons["New Tab"].firstMatch
-        XCTAssertTrue(new_.waitForExistence(timeout: 64)); shot("browser-newtab", after: 4)
+        // With no tabs it opens on the grid, whose field makes the first.
+        let first = app.buttons["Search or enter website name"].firstMatch
+        XCTAssertTrue(first.waitForExistence(timeout: 64)); shot("browser-newtab", after: 4)
         for (n, page) in ["tides", "bread", "trails"].enumerated() {
-            if n == 0 { app.buttons["Address"].firstMatch.tap() } else { new_.tap() }
+            if n == 0 { first.tap() } else { new_.tap() }
             let field = app.textFields.firstMatch; _ = field.waitForExistence(timeout: 8); wait(1); if n == 1 { shot("browser-address") }
             field.typeText("http://localhost:18300/\(page).html\n"); wait(4)
         }
