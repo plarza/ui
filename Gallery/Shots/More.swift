@@ -57,7 +57,7 @@ final class More: XCTestCase {
         reach("Reply, 1 tap", any("reply"), bar: true); reach("Trash, 1 tap", any("trash"), bar: true); reach("Star, 1 tap", any("star"), bar: true)
         app.buttons["More"].firstMatch.tap(); shot("mail-more", after: 1); app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12)).tap(); wait(1)
         any("reply").tap(); wait(2); any("compose.body").typeText("The warm one, definitely."); shot("mail-reply", after: 1.5)
-        reach("Send, 1 tap", any("compose.send"), bar: true); any("compose.send").tap(); wait(1.5)
+        reach("Send, 1 tap", any("compose.send"), bar: true); any("compose.send").tap(); wait(0.6); shot("mail-sent", after: 0.4)
         say("Sent, with undo", any("toast").exists)
         app.navigationBars.buttons.firstMatch.tap(); wait(1.5)
         app.searchFields.firstMatch.tap(); wait(1); app.searchFields.firstMatch.typeText("tokyo"); shot("mail-search", after: 2)

@@ -52,4 +52,4 @@ private struct SignInCover: ViewModifier {
     }
 }
 
-extension Account { var asking: Bool { if case .asking = state { true } else { false } } }
+extension Account { var asking: Bool { switch state { case .asking, .confirming: true; default: false } } }

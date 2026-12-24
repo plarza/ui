@@ -36,10 +36,26 @@ public struct AccountRow: View {
             case .signedIn(let profile), .revoked(let profile):
                 NavigationLink { AccountPage() } label: { identity(profile) }.accessibilityIdentifier("account")
                 if case .revoked = account.state { LabeledContent("Signed out in the aza app") { AsksAza { ask in Button("Sign in", action: ask) } } }
-            default: SignInButton().listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
+            default: signIn
             }
         }
         .signInProblems()
+    }
+
+    /// A row like the ones under it: not glass, and not the page's main button.
+    private var signIn: some View {
+        AsksAza { ask in
+            Button(action: ask) {
+                HStack(spacing: 12) {
+                    Image(systemName: "person.crop.circle.fill").font(.largeTitle).foregroundStyle(.secondary)
+                    Text(account.asking ? "Waiting for aza" : "Sign in with aza").font(.headline)
+                    Spacer(minLength: 0)
+                    if account.asking { ProgressView().controlSize(.small) } else { Image(systemName: "chevron.forward").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary) }
+                }
+                .contentShape(.rect)
+            }
+            .buttonStyle(.plain).accessibilityIdentifier("signIn")
+        }
     }
 
     private func identity(_ p: Profile) -> some View {

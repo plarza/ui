@@ -38,6 +38,9 @@ public enum SignInProblem: Error, Equatable, Sendable {
         case signedOut
         /// Asked. On a Mac, the QR code to scan.
         case asking(qr: String?)
+        /// Answered from another device, and not in use yet: anyone who saw the QR code could have answered it, so the
+        /// person says whether this is them. `accept` or `reject`.
+        case confirming(Profile)
         case signedIn(Profile)
         /// This device was signed out from the aza app. The profile is who it was.
         case revoked(Profile)
@@ -57,13 +60,18 @@ public enum SignInProblem: Error, Equatable, Sendable {
     @ObservationIgnored private var phone: Task<Void, Never>?
     /// Goes up with every sign-in and sign-out, so an answer that comes late changes nothing.
     @ObservationIgnored private var turn = 0
-    private let defaults: UserDefaults, session: URLSession
+    @ObservationIgnored private var offered: CheckedContinuation<Bool, Never>?
+    private let defaults: UserDefaults, session: URLSession, shared: Keychain
 
     // Frozen names: devices already hold them.
     private static let profileKey = "account", answeredKey = "signInAnswered", clientItem = "client", pendingItem = "pending"
 
-    public init(defaults: UserDefaults = .standard, session: URLSession = .shared) {
-        self.defaults = defaults; self.session = session
+    public convenience init(defaults: UserDefaults = .standard, session: URLSession = .shared) {
+        self.init(defaults: defaults, session: session, shared: Keychain(service: "aza"))
+    }
+    /// `shared`: the service every app used before AzaUI 0.17.2. Tests name their own, away from real sign-ins.
+    init(defaults: UserDefaults, session: URLSession, shared: Keychain) {
+        self.defaults = defaults; self.session = session; self.shared = shared
         answered = defaults.bool(forKey: Self.answeredKey) || defaults.data(forKey: Self.profileKey) != nil
         // `1`, or an invented person for pictures: `Mira Osei|mira.example|9557a8…`.
         if let sample = Self.invented { state = .signedIn(sample); answered = true }
@@ -85,31 +93,34 @@ public enum SignInProblem: Error, Equatable, Sendable {
         guard let appID = app.appID else { state = saved?.isSample == true ? .signedIn(.sample) : .signedOut; return }
         // Without a saved profile, Keychain items are from an install that was deleted: not signed in.
         guard let saved, !saved.isSample else { state = .signedOut; return }
-        let now = turn
+        let now = turn, own = Keychain(app: appID)
         do {
-            let found = try await Self.saved(appID: appID, identity: saved.identity)
-            guard turn == now else { return }
-            guard let found else { state = .signedOut; return }
-            client = found.client
-            var profile = saved
-            profile.identity = found.identity
-            state = .signedIn(profile)
-            Task { await refresh() }
-        } catch { state = .unknown }   // locked: the item is there but can't be read
+            if let data = try own.read(Self.clientItem), let found = await Self.client(data, of: appID) {
+                guard turn == now else { return }
+                // The client is the truth; a profile saved for someone else is what's out of date.
+                restore(found, saved.identity == nil || saved.identity == found.identity ? saved : Profile(name: "aza account"))
+            } else if let data = try shared.readShared(Self.clientItem), let found = await Self.client(data, of: appID),
+                      saved.identity == nil || saved.identity == found.identity {
+                guard turn == now else { return }
+                // Not copied this time (a full disk, say): signed in all the same, and copied at the next launch.
+                try? own.write(data, Self.clientItem)
+                restore(found, saved)
+            } else if turn == now { state = .signedOut }
+        } catch { if turn == now { state = .unknown } }   // locked: the item is there but can't be read
     }
 
-    /// The client this device holds for this app, if it is this app's and this identity's.
-    ///
-    /// AzaUI before 0.17.2 kept it under the service `aza`, which on a Mac several apps could share. It is copied to the
-    /// app's own service once, and only when it proves to be this app's.
-    private static func saved(appID: String, identity: String?) async throws(KeychainError) -> (client: AzaClient, identity: String)? {
-        let own = Keychain(app: appID)
-        let kept = try own.read(clientItem)
-        var data = kept
-        if data == nil { data = try Keychain(service: "aza").read(clientItem) }
-        guard let data, let client = try? AzaClient.load(saved: data),
-              await client.app() == appID, let id = await client.identity(), identity == nil || identity == id else { return nil }
-        if kept == nil { try own.write(data, clientItem) }
+    private func restore(_ found: (client: AzaClient, identity: String), _ saved: Profile) {
+        client = found.client
+        var profile = saved
+        profile.identity = found.identity
+        state = .signedIn(profile)
+        Task { await refresh() }
+    }
+
+    /// The client in `data`, if it is `appID`'s and signed in. On a Mac several apps shared the old name, and one that
+    /// only asked is saved the same way.
+    private static func client(_ data: Data, of appID: String) async -> (client: AzaClient, identity: String)? {
+        guard let client = try? AzaClient.load(saved: data), await client.app() == appID, let id = await client.identity() else { return nil }
         return (client, id)
     }
 
@@ -139,6 +150,18 @@ public enum SignInProblem: Error, Equatable, Sendable {
     /// From another machine: the app's server holds the request, the phone answers it there, and the Mac collects the answer.
     private func askPhone(_ client: AzaClient, approve: String, appID: String) async throws {
         let base = URL(string: "https://\(appID)/aza")!, now = turn
+        let qr = try await post(approve, to: base)
+        guard turn == now else { return }
+        state = .asking(qr: qr)
+        let asked = await client.save(), collect = base.appending(path: "certificate/\(await client.fingerprint())")
+        phone = Task { [weak self] in
+            do { try await self?.collect(collect, approve: approve, base: base, asked: asked, turn: now) } catch {
+                if !Task.isCancelled, let self, self.turn == now { self.fail(error) }
+            }
+        }
+    }
+
+    private func post(_ approve: String, to base: URL) async throws -> String? {
         var post = URLRequest(url: base.appending(path: "request"))
         post.httpMethod = "POST"
         post.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -146,25 +169,68 @@ public enum SignInProblem: Error, Equatable, Sendable {
         let (data, response) = try await session.data(for: post)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard status == 200 else { throw SignInProblem.server(status) }
-        let qr = try JSONDecoder().decode([String: String].self, from: data)["qr"]
-        guard turn == now else { return }
-        state = .asking(qr: qr)
-        // `wait` asks the server to hold the request until there is an answer.
-        let answer = base.appending(path: "certificate/\(await client.fingerprint())").appending(queryItems: [.init(name: "wait", value: "32")])
-        phone = Task { [weak self, session] in
-            let clock = ContinuousClock(), until = clock.now + .seconds(512)
-            while clock.now < until, !Task.isCancelled {
-                let asked = clock.now
-                if let (data, response) = try? await session.data(from: answer), (response as? HTTPURLResponse)?.statusCode == 200,
-                   let url = (try? JSONDecoder().decode([String: String].self, from: data))?["url"].flatMap(URL.init(string:)) {
-                    await self?.finish(url); return
-                }
-                // A server that answers at once is asked again no sooner than every two seconds.
-                try? await Task.sleep(until: asked + .seconds(2))
-            }
-            if !Task.isCancelled, let self, self.turn == now { self.fail(SignInProblem.expired) }
-        }
+        return try JSONDecoder().decode([String: String].self, from: data)["qr"]
     }
+
+    /// `url` is what servers answered before aza-server.
+    private struct Answers: Decodable { var urls: [String]?, url: String? }
+
+    private func collect(_ from: URL, approve: String, base: URL, asked: Data, turn now: Int) async throws {
+        let clock = ContinuousClock(), until = clock.now + .seconds(512)
+        var had = 0
+        while clock.now < until, !Task.isCancelled {
+            let start = clock.now
+            // `wait` asks the server to hold the question until there is an answer past the `after` it gave already.
+            let question = from.appending(queryItems: [.init(name: "wait", value: "32")] + (had > 0 ? [.init(name: "after", value: "\(had)")] : []))
+            if let (data, response) = try? await session.data(from: question) {
+                switch (response as? HTTPURLResponse)?.statusCode {
+                case 200:
+                    let answers = try? JSONDecoder().decode(Answers.self, from: data)
+                    let urls = answers?.urls ?? (had == 0 ? answers?.url.map { [$0] } : nil) ?? []
+                    had += urls.count
+                    for url in urls {
+                        // Each on a copy: one that isn't an answer to our request leaves nothing behind.
+                        guard let candidate = try? AzaClient.load(saved: asked), (try? await candidate.receive(url: url)) != nil,
+                              let identity = await candidate.identity(), turn == now else { continue }
+                        if await offer(candidate, identity, turn: now) { return }
+                    }
+                case 410:
+                    // The server started again, or gave the request up: a new code for the same request.
+                    let qr = try await post(approve, to: base)
+                    guard turn == now else { return }
+                    (had, state) = (0, .asking(qr: qr))
+                default: break
+                }
+            }
+            guard turn == now else { return }
+            // A server that answers at once is asked again no sooner than every two seconds.
+            try? await Task.sleep(until: start + .seconds(2))
+        }
+        if !Task.isCancelled { throw SignInProblem.expired }
+    }
+
+    /// Shows whose account answered, and keeps it if the person says it's theirs.
+    private func offer(_ client: AzaClient, _ identity: String, turn now: Int) async -> Bool {
+        let was = state, info = try? await client.profile()
+        var profile = Profile(name: info?.name ?? "aza account", handle: info?.handle, identity: identity)
+        if let hash = info?.pictureHash, let image = try? await client.picture() {
+            let file = URL.cachesDirectory.appending(path: "aza-picture-\(hash)")
+            if (try? await Self.write(image, to: file)) != nil { profile.picture = file }
+        }
+        guard turn == now else { return true }
+        state = .confirming(profile)
+        guard await withCheckedContinuation({ offered = $0 }) else {
+            if turn == now { state = was }
+            return turn != now
+        }
+        do { try await keep(client, profile) } catch { fail(error) }
+        return true
+    }
+
+    /// Yes, this is my account.
+    public func accept() { offered?.resume(returning: true); offered = nil }
+    /// No: someone else answered. Goes on waiting for the right one.
+    public func reject() { offered?.resume(returning: false); offered = nil }
 
     /// Takes the aza app's answer. False for any other URL.
     public func receive(_ url: URL) async -> Bool {
@@ -184,21 +250,29 @@ public enum SignInProblem: Error, Equatable, Sendable {
             let now = turn
             try await client.receive(url: url.absoluteString)
             guard let identity = await client.identity() else { throw SignInProblem.invalid("No identity") }
-            let saved = await client.save()
             guard turn == now else { return }
-            try keychain.write(saved, Self.clientItem)
-            try? keychain.delete(Self.pendingItem)
-            pending = nil
-            self.client = client
-            keep(Profile(name: "aza account", identity: identity))
+            try await keep(client, Profile(name: "aza account", identity: identity))
             await refresh()
         } catch { fail(error) }
+    }
+
+    /// Signed in only once the Keychain has it: a session that is gone at the next launch is worse than none.
+    private func keep(_ client: AzaClient, _ profile: Profile) async throws {
+        guard let appID = app?.appID else { return }
+        let now = turn, saved = await client.save(), keychain = Keychain(app: appID)
+        guard turn == now else { return }
+        try keychain.write(saved, Self.clientItem)
+        try? keychain.delete(Self.pendingItem)
+        pending = nil; phone = nil
+        self.client = client
+        keep(profile)
     }
 
     public func cancelSignIn() {
         turn += 1
         phone?.cancel(); phone = nil; pending = nil; problem = nil
-        if case .asking = state { state = .signedOut }
+        reject()
+        switch state { case .asking, .confirming: state = .signedOut; default: break }
         if let appID = app?.appID { try? Keychain(app: appID).delete(Self.pendingItem) }
     }
 
@@ -211,7 +285,7 @@ public enum SignInProblem: Error, Equatable, Sendable {
         default: .invalid(String(describing: error))
         }
         pending = nil
-        if case .asking = state { state = .signedOut }
+        switch state { case .asking, .confirming: state = .signedOut; default: break }
     }
 
     // MARK: Signed in
@@ -231,11 +305,16 @@ public enum SignInProblem: Error, Equatable, Sendable {
             guard self.client === client else { return }
             let fresh = Profile(name: info.name ?? "aza account", picture: picture, handle: info.handle, identity: info.identity)
             if fresh != was { keep(fresh) }
-        } catch AzaError.Node(403, _) {
-            guard self.client === client else { return }
-            self.client = nil
-            state = .revoked(was)
         } catch {}   // offline: what was saved stands
+    }
+
+    /// The node answered 403 to something this app may do, such as its sync: the aza app signed this device out.
+    /// Nothing else shows it (a profile is public, so asking for one goes on working).
+    public func turnedAway() {
+        guard case .signedIn(let was) = state, client != nil else { return }
+        turn += 1
+        client = nil
+        state = .revoked(was)
     }
 
     @concurrent private nonisolated static func write(_ data: Data, to file: URL) async throws { try data.write(to: file, options: .atomic) }
@@ -246,7 +325,11 @@ public enum SignInProblem: Error, Equatable, Sendable {
     public func signOut() {
         if let picture = profile?.picture, picture.isFileURL { try? FileManager.default.removeItem(at: picture) }
         cancelSignIn()
-        if let appID = app?.appID { try? Keychain(app: appID).delete(Self.clientItem) }
+        if let appID = app?.appID {
+            try? Keychain(app: appID).delete(Self.clientItem)
+            // The copy under the old name too, if it is this app's: signed out means gone.
+            Task { [shared] in if let data = try? shared.readShared(Self.clientItem), await Self.client(data, of: appID) != nil { try? shared.delete(Self.clientItem) } }
+        }
         client = nil
         state = .signedOut
         defaults.removeObject(forKey: Self.profileKey)

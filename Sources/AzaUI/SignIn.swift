@@ -16,7 +16,7 @@ public struct SignInScreen: View {
                 QRCode(text: qr).frame(width: 224, height: 224).padding(16).background(.white, in: .rect(cornerRadius: 24))
                     .accessibilityLabel("QR code to sign in to \(app.name)").accessibilityIdentifier("signIn.qr")
                 Button("Cancel", role: .cancel) { account.cancelSignIn() }.keyboardShortcut(.cancelAction).accessibilityIdentifier("signIn.cancel")
-            } else { welcome }
+            } else if case .confirming(let person) = account.state { confirm(person) } else { welcome }
             #else
             welcome
             #endif
@@ -25,6 +25,23 @@ public struct SignInScreen: View {
         .interactiveDismissDisabled()
         .signInProblems()
     }
+
+    #if os(macOS)
+    /// Anyone who saw the QR code could have answered it, so the person says whose account this is.
+    private func confirm(_ person: Profile) -> some View {
+        VStack(spacing: 12) {
+            Spacer(minLength: 0)
+            Avatar(name: person.name, id: person.identity ?? person.name, picture: person.picture, size: 96)
+            Text(person.name).font(.title.bold())
+            if let handle = person.handle { Text(handle).foregroundStyle(.secondary) }
+            if let id = person.shortID { Text(id).font(.title3.monospaced()).textSelection(.enabled).accessibilityIdentifier("signIn.id") }
+            Spacer(minLength: 0)
+            Text("Is this your account?").font(.headline)
+            Button("Yes, sign in") { account.accept() }.mainAction().keyboardShortcut(.defaultAction).accessibilityIdentifier("signIn.accept")
+            Button("No") { account.reject() }.buttonStyle(.glass).controlSize(.extraLarge).buttonSizing(.flexible).accessibilityIdentifier("signIn.reject")
+        }
+    }
+    #endif
 
     private var welcome: some View {
         ScrollView {

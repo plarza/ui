@@ -203,6 +203,27 @@ final class Next: XCTestCase {
         app.otherElements["miniPlayer"].firstMatch.tap(); shot("streamnext-player", after: 2)
     }
 
+    /// The second song to the last place, waiting at the list's edge for it to scroll: by the handle, or in today's app by holding the row.
+    func testQueueEdge() throws {
+        let today = env["NAME"] == "today"
+        let ids = try JSONDecoder().decode([String: String].self, from: Data(contentsOf: URL(filePath: env["LIBRARY"]! + "/ids.json")))
+        let app = XCUIApplication(bundleIdentifier: "network.aza.stream")
+        app.launchArguments = ["-musicFolder", env["LIBRARY"]! + "/Music", "-uiTesting", "YES", "-signInAnswered", "YES", "-appearance", look, "-url", "network-aza-stream://play?id=\(ids["Night Ferry"]!.addingPercentEncoding(withAllowedCharacters: .alphanumerics)!)&track=Slipway", "-url", "network-aza-stream://nowplaying?mode=queue"]
+        XCUIDevice.shared.press(.home); RunLoop.current.run(until: .now + 1); app.launch(); RunLoop.current.run(until: .now + 7)
+        let song = app.buttons["queue.Marker Buoy"], last = app.buttons["queue.Home Port"], list = app.collectionViews.firstMatch
+        XCTAssertTrue(song.waitForExistence(timeout: 16))
+        let reach = last.exists && last.isHittable
+        let from = song.coordinate(withNormalizedOffset: CGVector(dx: today ? 0.5 : 0.96, dy: 0.5)), to = list.coordinate(withNormalizedOffset: CGVector(dx: today ? 0.5 : 0.96, dy: 0.93))
+        from.press(forDuration: today ? 1 : 0.05, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 4); RunLoop.current.run(until: .now + 1.5)
+        shot(today ? "stream-today-edge" : "streamnext-edge")
+        say(today ? "TODAY: hold a song at the queue's edge" : "Drag the handle to the queue's edge: it scrolls", song.exists && last.exists && song.frame.midY > last.frame.midY, "last song in view before: \(reach); now \(size(song)), Home Port \(size(last))")
+        guard !today else { return }
+        let first = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'queue.'")).firstMatch
+        song.coordinate(withNormalizedOffset: CGVector(dx: 0.96, dy: 0.5)).press(forDuration: 0.05, thenDragTo: list.coordinate(withNormalizedOffset: CGVector(dx: 0.96, dy: 0.07)), withVelocity: .slow, thenHoldForDuration: 4); RunLoop.current.run(until: .now + 1.5)
+        say("And back to the top", song.exists && app.buttons["queue.Salt Road"].exists && song.frame.midY < app.buttons["queue.Salt Road"].frame.midY, "\(size(song)), first is \(first.identifier)")
+        list.swipeUp(velocity: .slow); RunLoop.current.run(until: .now + 1); say("The list still scrolls by itself", last.isHittable)
+    }
+
     /// Whether holding and dragging moves a song in today's app.
     func testTodayQueue() throws {
         let ids = try JSONDecoder().decode([String: String].self, from: Data(contentsOf: URL(filePath: env["LIBRARY"]! + "/ids.json")))
