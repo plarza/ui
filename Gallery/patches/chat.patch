@@ -1,0 +1,1197 @@
+diff --git a/ios/Chat/App/ChatApp.swift b/ios/Chat/App/ChatApp.swift
+index d42b609..05a6006 100644
+--- a/ios/Chat/App/ChatApp.swift
++++ b/ios/Chat/App/ChatApp.swift
+@@ -27,6 +27,7 @@ struct ChatApp: App {
+     private func dressed(_ view: some View) -> some View {
+         view
+             .modifier(FollowsTextSize())
++            .dynamicTypeSize(...DynamicTypeSize.accessibility3)
+             .themed()
+             .environment(model)
+             .environment(model.session)
+diff --git a/ios/Chat/UI/AttachmentInfo.swift b/ios/Chat/UI/AttachmentInfo.swift
+index 2063879..106caf3 100644
+--- a/ios/Chat/UI/AttachmentInfo.swift
++++ b/ios/Chat/UI/AttachmentInfo.swift
+@@ -96,7 +96,7 @@ struct AttachmentInfo: View {
+                     }
+                 }
+             }
+-            .sheetRoot(deeper: false)
++            .sheetRoot()
+         }
+         .task(id: attachment.id) {
+             if let l = original?.metadata.location { placeName = await Self.name(of: l) }
+diff --git a/ios/Chat/UI/ChatsView.swift b/ios/Chat/UI/ChatsView.swift
+index 8dbcc3b..8f5c462 100644
+--- a/ios/Chat/UI/ChatsView.swift
++++ b/ios/Chat/UI/ChatsView.swift
+@@ -5,12 +5,13 @@ struct ChatsView: View {
+     /// How far the list sits in from the screen: rows pad the rest of the margin, so their pressed
+     /// pill reaches past what's on them.
+     static let rowInset: CGFloat = 8
++    private static let insets = EdgeInsets(top: 0, leading: rowInset, bottom: 0, trailing: rowInset)
+     @Environment(AppModel.self) private var model
+     @Environment(Rooms.self) private var rooms
+     @Environment(Session.self) private var session
+     @Environment(\.theme) private var theme
+     @State private var query = ""
+-    @FocusState private var searching: Bool
++    @State private var searching = false
+     @State private var leaving: RoomSummary?
+     /// Messages that match what's typed, across every chat (or the space's).
+     @State private var messages = MessageSearch()
+@@ -26,24 +27,9 @@ struct ChatsView: View {
+         ]
+         let scope = model.place == nil || query.isEmpty ? nil : feed.chats.map(\.id).sorted()
+         let search = MessageSearch.Query(term: term, roomIds: scope)
+-        ScrollView {
+-            LazyVStack(spacing: 2) {
+-                // In a space: which one, and the way back to every chat.
+-                if let place = model.place, let space = rooms.spaces.first(where: { $0.id == place }) {
+-                    HStack(alignment: .firstTextBaseline) {
+-                        Text(space.name).font(.ui(size: 20, weight: .bold)).tracking(-0.3).lineLimit(1)
+-                            .accessibilityAddTraits(.isHeader)
+-                        Spacer(minLength: 8)
+-                        Button { model.place = nil; Haptics.selection() } label: {
+-                            Text("All chats").font(.ui(size: 14, weight: .semibold)).foregroundStyle(theme.muted)
+-                                .frame(minHeight: 44).contentShape(.rect)
+-                        }
+-                        .buttonStyle(.plain)
+-                    }
+-                    // In line with the rows: pictures on the left, times on the right.
+-                    .padding(.horizontal, Spacing.margin - Self.rowInset)
+-                    .transition(.opacity)
+-                }
++        let space = model.place.flatMap { id in rooms.spaces.first { $0.id == id } }
++        List {
++            Group {
+                 ForEach(sections) { section in
+                     if let title = section.title { label(title) }
+                     if section.id == .invite {
+@@ -61,7 +47,7 @@ struct ChatsView: View {
+                         Button { model.open(h.roomId, at: h.id) } label: {
+                             MessageHitRow(hit: h, room: rooms.summary(h.roomId), match: term)
+                         }
+-                        .buttonStyle(RowStyle())
++                        .listRowInsets(Self.insets)
+                     }
+                 }
+                 MessageSearchFooter(messages: messages, query: search)
+@@ -71,34 +57,54 @@ struct ChatsView: View {
+                     } else if !term.isEmpty, model.place != nil {
+                         // Nothing in this space: the same search across every chat is one tap away.
+                         EmptyState(icon: "search", title: "No results") {
+-                            Button("Search every chat") { model.place = nil; Haptics.selection() }.buttonStyle(PillButton())
++                            Button("Search every chat") { model.place = nil; Haptics.selection() }.pill()
+                         }
+                     } else if !term.isEmpty {
+                         EmptyState(icon: "search", title: "No results")
+                     } else if let place = model.place {
+                         EmptyState(icon: "layers-2", title: "Nothing here yet") {
+                             if rooms.editable.contains(place) {
+-                                Button("Add existing room") { model.addingTo = place }.buttonStyle(PillButton())
++                                Button("Add existing room") { model.addingTo = place }.pill()
+                             }
+-                            Button("Show every chat") { model.place = nil }.buttonStyle(PillButton())
++                            Button("Show every chat") { model.place = nil }.pill()
+                         }
+                     } else if feed.invites.isEmpty {
+                         EmptyState(icon: "messages-square", title: "No chats yet")
+                     }
+                 }
+             }
+-            .padding(.horizontal, Self.rowInset)
+-            .padding(.bottom, 90)
++            .listRowInsets(Self.insets)
++            .listRowSeparator(.hidden)
++            .listRowBackground(theme.main)
+         }
++        .listStyle(.plain)
++        .scrollContentBackground(.hidden)
++        .environment(\.defaultMinListRowHeight, 1)
++        .tint(theme.fg)
+         .scrollDismissesKeyboard(.immediately)
+         #if CHAT_BENCHMARK && targetEnvironment(simulator)
+         .onAppear { TouchClock.shared.mark("inbox") }
+         #endif
+         .onChange(of: search, initial: true) { _, q in messages.search(q, client: session.client) }
+-        .safeAreaBar(edge: .top, spacing: 0) { header(matches) }
+-        .overlay(alignment: .bottom) { verifyPrompt }
++        .safeAreaBar(edge: .top, spacing: 0) { if !searching, !rooms.topSpaces.isEmpty { SpaceStrip().padding(.vertical, 6) } }
++        .safeAreaBar(edge: .bottom, spacing: 0) { verifyPrompt }
+         .background(theme.main)
+-        .toolbar(.hidden, for: .navigationBar)
++        .navigationTitle(space?.name ?? "Chats")
++        .toolbarTitleDisplayMode(.inlineLarge)
++        .searchable(text: $query, isPresented: $searching, prompt: space.map { "Search \($0.name)" } ?? "Search")
++        // Search on the keyboard opens the best match: a name starting with it, else the first.
++        .onSubmit(of: .search) {
++            let q = term.lowercased()
++            guard !q.isEmpty, let best = matches.first(where: { $0.name.hasPrefix(q) }) ?? matches.first else { return }
++            model.open(best.id)
++        }
++        .toolbar {
++            if model.place != nil {
++                ToolbarItem(placement: .topBarTrailing) { Button("All Chats") { model.place = nil; Haptics.selection() } }
++            }
++            ToolbarItem(placement: .topBarTrailing) { SettingsButton() }
++            DefaultToolbarItem(kind: .search, placement: .bottomBar)
++        }
+         .animation(.snappy(duration: 0.25), value: model.place)
+         .confirmationDialog("Leave \(leaving?.name ?? "this chat")?", isPresented: Binding(get: { leaving != nil }, set: { if !$0 { leaving = nil } }), titleVisibility: .visible) {
+             Button("Leave", role: .destructive) {
+@@ -127,77 +133,15 @@ struct ChatsView: View {
+             .padding(.bottom, 4)
+     }
+ 
+-    private func header(_ list: [RoomEntry]) -> some View {
+-        VStack(spacing: 8) {
+-            SpaceStrip()
+-            GlassEffectContainer(spacing: 8) {
+-            HStack(spacing: 8) {
+-                searchField(list)
+-                // While searching, a way out: clears it and puts the keyboard away.
+-                if searching {
+-                    Button("Cancel") { query = ""; searching = false }
+-                        .font(.ui(size: 16))
+-                        .foregroundStyle(theme.fg)
+-                        .padding(.horizontal, 16)
+-                        .frame(minHeight: 44)
+-                        .contentShape(.capsule)
+-                        .buttonStyle(.plain)
+-                        .glassEffect(.regular.interactive(), in: .capsule)
+-                        // Out of the search field's glass, as a drop leaves another.
+-                        .transition(.move(edge: .trailing).combined(with: .opacity))
+-                }
+-            }
+-            }
+-            .padding(.horizontal, Spacing.margin)
+-            .animation(.snappy(duration: 0.25), value: searching)
+-        }
+-        .padding(.top, 6)
+-        .padding(.bottom, 8)
+-    }
+-
+-    private func searchField(_ list: [RoomEntry]) -> some View {
+-        HStack(spacing: 10) {
+-            Image(icon: "search").font(.system(size: 15, weight: .medium)).foregroundStyle(theme.subtle)
+-            TextField(model.place.flatMap { id in rooms.spaces.first { $0.id == id }?.name }.map { "Search \($0)" } ?? "Search", text: $query)
+-                .font(.ui(size: 16))
+-                .focused($searching)
+-                .submitLabel(.search)
+-                // Search on the keyboard opens the best match: a name starting with it, else the first.
+-                .onSubmit {
+-                    let q = term.lowercased()
+-                    guard !q.isEmpty, let best = list.first(where: { $0.name.hasPrefix(q) }) ?? list.first else { return }
+-                    model.open(best.id)
+-                }
+-            // One way out at a time: while typing, Cancel (beside it) clears it too.
+-            if !query.isEmpty, !searching {
+-                Button { query = "" } label: {
+-                    Image(icon: "circle-x").font(.system(size: 16)).foregroundStyle(theme.subtle)
+-                        .frame(width: 44, height: 40).contentShape(.rect)
+-                }
+-                .buttonStyle(.plain)
+-                .padding(.trailing, -12)
+-                .accessibilityLabel("Clear search")
+-            }
+-        }
+-        .padding(.horizontal, 14)
+-        .frame(minHeight: 44)
+-        .glassEffect(.regular.interactive(), in: .capsule)
+-        .contentShape(.capsule)
+-        .onTapGesture { searching = true }
+-    }
+-
+     @ViewBuilder private var verifyPrompt: some View {
+         if session.verified == false {
+             Button { model.showRecovery = true } label: {
+                 Label("Verify this device", icon: "shield-alert")
+-                    .font(.ui(size: 15, weight: .semibold))
+-                    .padding(.horizontal, 18)
+-                    .frame(minHeight: 46)
+                     .foregroundStyle(theme.warning)
+-                    .glassEffect(.regular.interactive(), in: .capsule)
+             }
+-            .buttonStyle(.plain)
+-            .padding(.bottom, 12)
++            .buttonStyle(.glass)
++            .controlSize(.large)
++            .padding(.bottom, 8)
+         }
+     }
+ }
+@@ -205,15 +149,15 @@ struct ChatsView: View {
+ /// Spaces as 40pt rounded squares, as on the web; tapping one shows its chats, tapping it again goes
+ /// back to all. Drag one to reorder them: the order is saved for every device.
+ struct SpaceStrip: View {
++    @ScaledMetric(relativeTo: .caption2) private var name: CGFloat = 60
+     @Environment(AppModel.self) private var model
+     @Environment(Rooms.self) private var rooms
+-    @Environment(Session.self) private var session
+     @Environment(\.theme) private var theme
+ 
+     var body: some View {
+         HStack(spacing: 8) {
+             ScrollView(.horizontal) {
+-                HStack(spacing: 8) {
++                HStack(alignment: .top, spacing: 8) {
+                     ForEach(rooms.topSpaces) { s in
+                         let on = model.place == s.id
+                         let badge = rooms.badge(space: s)
+@@ -221,11 +165,16 @@ struct SpaceStrip: View {
+                             model.place = on ? nil : s.id
+                             Haptics.selection()
+                         } label: {
+-                            Avatar(url: s.avatarURL, name: s.name, id: s.id, size: 40, square: true)
+-                                .padding(3)
+-                                .overlay(Avatar.squircle(46).stroke(theme.fg, lineWidth: 1.5).scaleEffect(on ? 1 : 0.86).opacity(on ? 1 : 0))
+-                                .animation(.spring(duration: 0.3, bounce: 0.3), value: on)
+-                                .overlay(alignment: .bottomTrailing) { SpaceBadge(mentions: badge.mentions, unread: badge.unread) }
++                            VStack(spacing: 2) {
++                                Avatar(url: s.avatarURL, name: s.name, id: s.id, size: 40, square: true)
++                                    .padding(3)
++                                    .overlay(Avatar.squircle(46).stroke(theme.fg, lineWidth: 2).scaleEffect(on ? 1 : 0.86).opacity(on ? 1 : 0))
++                                    .animation(.spring(duration: 0.3, bounce: 0.3), value: on)
++                                    .overlay(alignment: .bottomTrailing) { SpaceBadge(mentions: badge.mentions, unread: badge.unread) }
++                                Text(s.name).font(.caption2.weight(on ? .semibold : .regular)).foregroundStyle(on ? theme.fg : theme.muted).lineLimit(1)
++                            }
++                            .frame(width: name)
++                            .contentShape(.rect)
+                         }
+                         .buttonStyle(.plain)
+                         .draggable(s.id) { Avatar(url: s.avatarURL, name: s.name, id: s.id, size: 40, square: true) }
+@@ -265,8 +214,19 @@ struct SpaceStrip: View {
+                 .padding(.vertical, 2)
+             }
+             .scrollIndicators(.hidden)
++        }
++    }
++}
++
++/// You, in the bar: opens Settings, and its dot is your connection.
++private struct SettingsButton: View {
++    @Environment(AppModel.self) private var model
++    @Environment(Session.self) private var session
++    @Environment(\.theme) private var theme
++
++    var body: some View {
+             Button { model.showSettings = true } label: {
+-                Avatar(url: session.avatarURL, name: session.displayName ?? session.userId ?? "?", id: session.userId ?? "", size: 40, online: false)
++                Avatar(url: session.avatarURL, name: session.displayName ?? session.userId ?? "?", id: session.userId ?? "", size: 36, online: false)
+                     // Where your connection shows: green, red offline, and while it syncs the dot
+                     // itself turns, nothing round your picture.
+                     .overlay(alignment: .bottomTrailing) {
+@@ -280,12 +240,8 @@ struct SpaceStrip: View {
+                     }
+                     .animation(.easeOut(duration: 0.2), value: session.syncing)
+             }
+-            .buttonStyle(.plain)
+             .accessibilityLabel("Settings")
+             .accessibilityValue(session.syncing ? "Syncing" : session.offline ? "Offline" : "")
+-            .padding(.trailing, Spacing.margin)
+-        }
+-        .frame(height: 46)
+     }
+ }
+ 
+@@ -343,23 +299,14 @@ struct EmptyState<Actions: View>: View {
+     @Environment(\.theme) private var theme
+ 
+     var body: some View {
+-        VStack(spacing: 10) {
+-            // On nothing, as a fitted sheet's is.
+-            Image(icon: icon)
+-                .font(.system(size: 34, weight: .regular))
+-                .foregroundStyle(theme.subtle)
+-                .frame(height: 40)
+-                .padding(.bottom, 6)
+-            Text(title).font(.ui(size: 17, weight: .semibold))
+-            if let detail {
+-                Text(detail).font(.ui(size: 14.5)).foregroundStyle(theme.subtle).multilineTextAlignment(.center)
+-                    .fixedSize(horizontal: false, vertical: true)
+-            }
+-            actions.padding(.top, 8)
++        ContentUnavailableView {
++            Label { Text(title) } icon: { Image(icon: icon) }
++        } description: {
++            if let detail { Text(detail) }
++        } actions: {
++            actions
+         }
+-        .padding(.horizontal, 40)
+-        .padding(.top, 80)
+-        .frame(maxWidth: .infinity)
++        .padding(.top, 48)
+         .accessibilityElement(children: .contain)
+     }
+ }
+@@ -552,22 +499,15 @@ struct InviteRow: View {
+                      : room.inviterName.map { "\($0) invited you" } ?? "Invited you").font(.ui(size: 14.5)).foregroundStyle(theme.subtle).lineLimit(1)
+             }
+             Spacer(minLength: 0)
+-            // Decline's disc sits close to Join; its 44pt target is the gap between them.
+-            HStack(spacing: 2) {
+-            Button {
++            Button("Decline", icon: "x") {
+                 busy = true
+                 Task {
+                     do { try await rooms.leave(room.id); Haptics.tap() } catch { Toasts.shared.error(error) }
+                     busy = false
+                 }
+-            } label: {
+-                Image(icon: "x").font(.system(size: 13, weight: .bold)).foregroundStyle(theme.muted)
+-                    .frame(width: 34, height: 34).glassEffect(.regular.interactive(), in: .circle)
+-                    .frame(width: 44, height: 44).contentShape(.rect)
+             }
+-            .buttonStyle(.plain)
++            .labelStyle(.iconOnly).buttonStyle(.bordered).buttonBorderShape(.circle).controlSize(.large)
+             .disabled(busy)
+-            .accessibilityLabel("Decline")
+             Button {
+                 busy = true
+                 Task {
+@@ -584,16 +524,10 @@ struct InviteRow: View {
+                     Text("Join").opacity(busy ? 0 : 1)
+                     if busy { ProgressView().controlSize(.small).tint(theme.accentFg) }
+                 }
+-                .font(.ui(size: 14, weight: .semibold))
+-                .padding(.horizontal, 16).frame(minHeight: 34)
+-                .foregroundStyle(theme.accentFg)
+-                .glassEffect(.regular.tint(theme.accent).interactive(), in: .capsule)
+-                .padding(.vertical, 5).contentShape(.rect)
+             }
+-            .buttonStyle(.plain)
++            .pill(prominent: true)
+             .disabled(busy)
+             .accessibilityLabel("Join \(room.name)")
+-            }
+         }
+         .padding(.horizontal, Spacing.margin - ChatsView.rowInset).frame(minHeight: 68)
+     }
+@@ -677,16 +611,15 @@ private struct ChatEntryView: View {
+ 
+     var body: some View {
+         let r = entry.summary
+-        Button { if !SwipeActions.justSwiped { model.open(r.id) } } label: { RoomRow(room: r, draft: model.drafts[r.id], match: query) }
+-            .buttonStyle(RowStyle())
+-            .contentShape(.contextMenuPreview, .capsule)
++        Button { model.open(r.id) } label: { RoomRow(room: r, draft: model.drafts[r.id], match: query) }
+             .contextMenu { RoomMenu(room: r) { leaving = r }.tint(theme.fg) }
+-            .modifier(SwipeActions(
+-                leading: r.isUnread
+-                    ? .init(icon: "mail-open", label: "Mark as read", tint: theme.accent) { rooms.markRead(r.id) }
+-                    : .init(icon: "mail", label: "Mark as unread", tint: theme.accent) { rooms.markUnread(r.id) },
+-                trailing: r.mode == .mute
+-                    ? .init(icon: "bell", label: "Unmute", tint: theme.muted) { rooms.setMode(r.id, nil) }
+-                    : .init(icon: "bell-off", label: "Mute", tint: theme.muted) { rooms.setMode(r.id, .mute) }))
++            .swipeActions(edge: .leading) {
++                if r.isUnread { Button("Mark as read", icon: "mail-open") { rooms.markRead(r.id) }.tint(theme.accent) }
++                else { Button("Mark as unread", icon: "mail") { rooms.markUnread(r.id) }.tint(theme.accent) }
++            }
++            .swipeActions(edge: .trailing) {
++                if r.mode == .mute { Button("Unmute", icon: "bell") { rooms.setMode(r.id, nil) }.tint(theme.muted) }
++                else { Button("Mute", icon: "bell-off") { rooms.setMode(r.id, .mute) }.tint(theme.muted) }
++            }
+     }
+ }
+diff --git a/ios/Chat/UI/EmojiPicker.swift b/ios/Chat/UI/EmojiPicker.swift
+index e4f96bc..803518a 100644
+--- a/ios/Chat/UI/EmojiPicker.swift
++++ b/ios/Chat/UI/EmojiPicker.swift
+@@ -98,9 +98,8 @@ struct EmojiPicker: View {
+         let parts = parts
+         let (lines, starts) = lines(parts)
+         let current = tapped ?? starts.last { $0.y <= top + 8 }?.id ?? parts.first?.id
++        NavigationStack {
+         VStack(spacing: 0) {
+-            if available.count > 1 { tabs }
+-            search
+             if gifs {
+                 GifGrid(query: query.trimmingCharacters(in: .whitespaces), trending: $trending, onCategory: { query = $0 }) { g in done { onGif?(g) } }
+             } else {
+@@ -157,6 +156,20 @@ struct EmojiPicker: View {
+             }
+         }
+         .background(theme.main)
++        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always),
++                    prompt: gifs ? (trending ? "Trending GIFs" : "Search GIFs") : stickers ? "Search stickers" : "Search emoji")
++        .textInputAutocapitalization(.never).autocorrectionDisabled()
++        .navigationTitle(available.count > 1 ? "" : "Emoji")
++        .navigationBarTitleDisplayMode(.inline)
++        .toolbar {
++            if gifs, trending, query.isEmpty {
++                ToolbarItem(placement: .cancellationAction) { Button("Back", icon: "chevron-left") { trending = false } }
++            } else {
++                ToolbarItem(placement: .cancellationAction) { Button(role: .close) { dismiss() } }
++            }
++            if available.count > 1 { ToolbarItem(placement: .principal) { tabs } }
++        }
++        }
+         .presentationDetents([.medium, .large])
+         // Scrolling scrolls; the handle is what makes the sheet taller.
+         .presentationContentInteraction(.scrolls)
+@@ -195,51 +208,18 @@ struct EmojiPicker: View {
+     }
+ 
+     private var tabs: some View {
+-        HStack(spacing: 4) {
+-            ForEach(available, id: \.self) { t in
+-                let on = t == tab
+-                Button {
+-                    guard !on else { return }
+-                    Haptics.selection()
+-                    position.scrollTo(y: 0)
+-                    tapped = nil
+-                    query = ""
+-                    trending = false
+-                    tab = t
+-                } label: {
+-                    Text(t.rawValue).font(.ui(size: 15, weight: .semibold)).foregroundStyle(on ? theme.fg : theme.subtle)
+-                        .frame(maxWidth: .infinity, minHeight: 36)
+-                        .background(on ? theme.active : .clear, in: .capsule)
+-                        .frame(minHeight: 44)
+-                        .contentShape(.rect)
+-                }
+-                .buttonStyle(.plain)
+-                .accessibilityAddTraits(on ? .isSelected : [])
+-            }
+-        }
+-        .padding(.horizontal, 4)
+-        .glassEffect(.regular, in: .capsule)
+-        .padding(.horizontal, Spacing.margin).padding(.top, Spacing.sheetTop)
+-    }
+-
+-    private var search: some View {
+-        HStack(spacing: 8) {
+-            if gifs, trending, query.isEmpty {
+-                Button { trending = false } label: { Image(icon: "chevron-left").font(.system(size: 15, weight: .semibold)).foregroundStyle(theme.fg).frame(width: 28, height: 40).contentShape(.rect) }
+-                    .buttonStyle(.plain).accessibilityLabel("Back")
+-            } else {
+-                Image(icon: "search").font(.system(size: 15, weight: .medium)).foregroundStyle(theme.subtle)
+-            }
+-            TextField(gifs ? (trending ? "Trending GIFs" : "Search GIFs") : stickers ? "Search stickers" : "Search emoji", text: $query).textInputAutocapitalization(.never).autocorrectionDisabled()
+-            if !query.isEmpty {
+-                Button { query = "" } label: { Image(icon: "circle-x").foregroundStyle(theme.subtle).frame(width: 36, height: 40).contentShape(.rect) }
+-                    .buttonStyle(.plain).accessibilityLabel("Clear")
+-            }
++        Picker("Kind", selection: Binding { tab } set: { t in
++            Haptics.selection()
++            position.scrollTo(y: 0)
++            tapped = nil
++            query = ""
++            trending = false
++            tab = t
++        }) {
++            ForEach(available, id: \.self) { Text($0.rawValue).tag($0) }
+         }
+-        .font(.ui(size: 16))
+-        .padding(.leading, 14).padding(.trailing, query.isEmpty ? 14 : 4).frame(minHeight: 44)
+-        .glassEffect(.regular.interactive(), in: .capsule)
+-        .padding(.horizontal, Spacing.margin).padding(.top, available.count > 1 ? Spacing.gap : Spacing.sheetTop).padding(.bottom, 4)
++        .pickerStyle(.segmented)
++        .fixedSize()
+     }
+ 
+     private func sections(_ parts: [Part], _ current: String?, jump: @escaping (String) -> Void) -> some View {
+@@ -256,7 +236,7 @@ struct EmojiPicker: View {
+                             .foregroundStyle(on ? theme.fg : theme.subtle)
+                             .frame(width: 36, height: 36)
+                             .background(on ? theme.active : .clear, in: .circle)
+-                            .frame(minWidth: 38, minHeight: 44)
++                            .frame(minWidth: 44, minHeight: 44)
+                             .contentShape(.rect)
+                         }
+                         .buttonStyle(.plain)
+diff --git a/ios/Chat/UI/Gestures.swift b/ios/Chat/UI/Gestures.swift
+index 21d66c8..5d8659c 100644
+--- a/ios/Chat/UI/Gestures.swift
++++ b/ios/Chat/UI/Gestures.swift
+@@ -148,54 +148,3 @@ final class PopDelegate: NSObject, UIGestureRecognizerDelegate {
+     func gestureRecognizer(_ g: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool { false }
+     func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { false }
+ }
+-
+-/// A row with an action on each side: drag it past the line and let go.
+-struct SwipeActions: ViewModifier {
+-    struct Action { let icon: String; let label: String; let tint: Color; let run: () -> Void }
+-    let leading: Action
+-    let trailing: Action
+-    @State private var dx: CGFloat = 0
+-    @State private var armed = false
+-    private static let threshold: CGFloat = 76
+-    /// When a row last moved sideways: the tap that ends a swipe isn't a tap.
+-    static var lastSwipe = Date.distantPast
+-    static var justSwiped: Bool { Date.now.timeIntervalSince(lastSwipe) < 0.35 }
+-
+-    func body(content: Content) -> some View {
+-        content
+-            .offset(x: dx)
+-            .background(alignment: dx > 0 ? .leading : .trailing) {
+-                let a = dx > 0 ? leading : trailing
+-                let p = min(abs(dx) / Self.threshold, 1)
+-                // Only while swiping: otherwise it isn't there at all, for VoiceOver either.
+-                if dx != 0 {
+-                    Image(icon: a.icon)
+-                        .font(.system(size: 17, weight: .semibold))
+-                        .foregroundStyle(armed ? .white : a.tint)
+-                        .frame(width: 44, height: 44)
+-                        .glassEffect(armed ? .regular.tint(a.tint) : .regular, in: .circle)
+-                        .scaleEffect(0.5 + 0.5 * p)
+-                        .opacity(Double(p))
+-                        .padding(.horizontal, 18)
+-                        .animation(.snappy(duration: 0.15), value: armed)
+-                        .accessibilityHidden(true)
+-                }
+-            }
+-            // A UIKit pan that only begins on a clearly sideways move: a vertical fling is the list's
+-            // alone, so scrolling fast never gets caught by a row (a SwiftUI drag alongside the
+-            // scroll view could be, and then the list stopped scrolling).
+-            .gesture(HorizontalSwipe(sign: 0, changed: { t in
+-                SwipeActions.lastSwipe = .now
+-                let m = abs(t)
+-                dx = (m < Self.threshold ? m : Self.threshold + (m - Self.threshold) * 0.3) * (t < 0 ? -1 : 1)
+-                let now = m >= Self.threshold
+-                if now != armed { armed = now; if now { Haptics.snap() } }
+-            }, ended: { t, _ in
+-                if armed { (t > 0 ? leading : trailing).run() }
+-                armed = false
+-                withAnimation(.spring(duration: 0.35, bounce: 0.2)) { dx = 0 }
+-            }))
+-            .accessibilityAction(named: leading.label, leading.run)
+-            .accessibilityAction(named: trailing.label, trailing.run)
+-    }
+-}
+diff --git a/ios/Chat/UI/MediaViewer.swift b/ios/Chat/UI/MediaViewer.swift
+index 2cc5bab..a62e75e 100644
+--- a/ios/Chat/UI/MediaViewer.swift
++++ b/ios/Chat/UI/MediaViewer.swift
+@@ -117,10 +117,9 @@ struct MediaViewer: View {
+     private func topBar(_ item: MediaItem) -> some View {
+         HStack(spacing: 12) {
+             Button { dismiss() } label: {
+-                Image(icon: "chevron-down").font(.system(size: 17, weight: .semibold))
+-                    .frame(width: 44, height: 44).contentShape(.circle)
++                Image(icon: "chevron-down").fontWeight(.semibold)
+             }
+-            .glassEffect(.regular.interactive(), in: .circle)
++            .buttonStyle(.glass).buttonBorderShape(.circle).controlSize(.large)
+             .accessibilityLabel("Close")
+             VStack(spacing: 1) {
+                 Text(item.sender).font(.ui(size: 15, weight: .semibold)).lineLimit(1)
+@@ -159,10 +158,9 @@ private struct MediaActions: View {
+             default: EmptyView()
+             }
+         } label: {
+-            Image(icon: "ellipsis").font(.system(size: 17, weight: .semibold))
+-                .frame(width: 44, height: 44).contentShape(.circle)
++            Image(icon: "ellipsis").fontWeight(.semibold)
+         }
+-        .glassEffect(.regular.interactive(), in: .circle)
++        .menuStyle(.button).buttonStyle(.glass).buttonBorderShape(.circle).controlSize(.large)
+         .accessibilityLabel("More")
+         .disabled(!ready)
+     }
+diff --git a/ios/Chat/UI/RoomInfoView.swift b/ios/Chat/UI/RoomInfoView.swift
+index 24af25b..368d3ba 100644
+--- a/ios/Chat/UI/RoomInfoView.swift
++++ b/ios/Chat/UI/RoomInfoView.swift
+@@ -44,7 +44,7 @@ struct RoomInfoView: View {
+     var body: some View {
+         let room = rooms.summary(roomId)
+         NavigationStack(path: $path) {
+-            SettingsPage(title: "") {
++            SettingsPage(title: "Details") {
+                 // The chat as a card, like you at the top of your settings: its picture, name and
+                 // topic, which it opens to change when you can.
+                 let canEdit = can.name || can.topic || can.avatar
+@@ -128,7 +128,7 @@ struct RoomInfoView: View {
+                     ActionRow(title: room?.isDM == true ? "Leave conversation" : "Leave", icon: "log-out", danger: true) { confirmLeave = true }
+                 }
+             }
+-            .sheetRoot(deeper: !path.isEmpty)
++            .sheetRoot()
+             .navigationDestination(for: Page.self) { page in
+                 switch page {
+                 case .edit: EditRoomPage(roomId: roomId, can: can)
+diff --git a/ios/Chat/UI/RoomScreen.swift b/ios/Chat/UI/RoomScreen.swift
+index 941d09f..198b8a3 100644
+--- a/ios/Chat/UI/RoomScreen.swift
++++ b/ios/Chat/UI/RoomScreen.swift
+@@ -60,7 +60,6 @@ struct RoomScreen: View {
+                 PatientSpinner().frame(maxWidth: .infinity, maxHeight: .infinity)
+             }
+         }
+-        .safeAreaBar(edge: .top, spacing: 0) { header(room) }
+         .safeAreaBar(edge: .bottom, spacing: 0) {
+             if let timeline, room?.isInvite != true {
+                 Composer(timeline: timeline, route: route, buffer: buffer,
+@@ -78,9 +77,9 @@ struct RoomScreen: View {
+         }
+         .background(theme.main)
+         .background(SwipeBack(anywhere: prefs.backFromAnywhere))
+-        // Under the header (its 44pt glass and 6pt below), not over the chat's name.
+-        .toasts(top: 50)
+-        .toolbar(.hidden, for: .navigationBar)
++        .toasts()
++        .navigationBarTitleDisplayMode(.inline)
++        .toolbar { bar(room) }
+         .sheet(isPresented: $showInfo) { RoomInfoView(roomId: roomId).themedSheet() }
+         .sheet(isPresented: $searching) { RoomSearch(roomId: roomId) { id in searching = false; jump = id }.themedSheet() }
+         .sheet(isPresented: $showPinned) {
+@@ -164,60 +163,20 @@ struct RoomScreen: View {
+         buffer.text = buffer.text.isEmpty ? text : "\(buffer.text)\n\(text)"
+     }
+ 
+-    private func header(_ room: RoomSummary?) -> some View {
+-        // Floating glass over the conversation, not a bar across it: the back button, the chat's
+-        // name and its pins each a piece of glass, merging as they move.
+-        GlassEffectContainer(spacing: 8) {
+-        HStack(spacing: 8) {
+-            Button { dismiss() } label: {
+-                Image(icon: "chevron-left").font(.system(size: 19, weight: .semibold)).frame(width: 44, height: 44).contentShape(.circle)
+-            }
+-            .buttonStyle(.plain)
+-            .glassEffect(.regular.interactive(), in: .circle)
+-            .accessibilityLabel("Back")
+-            Button { if threadRoot == nil { showInfo = true } } label: {
+-                // Its own width; a name too long for that runs to the margin, where it's cut. (Cut
+-                // text is only as wide as what's left of it, which left the pill short of the margin.)
+-                ViewThatFits(in: .horizontal) {
+-                    headerName(room).fixedSize(horizontal: true, vertical: false)
+-                    headerName(room).frame(maxWidth: .infinity, alignment: .leading)
+-                }
+-                .padding(.leading, 4).padding(.trailing, 16)
+-                .frame(minHeight: 44)
+-                .contentShape(.capsule)
+-            }
+-            .buttonStyle(.plain)
+-            .glassEffect(.regular.interactive(), in: .capsule)
+-            .accessibilityHint(threadRoot == nil ? "Shows the chat’s details" : "")
+-            .accessibilityIdentifier("room-info")
+-            // The free width is the pill's to grow into (a spacer beside it cost the row's 8pt gap).
+-            .frame(maxWidth: .infinity, alignment: .leading)
+-            if threadRoot == nil {
+-                Button { searching = true } label: {
+-                    Image(icon: "search").font(.system(size: 16, weight: .medium)).foregroundStyle(theme.muted)
+-                        .frame(width: 44, height: 44).contentShape(.circle)
+-                }
+-                .buttonStyle(.plain)
+-                .glassEffect(.regular.interactive(), in: .circle)
+-                .accessibilityLabel("Search")
+-            }
+-            if threadRoot == nil, let room, !room.pinned.isEmpty {
+-                Button { showPinned = true } label: {
+-                    Image(icon: "pin").font(.system(size: 16, weight: .medium)).foregroundStyle(theme.muted)
+-                        .frame(width: 44, height: 44).contentShape(.circle)
++    @ToolbarContentBuilder private func bar(_ room: RoomSummary?) -> some ToolbarContent {
++        ToolbarItem(placement: .topBarLeading) {
++            Button { if threadRoot == nil { showInfo = true } } label: { headerName(room) }
++                .accessibilityHint(threadRoot == nil ? "Shows the chat’s details" : "")
++                .accessibilityIdentifier("room-info")
++        }
++        if threadRoot == nil {
++            ToolbarItemGroup(placement: .topBarTrailing) {
++                if let room, !room.pinned.isEmpty {
++                    Button(room.pinned.count > 1 ? "\(room.pinned.count) pinned messages" : "Pinned message", icon: "pin") { showPinned = true }
+                 }
+-                .buttonStyle(.plain)
+-                .glassEffect(.regular.interactive(), in: .circle)
+-                .accessibilityLabel(room.pinned.count > 1 ? "\(room.pinned.count) pinned messages" : "Pinned message")
+-                .transition(.scale(scale: 0.6).combined(with: .opacity))
++                Button("Search", icon: "search") { searching = true }
+             }
+         }
+-        }
+-        .padding(.horizontal, Spacing.margin)
+-        .padding(.bottom, 6)
+-        // The conversation fades out under the status bar and the glass, in the theme's colour,
+-        // so they float over calm ground instead of over half a message.
+-        .background { Fade(color: theme.main, toward: .top).ignoresSafeArea(edges: .top).padding(.bottom, -Fade.tail) }
+     }
+ 
+     /// The chat's picture, name and what's happening in it, as the header's pill shows them.
+@@ -546,24 +505,20 @@ struct MessageList: View {
+                 // Reading old history: the way back to the chat as it is now.
+                 Button { onPresent(); Haptics.tap() } label: {
+                     Label("Jump to present", icon: "arrow-down")
+-                        .font(.ui(size: 15, weight: .medium))
+-                        .padding(.leading, 14).padding(.trailing, 16)
+-                        .frame(height: 44)
+-                        .glassEffect(.regular.interactive(), in: .capsule)
+                 }
+-                .buttonStyle(.plain)
++                .buttonStyle(.glass)
++                .controlSize(.large)
+                 .padding(.horizontal, Spacing.margin)
+                 .padding(.vertical, 6)
+                 .frame(maxWidth: .infinity, alignment: .trailing)
+-                .background { Fade(color: theme.main, toward: .bottom).padding(.vertical, -Fade.tail) }
+             }
+         }
+         .overlay(alignment: .bottomTrailing) {
+             if onPresent == nil, !nearBottom {
+                 Button { latest(); Haptics.tap() } label: {
+-                    Image(icon: "chevron-down").font(.system(size: 16, weight: .semibold))
+-                        .frame(width: 44, height: 44)
+-                        .glassEffect(.regular.interactive(), in: .circle)
++                    Image(icon: "chevron-down").fontWeight(.semibold)
++                }
++                .buttonStyle(.glass).buttonBorderShape(.circle).controlSize(.large)
+                         .overlay(alignment: .top) {
+                             if unseen > 0 {
+                                 Text(unseen > 99 ? "99+" : "\(unseen)").font(.ui(size: 11, weight: .bold).monospacedDigit())
+@@ -572,10 +527,9 @@ struct MessageList: View {
+                                     .background(theme.accent, in: .capsule).foregroundStyle(theme.accentFg)
+                                     .offset(y: -8)
+                                     .transition(.scale)
++                                    .allowsHitTesting(false)
+                             }
+                         }
+-                }
+-                .buttonStyle(.plain)
+                 .padding(Spacing.margin)
+                 .accessibilityLabel(unseen == 1 ? "1 new message" : unseen > 0 ? "\(unseen) new messages" : "Jump to the latest")
+                 .transition(.scale(scale: 0.6).combined(with: .opacity))
+@@ -796,15 +750,14 @@ struct Composer: View {
+                 if canSend {
+                     Button(action: send) {
+                         Image(icon: editing != nil ? "check" : "arrow-up")
+-                            .font(.system(size: 16, weight: .bold))
++                            .fontWeight(.bold)
+                             .contentTransition(.symbolEffect(.replace))
+-                            .frame(width: 36, height: 36)
+                             .foregroundStyle(theme.accentFg)
+-                            .glassEffect(.regular.tint(theme.accent).interactive(), in: .circle)
+-                            .frame(width: 44, height: 44)
+-                            .contentShape(.rect)
++                            .frame(width: 20, height: 20)
+                     }
+-                    .buttonStyle(.plain)
++                    // Solid: the field it sits in is already glass.
++                    .buttonStyle(.borderedProminent).buttonBorderShape(.circle).tint(theme.accent)
++                    .frame(width: 44, height: 44)
+                     .accessibilityLabel(editing != nil ? "Save" : "Send")
+                     .transition(.scale(scale: 0.5).combined(with: .opacity))
+                 }
+@@ -816,7 +769,6 @@ struct Composer: View {
+         .padding(.horizontal, Spacing.margin)
+         // Room to breathe above the keyboard.
+         .padding(.bottom, 8)
+-        .background { Fade(color: theme.main, toward: .bottom).ignoresSafeArea(edges: .bottom).padding(.top, -Fade.tail) }
+         .padding(.top, 4)
+         .animation(.snappy(duration: 0.2), value: canSend)
+         .animation(.snappy(duration: 0.2), value: replying?.eventId)
+@@ -1202,22 +1154,3 @@ struct NoticeRun: View {
+         .padding(.vertical, 2)
+     }
+ }
+-
+-/// The theme's background behind a bar of glass, solid all the way down it so nothing reads through
+-/// the glass half-hidden, then fading out over `tail` past its edge.
+-private struct Fade: View {
+-    let color: Color
+-    let toward: VerticalEdge
+-    static let tail: CGFloat = 24
+-
+-    var body: some View {
+-        let edge = LinearGradient(colors: [color, color.opacity(0)], startPoint: toward == .top ? .top : .bottom, endPoint: toward == .top ? .bottom : .top)
+-            .frame(height: Self.tail)
+-        VStack(spacing: 0) {
+-            if toward == .bottom { edge }
+-            color
+-            if toward == .top { edge }
+-        }
+-        .allowsHitTesting(false)
+-    }
+-}
+diff --git a/ios/Chat/UI/RoomSearch.swift b/ios/Chat/UI/RoomSearch.swift
+index 8bb5da0..ad16e5a 100644
+--- a/ios/Chat/UI/RoomSearch.swift
++++ b/ios/Chat/UI/RoomSearch.swift
+@@ -8,27 +8,35 @@ struct RoomSearch: View {
+     @Environment(\.theme) private var theme
+     @State private var messages = MessageSearch()
+     @State private var query = ""
+-    @FocusState private var focused: Bool
++    @Environment(\.dismiss) private var dismiss
++    @State private var focused = false
+ 
+     var body: some View {
+         let search = MessageSearch.Query(term: query.trimmingCharacters(in: .whitespacesAndNewlines), roomIds: [roomId])
+-        VStack(spacing: 0) {
+-            field
+-            ScrollView {
+-                LazyVStack(spacing: 0) {
++        NavigationStack {
++            List {
++                Group {
+                     ForEach(messages.hits) { h in
+                         Button { onPick(h.id) } label: { MessageHitRow(hit: h, room: nil, match: search.term) }
+-                            .buttonStyle(RowStyle())
+-                    }
+-                    MessageSearchFooter(messages: messages, query: search)
+-                    if !search.term.isEmpty, messages.hits.isEmpty, messages.state == .done {
+-                        EmptyState(icon: "search", title: "No results").padding(.top, 24)
+                     }
++                    MessageSearchFooter(messages: messages, query: search).frame(maxWidth: .infinity)
+                 }
+-                .padding(.horizontal, Spacing.margin - ChatsView.rowInset)
+-                .padding(.bottom, 24)
++                .listRowInsets(EdgeInsets(top: 0, leading: ChatsView.rowInset, bottom: 0, trailing: ChatsView.rowInset))
++                .listRowSeparator(.hidden)
++                .listRowBackground(theme.main)
++            }
++            .listStyle(.plain)
++            .scrollContentBackground(.hidden)
++            .tint(theme.fg)
++            .overlay {
++                if !search.term.isEmpty, messages.hits.isEmpty, messages.state == .done { ContentUnavailableView.search(text: search.term) }
+             }
+-            .scrollDismissesKeyboard(.interactively)
++            .navigationTitle("Search Messages")
++            .navigationBarTitleDisplayMode(.inline)
++            .searchable(text: $query, isPresented: $focused, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search messages")
++            .textInputAutocapitalization(.never)
++            .autocorrectionDisabled()
++            .toolbar { ToolbarItem(placement: .cancellationAction) { Button(role: .close) { dismiss() } } }
+         }
+         .background(theme.main)
+         .presentationDetents([.large])
+@@ -36,25 +44,6 @@ struct RoomSearch: View {
+         .onChange(of: search) { _, q in messages.search(q, client: session.client) }
+         .onAppear { focused = true }
+     }
+-
+-    private var field: some View {
+-        HStack(spacing: 8) {
+-            Image(icon: "search").font(.system(size: 15, weight: .medium)).foregroundStyle(theme.subtle)
+-            TextField("Search messages", text: $query)
+-                .focused($focused)
+-                .submitLabel(.search)
+-                .textInputAutocapitalization(.never)
+-                .autocorrectionDisabled()
+-            if !query.isEmpty {
+-                Button { query = "" } label: { Image(icon: "circle-x").foregroundStyle(theme.subtle).frame(width: 36, height: 40).contentShape(.rect) }
+-                    .buttonStyle(.plain).accessibilityLabel("Clear")
+-            }
+-        }
+-        .font(.ui(size: 16))
+-        .padding(.leading, 14).padding(.trailing, query.isEmpty ? 14 : 4).frame(minHeight: 44)
+-        .glassEffect(.regular.interactive(), in: .capsule)
+-        .padding(.horizontal, Spacing.margin).padding(.top, Spacing.sheetTop).padding(.bottom, 8)
+-    }
+ }
+ 
+ /// Only fetch the next page when the end of the list is visible.
+@@ -72,7 +61,7 @@ struct MessageSearchFooter: View {
+                 }
+         case .failed:
+             Button("Search failed. Try again") { messages.fetch(query, client: session.client) }
+-                .buttonStyle(PillButton())
++                .pill()
+         case .done:
+             EmptyView()
+         }
+diff --git a/ios/Chat/UI/RootView.swift b/ios/Chat/UI/RootView.swift
+index 5449419..c5c9bd1 100644
+--- a/ios/Chat/UI/RootView.swift
++++ b/ios/Chat/UI/RootView.swift
+@@ -30,8 +30,8 @@ private struct StartupFailure: View {
+     var body: some View {
+         VStack(spacing: 14) {
+             Text(message).font(.ui(size: 15)).multilineTextAlignment(.center).foregroundStyle(theme.muted)
+-            Button("Try again") { Task { await session.boot() } }.buttonStyle(PillButton(prominent: true))
+-            Button("Sign out") { confirming = true }.buttonStyle(PillButton(danger: true))
++            Button("Try again") { Task { await session.boot() } }.pill(prominent: true)
++            Button("Sign out") { confirming = true }.pill(danger: true)
+         }
+         .padding(32)
+         .confirmationDialog("Sign out?", isPresented: $confirming, titleVisibility: .visible) {
+@@ -81,22 +81,22 @@ extension View {
+     }
+ }
+ 
+-/// The app's buttons: pills of glass, the prominent one tinted with the accent (or red).
+-struct PillButton: ButtonStyle {
+-    var prominent = false
+-    var danger = false
+-    @Environment(\.theme) private var theme
+-    /// Disabled (nothing to save, a field still empty) it fades, so it doesn't look tappable.
+-    @Environment(\.isEnabled) private var enabled
++extension View {
++    /// A button on the page: the system's bordered one, filled with the accent (or red) for the one thing to do.
++    @ViewBuilder func pill(prominent: Bool = false, danger: Bool = false) -> some View {
++        if prominent { modifier(Prominent(danger: danger)) } else if danger { buttonStyle(.bordered).controlSize(.large).modifier(Danger()) } else { buttonStyle(.bordered).controlSize(.large) }
++    }
++}
+ 
+-    func makeBody(configuration: Configuration) -> some View {
+-        configuration.label
+-            .font(.ui(size: 15, weight: .semibold))
+-            .padding(.horizontal, 20)
+-            .frame(minHeight: 44)
+-            .foregroundStyle(prominent ? (danger ? .white : theme.accentFg) : (danger ? theme.danger : theme.fg))
+-            .glassEffect(prominent ? .regular.tint(danger ? theme.danger : theme.accent).interactive() : danger ? .regular.tint(theme.danger.opacity(0.15)).interactive() : .regular.interactive(), in: .capsule)
+-            .opacity(enabled ? 1 : 0.4)
+-            .animation(.easeOut(duration: 0.15), value: enabled)
++private struct Prominent: ViewModifier {
++    let danger: Bool
++    @Environment(\.theme) private var theme
++    func body(content: Content) -> some View {
++        content.buttonStyle(.borderedProminent).controlSize(.large).tint(danger ? theme.danger : theme.accent).foregroundStyle(danger ? .white : theme.accentFg).fontWeight(.semibold)
+     }
+ }
++
++private struct Danger: ViewModifier {
++    @Environment(\.theme) private var theme
++    func body(content: Content) -> some View { content.tint(theme.danger) }
++}
+diff --git a/ios/Chat/UI/Settings/AccountSettings.swift b/ios/Chat/UI/Settings/AccountSettings.swift
+index 48ca14a..9d7e8d8 100644
+--- a/ios/Chat/UI/Settings/AccountSettings.swift
++++ b/ios/Chat/UI/Settings/AccountSettings.swift
+@@ -61,7 +61,7 @@ struct AccountSettings: View {
+                     Button(action: saveName) {
+                         ZStack { Text("Save").opacity(busy == "name" ? 0 : 1); if busy == "name" { ProgressView().tint(theme.main) } }
+                     }
+-                    .buttonStyle(PillButton(prominent: true))
++                    .pill(prominent: true)
+                     .transition(.scale(scale: 0.6).combined(with: .opacity))
+                 } else if !nameFocused {
+                     Button { nameFocused = true } label: {
+diff --git a/ios/Chat/UI/Settings/Components.swift b/ios/Chat/UI/Settings/Components.swift
+index 8070c93..c1a6f37 100644
+--- a/ios/Chat/UI/Settings/Components.swift
++++ b/ios/Chat/UI/Settings/Components.swift
+@@ -25,60 +25,26 @@ struct SettingsPage<Content: View, Pinned: View>: View {
+             .foregroundStyle(theme.fg)
+             .tint(theme.accent)
+             .listSectionSpacing(20)
+-            // The first group on the system's toolbar line, where a page's back button sits.
+-            .contentMargins(.top, Spacing.sheetTop, for: .scrollContent)
+             .scrollDismissesKeyboard(.interactively)
+             .safeAreaBar(edge: .top, spacing: 0) {
+                 if Pinned.self != EmptyView.self {
+-                    // Where a page's first group would start, so a pinned preview sits as the others do.
+-                    pinned.padding(.horizontal, Spacing.margin).padding(.top, Spacing.sheetTop).padding(.bottom, 12)
++                    pinned.padding(.horizontal, Spacing.margin).padding(.top, 4).padding(.bottom, 12)
+                 }
+             }
+-            // Named for VoiceOver and the back menu, but not shown: each page opens on what it's about.
+             .navigationTitle(title)
+             .navigationBarTitleDisplayMode(.inline)
+-            .toolbar { ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1) } }
+     }
+ }
+ 
+ extension View {
+-    /// A sheet's first page: nothing to go back to, so nothing in its bar, and the page runs up under
+-    /// the bar to the sheet's top line. The bar stays rather than being hidden: from a hidden bar the
+-    /// system lays each pushed page's bar out 16pt too high until the push ends, so its back button
+-    /// slid in under the sheet's edge and then dropped. Empty, it would still take the taps meant
+-    /// for what's under it (your profile, the chat's card): it takes them only with a page pushed
+-    /// (`deeper`), when there's a back button in it.
+-    func sheetRoot(deeper: Bool) -> some View {
+-        ignoresSafeArea(.container, edges: .top)
+-            .background(BarTouches(on: deeper))
+-    }
++    /// A sheet's first page: the system's close button in its bar.
++    func sheetRoot() -> some View { modifier(SheetRoot()) }
+ }
+ 
+-/// Whether the navigation bar of the stack this is in takes touches.
+-private struct BarTouches: UIViewControllerRepresentable {
+-    let on: Bool
+-    func makeUIViewController(context: Context) -> Controller { Controller() }
+-    func updateUIViewController(_ vc: Controller, context: Context) {
+-        vc.on = on
+-        vc.apply()
+-    }
+-
+-    final class Controller: UIViewController {
+-        var on = false
+-        override func viewDidAppear(_ animated: Bool) {
+-            super.viewDidAppear(animated)
+-            apply()
+-        }
+-        func apply() {
+-            guard let nav = navigationController ?? parent?.navigationController else { return }
+-            // The stack turns its bar's touches off for a push or pop and back on after: set them
+-            // once it's done.
+-            if let t = nav.transitionCoordinator {
+-                t.animate(alongsideTransition: nil) { [weak self] _ in self?.apply() }
+-                return
+-            }
+-            nav.navigationBar.isUserInteractionEnabled = on
+-        }
++private struct SheetRoot: ViewModifier {
++    @Environment(\.dismiss) private var dismiss
++    func body(content: Content) -> some View {
++        content.toolbar { ToolbarItem(placement: .cancellationAction) { Button(role: .close) { dismiss() } } }
+     }
+ }
+ 
+@@ -494,8 +460,8 @@ struct SheetButtons: View {
+ 
+     var body: some View {
+         VStack(spacing: Spacing.gap) {
+-            if let primary { Button(action: primary.1) { Text(primary.0).frame(maxWidth: .infinity) }.buttonStyle(PillButton(prominent: true)).disabled(primaryDisabled) }
+-            if let secondary { Button(action: secondary.1) { Text(secondary.0).frame(maxWidth: .infinity) }.buttonStyle(PillButton()) }
++            if let primary { Button(action: primary.1) { Text(primary.0).frame(maxWidth: .infinity) }.pill(prominent: true).disabled(primaryDisabled) }
++            if let secondary { Button(action: secondary.1) { Text(secondary.0).frame(maxWidth: .infinity) }.pill() }
+         }
+     }
+ }
+diff --git a/ios/Chat/UI/Settings/EmojiSettings.swift b/ios/Chat/UI/Settings/EmojiSettings.swift
+index af3c087..c176f60 100644
+--- a/ios/Chat/UI/Settings/EmojiSettings.swift
++++ b/ios/Chat/UI/Settings/EmojiSettings.swift
+@@ -46,7 +46,7 @@ struct EmojiSettings: View {
+                     Button { picking = true } label: {
+                         if busy { ProgressView().tint(theme.accentFg).frame(minWidth: 110) } else { Label("Add images", icon: "image-plus") }
+                     }
+-                    .buttonStyle(PillButton(prominent: true)).disabled(busy)
++                    .pill(prominent: true).disabled(busy)
+                 }
+                 .frame(maxWidth: .infinity)
+                 .padding(.vertical, 24)
+@@ -69,11 +69,7 @@ struct EmojiSettings: View {
+                     ForEach(roomPacks) { p in
+                         SettingsRow(p.name, subtitle: "\(rooms.summary(p.roomId)?.name ?? p.roomId) · \(p.count) \(p.count == 1 ? "image" : "images")") {
+                             Button("Remove") { Task { await removeRoomPack(p) } }
+-                                .font(.ui(size: 14, weight: .semibold))
+-                                .foregroundStyle(theme.fg)
+-                                .padding(.horizontal, 14).frame(minHeight: 34)
+-                                .buttonStyle(.plain)
+-                                .glassEffect(.regular.interactive(), in: .capsule)
++                                .buttonStyle(.bordered)
+                         }
+                     }
+                 }
+@@ -106,7 +102,7 @@ struct EmojiSettings: View {
+                 }
+                 .font(.ui(size: 15))
+                 .padding(.horizontal, 12).frame(minHeight: 40)
+-                .glassEffect(.regular.interactive(), in: .capsule)
++                .background(theme.active, in: .capsule)
+             } else {
+                 Text("\(emotes.count) \(emotes.count == 1 ? "image" : "images")").font(.ui(size: 13)).foregroundStyle(theme.subtle).padding(.leading, 10)
+                 Spacer()
+@@ -116,11 +112,8 @@ struct EmojiSettings: View {
+                     if busy { ProgressView().tint(theme.main).controlSize(.small) } else { Image(icon: "image-plus") }
+                     Text("Add")
+                 }
+-                .font(.ui(size: 14, weight: .medium)).foregroundStyle(theme.accentFg)
+-                .padding(.horizontal, 14).frame(minHeight: 40)
+             }
+-            .buttonStyle(.plain).disabled(busy)
+-            .glassEffect(.regular.tint(theme.accent).interactive(), in: .capsule)
++            .pill(prominent: true).disabled(busy)
+         }
+         .padding(.bottom, 6)
+     }
+diff --git a/ios/Chat/UI/Settings/SecuritySettings.swift b/ios/Chat/UI/Settings/SecuritySettings.swift
+index 70c5f22..ab804ea 100644
+--- a/ios/Chat/UI/Settings/SecuritySettings.swift
++++ b/ios/Chat/UI/Settings/SecuritySettings.swift
+@@ -80,11 +80,7 @@ struct SecuritySettings: View {
+                     ForEach(ignored, id: \.self) { id in
+                         SettingsRow(id, icon: "user-x") {
+                             Button("Unignore") { unignore(id) }
+-                                .font(.ui(size: 14, weight: .semibold))
+-                                .padding(.horizontal, 14).frame(minHeight: 34)
+-                                .foregroundStyle(theme.fg)
+-                                .buttonStyle(.plain)
+-                                .glassEffect(.regular.interactive(), in: .capsule)
++                                .buttonStyle(.bordered)
+                         }
+                     }
+                 }
+@@ -134,9 +130,9 @@ struct SecuritySettings: View {
+                 .accessibilityLabel("Recovery key, hidden")
+             HStack(spacing: 8) {
+                 Button { UIPasteboard.general.string = key; Haptics.tap(); toast("Copied") } label: { Label("Copy", icon: "copy") }
+-                    .buttonStyle(PillButton())
++                    .pill()
+                 ShareLink(item: key) { Label("Save", icon: "share") }
+-                    .buttonStyle(PillButton())
++                    .pill()
+             }
+         }
+         .padding(16)
+@@ -262,7 +258,7 @@ struct RecoveryView: View {
+                 } label: {
+                     ZStack { Text("Verify").opacity(busy ? 0 : 1); if busy { ProgressView().tint(theme.accentFg) } }.frame(maxWidth: .infinity)
+                 }
+-                .buttonStyle(PillButton(prominent: true))
++                .pill(prominent: true)
+                 .disabled(key.trimmingCharacters(in: .whitespacesAndNewlines).count < 8 || busy)
+                 .padding(.top, 28)
+             }
+diff --git a/ios/Chat/UI/Settings/SettingsView.swift b/ios/Chat/UI/Settings/SettingsView.swift
+index 7066be2..4df8713 100644
+--- a/ios/Chat/UI/Settings/SettingsView.swift
++++ b/ios/Chat/UI/Settings/SettingsView.swift
+@@ -52,7 +52,7 @@ struct SettingsView: View {
+                         .frame(maxWidth: .infinity)
+                 }
+             }
+-            .sheetRoot(deeper: !path.isEmpty)
++            .sheetRoot()
+             .navigationDestination(for: Page.self) { page in
+                 switch page {
+                 case .account: AccountSettings()
+diff --git a/ios/Chat/UI/SignInView.swift b/ios/Chat/UI/SignInView.swift
+index 3903b58..dee2444 100644
+--- a/ios/Chat/UI/SignInView.swift
++++ b/ios/Chat/UI/SignInView.swift
+@@ -88,7 +88,7 @@ struct SignInView: View {
+                     }
+                     .frame(maxWidth: .infinity)
+                 }
+-                .buttonStyle(PillButton(prominent: true))
++                .pill(prominent: true)
+                 .disabled(busy || server.trimmingCharacters(in: .whitespaces).isEmpty || (needsPassword && (user.isEmpty || password.isEmpty)))
+ 
+                 if let error {
+diff --git a/ios/Chat/UI/Theme.swift b/ios/Chat/UI/Theme.swift
+index d369466..2731a92 100644
+--- a/ios/Chat/UI/Theme.swift
++++ b/ios/Chat/UI/Theme.swift
+@@ -183,7 +183,7 @@ extension View {
+ 
+     static func scaled(_ size: CGFloat) -> CGFloat {
+         let s = shared
+-        let capped = min(s.category, .accessibilityMedium)
++        let capped = min(s.category, .accessibilityExtraLarge)
+         if let hit = s.cache[size] { return hit }
+         let value = metrics.scaledValue(for: size, compatibleWith: UITraitCollection(preferredContentSizeCategory: capped))
+         s.cache[size] = value
+@@ -214,9 +214,21 @@ enum Spacing {
+ }
+ 
+ extension Font {
+-    /// A system font at one of the design's sizes, following the system's text size.
+-    @MainActor static func ui(size: CGFloat, weight: Font.Weight = .regular, design: Font.Design = .default) -> Font {
+-        .system(size: TextScale.scaled(size), weight: weight, design: design)
++    /// The system's text style nearest one of the design's sizes: it follows the text size, bold text and tracking by itself.
++    static func ui(size: CGFloat, weight: Font.Weight = .regular, design: Font.Design = .default) -> Font {
++        let style: Font.TextStyle = switch size {
++        case ..<11.5: .caption2
++        case ..<12.75: .caption
++        case ..<14: .footnote
++        case ..<15.75: .subheadline
++        case ..<16.25: .callout
++        case ..<18: .body
++        case ..<20.5: .title3
++        case ..<25: .title2
++        case ..<30: .title
++        default: .largeTitle
++        }
++        return .system(style, design: design, weight: weight)
+     }
+ }
+ 

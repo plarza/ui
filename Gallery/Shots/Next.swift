@@ -5,9 +5,9 @@ import XCTest
 final class Next: XCTestCase {
     private var env: [String: String] { ProcessInfo.processInfo.environment }
     private var look: String { env["LIST"]! }
-    private func shot(_ name: String, after: Double = 0.8) { RunLoop.current.run(until: .now + after); try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(filePath: env["SHOTS"]!).appending(path: "\(name)-\(look)\(env["TEXT"] == nil ? "" : "-large").png")) }
+    private func shot(_ name: String, after: Double = 0.8) { RunLoop.current.run(until: .now + after); try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(filePath: env["SHOTS"]!).appending(path: "\(name)-\(look)\(env["SUFFIX"] ?? (env["TEXT"] == nil ? "" : "-large")).png")) }
     private func say(_ action: String, _ ok: Bool, _ note: String = "") { print("USE | \(action) | \(ok ? "works" : "FAILED") | \(note)"); XCTAssertTrue(ok, action) }
-    private func size(_ e: XCUIElement) -> String { "\(Int(e.frame.width))×\(Int(e.frame.height)) pt at y \(Int(e.frame.midY))" }
+    private func size(_ e: XCUIElement) -> String { !e.exists ? "off screen" : "\(Int(e.frame.width))×\(Int(e.frame.height)) pt at y \(Int(e.frame.midY))" }
     override func setUp() { continueAfterFailure = true }
 
     // MARK: Coach
@@ -20,6 +20,8 @@ final class Next: XCTestCase {
         app.launch()
         XCTAssertTrue(app.buttons["Start"].waitForExistence(timeout: 32))
         shot("coachnext-home", after: 2)
+        let final = app.descendants(matching: .any)["lift.EZ upright row"].firstMatch
+        say("The whole day is above Start", env["TEXT"] != nil || final.exists && final.frame.maxY <= app.buttons["Start"].frame.minY, size(final))
         app.buttons["day.6"].firstMatch.tap(); RunLoop.current.run(until: .now + 1)
         say("Choose a day, 1 tap", app.buttons["Today"].waitForExistence(timeout: 4), size(app.buttons["day.6"].firstMatch)); shot("coachnext-day")
         app.buttons["Today"].tap(); RunLoop.current.run(until: .now + 1)
@@ -73,9 +75,11 @@ final class Next: XCTestCase {
             say("The rest ends by itself", app.buttons["log"].waitForExistence(timeout: 128))
             shot("coachnext-set2")
             say("Buttons stay put from set to set", places == ["kg.up", "kg.down", "reps.up", "log"].map { app.buttons[$0].frame }, "\(places.map { "\(Int($0.midX)),\(Int($0.midY))" })")
-            app.buttons["close"].firstMatch.tap(); shot("coachnext-leave", after: 1)
-            app.buttons["keepOpen"].firstMatch.tap(); RunLoop.current.run(until: .now + 1)
-            say("Leave it open, 2 taps", app.buttons["Resume"].waitForExistence(timeout: 4))
+            app.buttons["more"].firstMatch.tap(); shot("coachnext-leave", after: 1); app.buttons["end"].firstMatch.tap(); shot("coachnext-ending", after: 1)
+            say("Ending asks first", app.buttons["end.confirm"].firstMatch.exists)
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6)).tap(); RunLoop.current.run(until: .now + 1)
+            app.buttons["close"].firstMatch.tap(); RunLoop.current.run(until: .now + 1)
+            say("Leave it open, 1 tap", app.buttons["Resume"].waitForExistence(timeout: 4))
             app.swipeUp(); shot("coachnext-homeend", after: 1)
             return
         }
@@ -88,7 +92,7 @@ final class Next: XCTestCase {
         app.launchEnvironment["COACH_SAMPLE"] = "advanced"; app.launchArguments = ["-signInAnswered", "YES", "-appearance", look]
         app.launch(); _ = app.buttons["Start"].waitForExistence(timeout: 32); app.buttons["Start"].tap()
         XCTAssertTrue(app.buttons["log"].waitForExistence(timeout: 32))
-        app.buttons["close"].firstMatch.tap(); app.buttons["end"].firstMatch.tap()
+        app.buttons["more"].firstMatch.tap(); RunLoop.current.run(until: .now + 0.6); app.buttons["end"].firstMatch.tap(); RunLoop.current.run(until: .now + 0.8); app.buttons["end.confirm"].firstMatch.tap()
         say("End an empty workout: it's thrown away", app.buttons["Start"].waitForExistence(timeout: 8) && app.state == .runningForeground)
         app.buttons["Start"].tap()
         for _ in 0..<8 {
@@ -98,9 +102,31 @@ final class Next: XCTestCase {
             if work { break }
             app.buttons["rest.skip"].tap()
         }
-        app.buttons["close"].firstMatch.tap(); app.buttons["end"].firstMatch.tap(); RunLoop.current.run(until: .now + 3)
+        app.buttons["more"].firstMatch.tap(); RunLoop.current.run(until: .now + 0.6); app.buttons["end"].firstMatch.tap(); RunLoop.current.run(until: .now + 0.8); app.buttons["end.confirm"].firstMatch.tap(); RunLoop.current.run(until: .now + 3)
         say("End a workout with a set in it: Home shows it done", app.state == .runningForeground && !app.buttons["Resume"].exists)
         shot("coachnext-ended")
+    }
+
+    /// What the round 4 review asked to see: every kind of run, a per-side set, a bodyweight set, the end of a workout, Activities.
+    func testCoachMore() {
+        func open(_ extra: [String: String], _ mode: String = "advanced") -> XCUIApplication {
+            XCUIDevice.shared.press(.home); RunLoop.current.run(until: .now + 1)
+            let app = XCUIApplication(bundleIdentifier: "network.aza.coach")
+            app.launchEnvironment = ["COACH_SAMPLE": mode].merging(extra) { $1 }
+            app.launchArguments = ["-signInAnswered", "YES", "-appearance", look] + (env["TEXT"].map { ["-UIPreferredContentSizeCategoryName", $0] } ?? [])
+            app.launch(); return app
+        }
+        var app = open(["COACH_KINDS": "1"]); _ = app.buttons["Start"].waitForExistence(timeout: 32); shot("coachnext-kinds", after: 2)
+        app.buttons["day.2"].tap(); shot("coachnext-tempo", after: 1.5)
+        app.buttons["Activities"].tap(); shot("coachnext-activities", after: 2)
+        for (name, row) in [("perside", "Barbell split squat|35|10|128|0.58|false|false"), ("bodyweight", "Hanging knee raise|0|14|80|0.5|false|false")] {
+            app.terminate(); app = open(["COACH_SET": row]); _ = app.buttons["Start"].waitForExistence(timeout: 32); app.buttons["Start"].tap()
+            _ = app.buttons["log"].waitForExistence(timeout: 32); shot("coachnext-" + name, after: 1.5)
+        }
+        app.terminate(); app = open([:], "last"); let go = app.buttons["Resume"].waitForExistence(timeout: 16) ? app.buttons["Resume"] : app.buttons["Start"]
+        if !app.buttons["log"].exists, go.exists { go.tap() }
+        _ = app.buttons["log"].waitForExistence(timeout: 32); app.buttons["log"].tap(); shot("coachnext-finished", after: 3)
+        say("The last set ends the workout", !app.buttons["log"].exists)
     }
 
     // MARK: Stream
@@ -133,17 +159,15 @@ final class Next: XCTestCase {
         say("Drag the line", (line.value as? String ?? "") != before, "\(before) to \(line.value ?? ""), \(size(line))")
         shot("streamnext-player")
         play.tap(); RunLoop.current.run(until: .now + 0.4); say("Pause, 1 tap", play.label == "Play", size(play)); play.tap()
-        for b in ["nowPlaying.lyrics", "nowPlaying.queue", "nowPlaying.shuffle", "nowPlaying.more", "nowPlaying.addToPlaylist"] { let e = app.descendants(matching: .any)[b].firstMatch; say("\(b)", e.exists && e.frame.height >= 43.5, size(e)) }
+        for b in ["nowPlaying.lyrics", "nowPlaying.queue", "nowPlaying.shuffle", "nowPlaying.visualizer", "nowPlaying.addToPlaylist"] { let e = app.descendants(matching: .any)[b].firstMatch; say("\(b)", e.exists && e.frame.height >= 43.5, size(e)) }
         let mode = { (b: String) in app.descendants(matching: .any)["nowPlaying." + b].firstMatch }
         // Tapping the line, not only dragging it.
         let was = line.value as? String ?? ""
         line.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5)).tap(); RunLoop.current.run(until: .now + 0.6)
         print("USE | tap far along the line | \(was) to \(line.value ?? "")")
         from.press(forDuration: 0.1, thenDragTo: to); RunLoop.current.run(until: .now + 0.6)
-        mode("more").tap(); RunLoop.current.run(until: .now + 1); shot("streamnext-more", after: 0.3)
-        say("Visualizer, 2 taps", mode("visualizer").exists || app.buttons["Visualizer"].exists)
-        (app.buttons["Visualizer"].exists ? app.buttons["Visualizer"] : mode("visualizer")).tap(); RunLoop.current.run(until: .now + 1)
-        mode("more").tap(); RunLoop.current.run(until: .now + 1); (app.buttons["Visualizer"].exists ? app.buttons["Visualizer"] : mode("visualizer")).tap(); RunLoop.current.run(until: .now + 1)
+        let wave = mode("visualizer").value as? String; mode("visualizer").tap(); shot("streamnext-still", after: 1)
+        say("Visualizer, 1 tap", mode("visualizer").value as? String != wave, size(mode("visualizer"))); mode("visualizer").tap()
         let places = [line.frame, play.frame, mode("lyrics").frame, mode("queue").frame]
         let still = { places == [line.frame, play.frame, mode("lyrics").frame, mode("queue").frame] }
         mode("lyrics").tap(); RunLoop.current.run(until: .now + 1)
@@ -155,9 +179,28 @@ final class Next: XCTestCase {
         shot("streamnext-queue")
         let a = app.buttons["queue.Lanterns"], b = app.buttons["queue.Harbour Light"], y = (a.frame.midY, b.frame.midY)
         let grip = { (e: XCUIElement) in e.coordinate(withNormalizedOffset: CGVector(dx: 0.96, dy: 0.5)) }
-        grip(a).press(forDuration: 0.6, thenDragTo: grip(b), withVelocity: .slow, thenHoldForDuration: 0.6); RunLoop.current.run(until: .now + 1.2)
-        say("Reorder the queue: hold and drag", a.frame.midY > y.0 + 20, "Lanterns from y \(Int(y.0)) to \(Int(a.frame.midY))")
+        grip(a).press(forDuration: 0.05, thenDragTo: grip(b), withVelocity: .slow, thenHoldForDuration: 0.6); RunLoop.current.run(until: .now + 1.2)
+        say("Reorder the queue: drag the handle at once, no hold", a.frame.midY > y.0 + 20, "Lanterns from y \(Int(y.0)) to \(Int(a.frame.midY))")
         shot("streamnext-reordered", after: 0.3)
+    }
+
+    /// One screen people read in a hurry, for a text size or Increase Contrast.
+    func testCoachLook() {
+        let app = XCUIApplication(bundleIdentifier: "network.aza.coach")
+        app.launchEnvironment = ["COACH_SAMPLE": "advanced", "COACH_SET": "Barbell split squat|35|10|128|0.58|false|false"]
+        app.launchArguments = ["-signInAnswered", "YES", "-appearance", look] + (env["TEXT"].map { ["-UIPreferredContentSizeCategoryName", $0] } ?? [])
+        app.launch(); _ = app.buttons["Start"].waitForExistence(timeout: 32); shot("coachnext-home", after: 2)
+        app.buttons["Start"].tap(); _ = app.buttons["log"].waitForExistence(timeout: 32); shot("coachnext-set", after: 1.5)
+    }
+
+    func testStreamLook() throws {
+        let ids = try JSONDecoder().decode([String: String].self, from: Data(contentsOf: URL(filePath: env["LIBRARY"]! + "/ids.json")))
+        let app = XCUIApplication(bundleIdentifier: "network.aza.stream")
+        let link = "network-aza-stream://play?id=" + ids["Night Ferry"]!.addingPercentEncoding(withAllowedCharacters: .alphanumerics)! + "&track=Low%20Tide"
+        app.launchArguments = (env["TEXT"].map { ["-UIPreferredContentSizeCategoryName", $0] } ?? []) + ["-musicFolder", env["LIBRARY"]! + "/Music", "-uiTesting", "YES", "-signInAnswered", "YES", "-appearance", look, "-url", link]
+        XCUIDevice.shared.press(.home); RunLoop.current.run(until: .now + 1.5); app.launch(); RunLoop.current.run(until: .now + 6)
+        app.buttons["recent.Night Ferry"].firstMatch.tap(); shot("streamnext-album", after: 2)
+        app.otherElements["miniPlayer"].firstMatch.tap(); shot("streamnext-player", after: 2)
     }
 
     /// Whether holding and dragging moves a song in today's app.
@@ -169,5 +212,25 @@ final class Next: XCTestCase {
         let a = app.buttons["queue.Lanterns"], b = app.buttons["queue.Harbour Light"], y = a.frame.midY
         a.press(forDuration: 1, thenDragTo: b, withVelocity: .slow, thenHoldForDuration: 0.6); RunLoop.current.run(until: .now + 1.2)
         print("USE | TODAY reorder the queue | \(a.frame.midY > y + 20 ? "works" : "FAILED") | y \(Int(y)) to \(Int(a.frame.midY)), row \(size(a))")
+    }
+
+    /// Library, Search, an artist, a playlist and a long title.
+    func testStreamMore() throws {
+        let ids = try JSONDecoder().decode([String: String].self, from: Data(contentsOf: URL(filePath: env["LIBRARY"]! + "/ids.json")))
+        let app = XCUIApplication(bundleIdentifier: "network.aza.stream")
+        app.launchEnvironment["SAMPLE_ACCOUNT"] = "1"
+        app.launchArguments = ["-musicFolder", env["LIBRARY"]! + "/Music", "-uiTesting", "YES", "-signInAnswered", "YES", "-appearance", look, "-url", "network-aza-stream://play?id=" + ids["Night Ferry"]!.addingPercentEncoding(withAllowedCharacters: .alphanumerics)!]
+        XCUIDevice.shared.press(.home); RunLoop.current.run(until: .now + 1.5); app.launch(); RunLoop.current.run(until: .now + 6)
+        app.buttons["Library"].tap(); shot("streamnext-library", after: 1.5)
+        app.terminate(); app.launchArguments += ["-url", "network-aza-stream://open?id=" + ids["Kestrel"]!.addingPercentEncoding(withAllowedCharacters: .alphanumerics)!]
+        app.launch(); shot("streamnext-artist", after: 8)
+        app.buttons["Search"].firstMatch.tap(); RunLoop.current.run(until: .now + 1.5); app.searchFields.firstMatch.tap(); app.searchFields.firstMatch.typeText("li"); shot("streamnext-search", after: 2)
+        // A playlist of its own, and a song whose name doesn't fit.
+        app.terminate()
+        let folder = env["LIBRARY"]! + "/long/Music", album = ids["Night Ferry"]!.addingPercentEncoding(withAllowedCharacters: .alphanumerics)!
+        let title = "Low Tide (Live from the Lighthouse at Kestrel Point, Second Night)".addingPercentEncoding(withAllowedCharacters: .alphanumerics)!
+        app.launchArguments = ["-musicFolder", folder, "-uiTesting", "YES", "-signInAnswered", "YES", "-appearance", look, "-url", "network-aza-stream://play?id=\(album)&track=\(title)", "-url", "network-aza-stream://newplaylist?name=Ferry%20home&from=\(album)"]
+        app.launch(); shot("streamnext-playlist", after: 8)
+        app.otherElements["miniPlayer"].firstMatch.tap(); shot("streamnext-longtitle", after: 2)
     }
 }

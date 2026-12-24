@@ -10,7 +10,7 @@ shots) run "$2" Shots/testRound2 "$3";;
 today) xcrun simctl bootstatus "$2" -b >/dev/null; for a in $S/today/dd/Build/Products/Debug-iphonesimulator/Stream.app ~/aza/rebuild/bench/.work/out/coach/demo/Coach.app; do xcrun simctl install "$2" "$a"; done; if [ "$3" = testCoach ]; then for l in light dark; do xcrun simctl ui "$2" appearance $l; run "$2" Today/testCoach $l; done; else run "$2" "Today/$3"; fi;;
 next) # the improved apps: next <simulator> <testStream|testCoach> [looks]
   xcrun simctl bootstatus "$2" -b >/dev/null; N=$S/next
-  if [ "$3" = testStream ]; then xcrun simctl install "$2" $N/dd/Build/Products/Debug-iphonesimulator/Stream.app; else xcrun simctl install "$2" $N/dd-coach/Build/Products/Debug-iphonesimulator/Coach.app; fi
+  if [[ "$3" = testStream* ]]; then xcrun simctl install "$2" $N/dd/Build/Products/Debug-iphonesimulator/Stream.app; else xcrun simctl install "$2" $N/dd-coach/Build/Products/Debug-iphonesimulator/Coach.app; fi
   for l in ${4:-light dark}; do xcrun simctl status_bar "$2" override --time 9:41 --batteryState charged --batteryLevel 100 --cellularBars 4 --wifiBars 3
     TEST_RUNNER_SHOTS=$S/shots2 TEST_RUNNER_LIST=$l TEST_RUNNER_LIBRARY=$S xcodebuild test-without-building -project Gallery.xcodeproj -scheme Gallery -derivedDataPath $D -destination "id=$2" -only-testing:Shots/Next/$3 2>&1 | grep -E "^USE|error:|TEST .*(SUCC|FAIL)" | sort -u; done;;
 esac
