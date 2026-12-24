@@ -863,7 +863,7 @@ index db9c312..d5089b7 100644
                  .font(.footnote)
                  .foregroundStyle(.secondary)
 diff --git a/Shared/Views/QueueView.swift b/Shared/Views/QueueView.swift
-index a683848..0f75876 100644
+index a683848..2b25b3a 100644
 --- a/Shared/Views/QueueView.swift
 +++ b/Shared/Views/QueueView.swift
 @@ -19,8 +19,9 @@ struct QueueView: View {
@@ -906,7 +906,7 @@ index a683848..0f75876 100644
                  VStack(alignment: .leading, spacing: 2) {
                      Text(e.track.title).lineLimit(1)
 -                    Text(e.track.artist).font(.subheadline).foregroundStyle(.white.opacity(0.6)).lineLimit(1)
-+                    Text(e.track.artist).font(.subheadline).foregroundStyle(.primary.opacity(0.8)).lineLimit(1)
++                    Text(e.track.artist).font(.subheadline).foregroundStyle(.primary).lineLimit(1)
                  }
                  Spacer()
 +                // List draws its own handle only in edit mode, which turns off swiping to remove.

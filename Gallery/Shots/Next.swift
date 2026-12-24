@@ -82,6 +82,27 @@ final class Next: XCTestCase {
         XCTFail("never reached a work set")
     }
 
+    /// Ending a workout early: with nothing in it, then with a set logged.
+    func testCoachEnd() {
+        let app = XCUIApplication(bundleIdentifier: "network.aza.coach")
+        app.launchEnvironment["COACH_SAMPLE"] = "advanced"; app.launchArguments = ["-signInAnswered", "YES", "-appearance", look]
+        app.launch(); _ = app.buttons["Start"].waitForExistence(timeout: 32); app.buttons["Start"].tap()
+        XCTAssertTrue(app.buttons["log"].waitForExistence(timeout: 32))
+        app.buttons["close"].firstMatch.tap(); app.buttons["end"].firstMatch.tap()
+        say("End an empty workout: it's thrown away", app.buttons["Start"].waitForExistence(timeout: 8) && app.state == .runningForeground)
+        app.buttons["Start"].tap()
+        for _ in 0..<8 {
+            _ = app.buttons["log"].waitForExistence(timeout: 32); RunLoop.current.run(until: .now + 1)
+            let work = app.staticTexts["Set 1 of 5"].exists
+            app.buttons["log"].tap(); _ = app.buttons["rest.skip"].waitForExistence(timeout: 8)
+            if work { break }
+            app.buttons["rest.skip"].tap()
+        }
+        app.buttons["close"].firstMatch.tap(); app.buttons["end"].firstMatch.tap(); RunLoop.current.run(until: .now + 3)
+        say("End a workout with a set in it: Home shows it done", app.state == .runningForeground && !app.buttons["Resume"].exists)
+        shot("coachnext-ended")
+    }
+
     // MARK: Stream
 
     func testStream() throws {
