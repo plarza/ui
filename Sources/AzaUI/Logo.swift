@@ -47,3 +47,17 @@ nonisolated struct AzaLogo: Shape {
         return path
     }
 }
+
+/// The aza mark pressed into a surface: a dark cut with a light edge just below it.
+public struct EngravedMark: View {
+    @Environment(\.colorScheme) private var scheme
+    public init() {}
+
+    public var body: some View {
+        ZStack {
+            AzaLogo().fill(.white.opacity(scheme == .dark ? 0.12 : 0.9), style: FillStyle(eoFill: true)).offset(y: 1.5)
+            AzaLogo().fill(.black.opacity(scheme == .dark ? 0.45 : 0.1), style: FillStyle(eoFill: true))
+        }
+        .accessibilityHidden(true)
+    }
+}

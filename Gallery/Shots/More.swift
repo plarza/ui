@@ -79,6 +79,15 @@ final class More: XCTestCase {
         app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'mode.' AND selected == true")).firstMatch.tap(); wait(1.5)
         if any("backToDay").exists { reach("Back to the day, 1 tap", any("backToDay")); any("backToDay").tap(); wait(1.5) }
         app.buttons["Calendar"].firstMatch.tap(); shot("timeline-calendar", after: 2)
+        // Straight down through a column of days: a range, not the sheet coming down. Then the calendar again.
+        if new {
+            let days = app.buttons.matching(NSPredicate(format: "label MATCHES '.*(day).* 1?[0-9] [A-Z].*'"))
+            let first = days.element(boundBy: 1), below = first.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            let from = first.label
+            below.press(forDuration: 0.05, thenDragTo: below.withOffset(CGVector(dx: 0, dy: 100)), withVelocity: .slow, thenHoldForDuration: 0.5); wait(3)
+            say("Drag down across days: a range", !app.staticTexts["This week"].exists && app.buttons["Calendar"].exists, "from \(from)"); shot("timeline-range", after: 1)
+            app.buttons["Calendar"].firstMatch.tap(); wait(2)
+        }
         let week = app.buttons["Week"].firstMatch; reach("A whole week, 2 taps", week); week.tap(); wait(3)
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12)).tap(); shot("timeline-week", after: 3)
         say("Week opens", app.staticTexts["This week"].exists)
@@ -199,6 +208,13 @@ final class More: XCTestCase {
         let screen = env["SCREEN"]!
         start("network.aza.id", ["AZA_DEMO": "1", "AZA_SCREEN": screen, "AZA_NODE": "http://127.0.0.1:18101", "AZA_DETAILS": env["LIBRARY"]! + "/details"])
         XCTAssertTrue(any("approve").waitForExistence(timeout: 32)); shot("aza-" + screen, after: 2)
+        // With bigger text the answers come after the page: the account ID is on screen, uncovered, on the way to them.
+        if !any("approve").isHittable {
+            for _ in 0..<6 where !any("deny").isHittable { app.swipeUp(velocity: .slow); wait(0.5) }
+            shot("aza-" + screen + "end", after: 1)
+        }
+        let id = app.staticTexts.matching(NSPredicate(format: "label MATCHES '([0-9a-f]{4} ){3}[0-9a-f]{4}'")).firstMatch
+        say("The account ID is clear of the answers", id.exists && id.isHittable && id.frame.maxY <= any("approve").frame.minY)
         reach("Approve, 1 tap", any("approve")); reach("Not now, 1 tap", any("deny"))
         any("deny").tap(); wait(1.5); say("Not now goes back", !any("approve").exists)
     }

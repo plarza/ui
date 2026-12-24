@@ -35,10 +35,10 @@ index 81700a9..094f166 100644
              let p = pace + random.next(in: -6...6)
              runs.append(Run(id: "sample\(offset)", start: at(date, 6, 12), title: "\(type) \(Int(distance.rounded())) km",
 diff --git a/Coach/Model/Rack.swift b/Coach/Model/Rack.swift
-index a33e6c0..8350271 100644
+index a33e6c0..088546a 100644
 --- a/Coach/Model/Rack.swift
 +++ b/Coach/Model/Rack.swift
-@@ -29,8 +29,34 @@ nonisolated enum Rack {
+@@ -29,8 +29,36 @@ nonisolated enum Rack {
          let low, high, rest: Int
          let unilateral: Bool
          let loads: [Double]
@@ -61,6 +61,8 @@ index a33e6c0..8350271 100644
 +            fill(want, 0, [])
 +            return best
 +        }
++        /// Loaded with plates, and no plates add up to this.
++        func unmakeable(_ kg: Double) -> Bool { kg > 0 && plates(kg) == nil && loads.contains { plates($0) != nil } }
 +        func platesText(_ kg: Double) -> String? {
 +            guard let p = plates(kg) else { return nil }
 +            if p.isEmpty { return gear == "Belt" ? nil : "Empty bar" }
@@ -75,9 +77,18 @@ index a33e6c0..8350271 100644
          }
  
 diff --git a/Coach/UI/ActivitiesView.swift b/Coach/UI/ActivitiesView.swift
-index 667f07b..97065f4 100644
+index 667f07b..fd66301 100644
 --- a/Coach/UI/ActivitiesView.swift
 +++ b/Coach/UI/ActivitiesView.swift
+@@ -38,7 +38,7 @@ struct ActivitiesView: View {
+                 if activities.isEmpty {
+                     Text("No activities yet")
+                         .font(.headline)
+-                        .foregroundStyle(.secondary)
++                        .foregroundStyle(Color(.secondaryLabel))
+                 }
+                 ForEach(months, id: \.0) { month, items in
+                     Text(month.monthTitle)
 @@ -58,7 +58,7 @@ struct ActivitiesView: View {
                      }
                  }
@@ -102,8 +113,12 @@ index 667f07b..97065f4 100644
                  }
              }
              .alert(a.run == nil ? "Delete this session?" : "Delete this run?", isPresented: $deletingDetail) {
-@@ -124,7 +126,7 @@ struct ActivitiesView: View {
-                         .foregroundStyle(.secondary)
+@@ -121,15 +123,15 @@ struct ActivitiesView: View {
+                     Spacer(minLength: 8)
+                     Text(a.date.formatted(.dateTime.weekday(.abbreviated).day()))
+                         .font(.subheadline)
+-                        .foregroundStyle(.secondary)
++                        .foregroundStyle(Color(.secondaryLabel))
                  }
                  Text(headline(a))
 -                    .font(.system(.title3, design: .rounded).weight(.bold))
@@ -111,6 +126,30 @@ index 667f07b..97065f4 100644
                      .monospacedDigit()
                  Text(detail(a, prs: prs))
                      .font(.subheadline)
+                     .monospacedDigit()
+-                    .foregroundStyle(.secondary)
++                    .foregroundStyle(Color(.secondaryLabel))
+                     .lineLimit(2)
+             }
+         }
+@@ -215,7 +217,7 @@ private struct WorkoutDetail: View {
+             VStack(alignment: .leading, spacing: 12) {
+                 Text(workout.start.formatted(.dateTime.weekday(.wide).day().month(.wide).hour().minute()))
+                     .font(.headline)
+-                    .foregroundStyle(.secondary)
++                    .foregroundStyle(Color(.secondaryLabel))
+                 Card(padding: 4) {
+                     ForEach(Array(lifts.enumerated()), id: \.element.name) { i, lift in
+                         HStack(alignment: .top, spacing: 14) {
+@@ -225,7 +227,7 @@ private struct WorkoutDetail: View {
+                                 Text(lift.sets.map { set in
+                                     "\(set.loadLabel) × \(set.reps)"
+                                 }.joined(separator: "\n"))
+-                                    .font(.subheadline).monospacedDigit().foregroundStyle(.secondary)
++                                    .font(.subheadline).monospacedDigit().foregroundStyle(Color(.secondaryLabel))
+                             }
+                         }
+                         .padding(.vertical, 12)
 @@ -234,7 +236,7 @@ private struct WorkoutDetail: View {
                      }
                  }
@@ -120,6 +159,28 @@ index 667f07b..97065f4 100644
              .padding(.bottom, 24)
          }
          .background(Backdrop())
+diff --git a/Coach/UI/CalendarView.swift b/Coach/UI/CalendarView.swift
+index ab1388c..705519a 100644
+--- a/Coach/UI/CalendarView.swift
++++ b/Coach/UI/CalendarView.swift
+@@ -62,7 +62,7 @@ struct CalendarView: View {
+                     }
+                     HStack(spacing: spacing) {
+                         ForEach(Weekday.letters.indices, id: \.self) { i in
+-                            Text(Weekday.letters[i]).font(.caption.weight(.semibold)).foregroundStyle(.secondary).frame(maxWidth: .infinity)
++                            Text(Weekday.letters[i]).font(.caption.weight(.semibold)).foregroundStyle(Color(.secondaryLabel)).frame(maxWidth: .infinity)
+                         }
+                     }
+                     .padding(.top, 4)
+@@ -91,7 +91,7 @@ struct CalendarView: View {
+                 Image(systemName: "flag.fill").font(.title3).foregroundStyle(Palette.goal)
+                 VStack(alignment: .leading, spacing: 2) {
+                     Text(goal.title).font(.headline)
+-                    Text(goalLine(goal)).font(.subheadline).monospacedDigit().foregroundStyle(.secondary)
++                    Text(goalLine(goal)).font(.subheadline).monospacedDigit().foregroundStyle(Color(.secondaryLabel))
+                 }
+                 Spacer()
+                 Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
 diff --git a/Coach/UI/CoachRoot.swift b/Coach/UI/CoachRoot.swift
 index bf11f01..0f63bd7 100644
 --- a/Coach/UI/CoachRoot.swift
@@ -139,7 +200,7 @@ index bf11f01..0f63bd7 100644
          .onOpenURL { url in
              // UI tests share one launch; this goes back to today on Home.
 diff --git a/Coach/UI/Components.swift b/Coach/UI/Components.swift
-index 9945e8c..3bd8c21 100644
+index 9945e8c..5cadc6d 100644
 --- a/Coach/UI/Components.swift
 +++ b/Coach/UI/Components.swift
 @@ -2,14 +2,15 @@ import AzaUI
@@ -236,6 +297,15 @@ index 9945e8c..3bd8c21 100644
  /// Label on the left, control on the right, divider below.
  struct FormRow<Content: View>: View {
      let label: String
+@@ -111,7 +87,7 @@ struct FormRow<Content: View>: View {
+ 
+     var body: some View {
+         HStack {
+-            Text(label).foregroundStyle(.secondary)
++            Text(label).foregroundStyle(Color(.secondaryLabel))
+             Spacer()
+             content
+         }
 @@ -146,10 +122,22 @@ struct TokenLabel<Content: View>: View {
  
      var body: some View {
@@ -293,10 +363,14 @@ index 960cf06..d2f80b7 100644
      static func liftHex(_ name: String) -> String {
          colors[[1, 5, 6, 7, 0, 2][abs(name.hashValueStable) % 6]]
 diff --git a/Coach/UI/HomeView.swift b/Coach/UI/HomeView.swift
-index e987f08..9e28f33 100644
+index e987f08..dea668c 100644
 --- a/Coach/UI/HomeView.swift
 +++ b/Coach/UI/HomeView.swift
-@@ -8,11 +8,8 @@ struct HomeView: View {
+@@ -5,14 +5,12 @@ import SwiftUI
+ /// The chosen day: a big title for each session and run on it, with the week and Profile above.
+ struct HomeView: View {
+     @Environment(\.modelContext) private var context
++    @Environment(\.dynamicTypeSize) private var textSize
      @Query(sort: \Session.order) private var sessions: [Session]
      @Query(filter: #Predicate<Workout> { $0.end == nil }) private var open: [Workout]
      @Query(sort: \Workout.start) private var workouts: [Workout]
@@ -308,7 +382,7 @@ index e987f08..9e28f33 100644
      @State private var run: WorkoutRun?
      @State private var showCalendar = false
      @State private var startError: String?
-@@ -27,11 +24,6 @@ struct HomeView: View {
+@@ -27,11 +25,6 @@ struct HomeView: View {
          Days.items(on: date, sessions: sessions, workouts: workouts, data: data)
      }
  
@@ -320,7 +394,7 @@ index e987f08..9e28f33 100644
      private func start(_ session: Session, resume: Workout?) {
          do { run = try WorkoutRun(session: session, context: context, resume: resume, alerts: !screenshotting) }
          catch { startError = error.localizedDescription }
-@@ -53,77 +45,44 @@ struct HomeView: View {
+@@ -53,77 +46,45 @@ struct HomeView: View {
          let items = week[day - 1].filter { item in
              !Calendar.current.isDateInToday(date) || item.session == nil || item.session == pending
          }
@@ -370,14 +444,15 @@ index e987f08..9e28f33 100644
 -                        if let item { content(item, beside: items) } else { rest }
 -                    }
 +            List {
-+                Section { strip(week) } header: { Text(date.formatted(.dateTime.weekday(.wide).day().month(.wide))) }
++                Section { strip(week) } header: { Text(date.formatted(.dateTime.weekday(.wide).day().month(.wide))).padding(.bottom, textSize >= .xxLarge ? 8 : 0) }
 +                    .listRowBackground(Color.clear).listRowInsets(EdgeInsets()).listRowSeparator(.hidden)
 +                if items.isEmpty { rest } else { content(items) }
 +            }
 +            .listStyle(.insetGrouped)
 +            .listSectionSpacing(8)
 +            .environment(\.defaultMinListRowHeight, 52)
-+            .contentMargins(.top, 8, for: .scrollContent)
++            .contentMargins(.top, 0, for: .scrollContent)
++            .contentMargins(.bottom, 8, for: .scrollContent)
 +            .navigationTitle(title)
 +            .toolbarTitleDisplayMode(.inlineLarge)
 +            .toolbar {
@@ -405,7 +480,7 @@ index e987f08..9e28f33 100644
                      }
                  }
 -                .transition(.blurReplace.combined(with: .scale(0.9)))
-+                .scenePadding(.horizontal).padding(.top, 8)
++                .scenePadding(.horizontal).padding(.top, 12)
              }
 -            .padding(.horizontal, 20)
 -            .padding(.bottom, 8)
@@ -424,7 +499,7 @@ index e987f08..9e28f33 100644
          .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged).receive(on: RunLoop.main)) { _ in
              // Past midnight, this week's chosen day is still yesterday's; move it on with the clock.
              if self.week == 0 { nav.day = Weekday.today }
-@@ -135,7 +94,7 @@ struct HomeView: View {
+@@ -135,7 +96,7 @@ struct HomeView: View {
              }
              .navigationTransition(.zoom(sourceID: "week", in: zoom))
          }
@@ -433,7 +508,7 @@ index e987f08..9e28f33 100644
          .onAppear {
              guard !resumed else { return }
              resumed = true
-@@ -157,126 +116,112 @@ struct HomeView: View {
+@@ -157,151 +118,129 @@ struct HomeView: View {
          #endif
      }
  
@@ -532,7 +607,7 @@ index e987f08..9e28f33 100644
 +            Section {
 +                VStack(alignment: .leading, spacing: 4) {
 +                    if let title = p.title { Text(title).font(.headline) }
-+                    if let detail = p.detail { Text(detail).foregroundStyle(.secondary) }
++                    if let detail = p.detail { Text(detail).foregroundStyle(Color(.secondaryLabel)) }
 +                }
              }
          }
@@ -611,7 +686,7 @@ index e987f08..9e28f33 100644
 +            Beside {
 +                VStack(alignment: .leading, spacing: 0) {
 +                    Text(a.name).font(.headline)
-+                    Text("\(sets) \(sets == 1 ? "set" : "sets")").font(.subheadline).foregroundStyle(.secondary)
++                    Text("\(sets) \(sets == 1 ? "set" : "sets")").font(.subheadline).foregroundStyle(Color(.secondaryLabel))
 +                }
 +            } value: { Text(a.label).font(.headline).fixedSize() }
 +        }
@@ -636,7 +711,11 @@ index e987f08..9e28f33 100644
                          Text(lift.name).font(.headline)
                          if let best {
                              Text("\(count) \(count == 1 ? "set" : "sets") · best \(best.loadLabel) × \(best.reps)")
-@@ -286,22 +231,14 @@ struct HomeView: View {
+-                                .font(.subheadline).monospacedDigit().foregroundStyle(.secondary)
++                                .font(.subheadline).monospacedDigit().foregroundStyle(Color(.secondaryLabel))
+                         } else if let last = lift.sets.last {
+-                            Text("\(last.loadLabel) × 0").foregroundStyle(.secondary)
++                            Text("\(last.loadLabel) × 0").foregroundStyle(Color(.secondaryLabel))
                          }
                      }
                  }
@@ -663,7 +742,7 @@ index e987f08..9e28f33 100644
          }
      }
  
-@@ -316,59 +253,68 @@ struct HomeView: View {
+@@ -316,59 +255,68 @@ struct HomeView: View {
      }
  }
  
@@ -691,8 +770,8 @@ index e987f08..9e28f33 100644
 -                } else if let p = item.planned {
 -                    Text([p.title, p.detail].compactMap { $0 }.joined(separator: " · ")).font(.subheadline).monospacedDigit().foregroundStyle(.secondary)
 -                        .fixedSize(horizontal: false, vertical: true)
-+                    if item.done { Text("Done").font(.subheadline).foregroundStyle(.secondary) }
-+                    else if let p = item.planned { Text([p.title, p.detail].compactMap { $0 }.joined(separator: " · ")).font(.subheadline).foregroundStyle(.secondary) }
++                    if item.done { Text("Done").font(.subheadline).foregroundStyle(Color(.secondaryLabel)) }
++                    else if let p = item.planned { Text([p.title, p.detail].compactMap { $0 }.joined(separator: " · ")).font(.subheadline).foregroundStyle(Color(.secondaryLabel)) }
                  }
 +            } value: {
 +                if let km = item.run?.distanceKm { Text("\(km.formatted(.number.precision(.fractionLength(0...1)))) km").font(.headline).monospacedDigit() }
@@ -764,9 +843,18 @@ index e987f08..9e28f33 100644
      }
  }
 diff --git a/Coach/UI/LiftDetail.swift b/Coach/UI/LiftDetail.swift
-index 78a11d0..a781da3 100644
+index 78a11d0..5625557 100644
 --- a/Coach/UI/LiftDetail.swift
 +++ b/Coach/UI/LiftDetail.swift
+@@ -47,7 +47,7 @@ struct LiftRow: View {
+                         .lineLimit(1)
+                         .minimumScaleFactor(0.8)
+                         .monospacedDigit()
+-                        .foregroundStyle(.secondary)
++                        .foregroundStyle(Color(.secondaryLabel))
+                 }
+             }
+             .frame(maxWidth: .infinity, alignment: .leading)
 @@ -66,6 +66,7 @@ struct LiftDetail: View {
      @Environment(\.coachInk) private var accent
      @AppStorage("bodyweight") private var bodyweight = 0.0
@@ -792,7 +880,7 @@ index 78a11d0..a781da3 100644
                  if let f = focused {
 -                    HStack(alignment: .firstTextBaseline, spacing: 10) {
 +                    VStack(alignment: .leading, spacing: 4) {
-+                        Text(selection == nil ? "Estimated 1RM" : "Estimated 1RM, \(f.date.formatted(.dateTime.day().month(.wide)))").font(.headline).foregroundStyle(.secondary)
++                        Text(selection == nil ? "Estimated 1RM" : "Estimated 1RM, \(f.date.formatted(.dateTime.day().month(.wide)))").font(.headline).foregroundStyle(Color(.secondaryLabel))
                          Text("\(added)\(Units.weight(Units.shown(f.oneRM).rounded())) \(Units.label())")
 -                            .font(.system(size: 44, weight: .bold, design: .rounded))
 -                            .monospacedDigit()
@@ -801,7 +889,7 @@ index 78a11d0..a781da3 100644
 -                        Text("Estimated 1RM")
 -                            .font(.subheadline)
 -                            .foregroundStyle(.secondary)
-+                        Text(gain(f)).foregroundStyle(.secondary)
++                        Text(gain(f)).foregroundStyle(Color(.secondaryLabel))
                      }
                      .animation(.snappy, value: f.date)
                  }
@@ -903,11 +991,82 @@ index 8f61c76..01789ac 100644
                  .accessibilityHidden(true)
          }
      }
+diff --git a/Coach/UI/ProfileView.swift b/Coach/UI/ProfileView.swift
+index 51fd990..ffb699b 100644
+--- a/Coach/UI/ProfileView.swift
++++ b/Coach/UI/ProfileView.swift
+@@ -51,7 +51,7 @@ struct ProfileView: View {
+                                 HStack {
+                                     Text("To 17 April").font(.headline)
+                                     Spacer()
+-                                    Text("\(rolling.compactMap(\.programDay).max() ?? 0) days").foregroundStyle(.secondary)
++                                    Text("\(rolling.compactMap(\.programDay).max() ?? 0) days").foregroundStyle(Color(.secondaryLabel))
+                                     Image(systemName: "chevron.right").font(.footnote.bold()).foregroundStyle(.tertiary)
+                                 }
+                             }
+@@ -121,7 +121,7 @@ struct ProfileView: View {
+                                 }
+                                 Spacer()
+                                 let count = session.exercises.reduce(0) { $0 + $1.sets }
+-                                if count > 0 { Text("\(count) sets").foregroundStyle(.secondary) }
++                                if count > 0 { Text("\(count) sets").foregroundStyle(Color(.secondaryLabel)) }
+                             }
+                             if let on = cal.date(byAdding: .day, value: (session.programDay ?? 1) - 1, to: Seed.start) {
+                                 ForEach(CoachData.shared.items(on: on), id: \.self) { run in
+@@ -139,7 +139,7 @@ struct ProfileView: View {
+                                     Spacer()
+                                     Text("\(e.sets) \(e.sets == 1 ? "set" : "sets")").monospacedDigit()
+                                 }
+-                                .font(.subheadline).foregroundStyle(.secondary)
++                                .font(.subheadline).foregroundStyle(Color(.secondaryLabel))
+                             }
+                         }
+                         .id(session.persistentModelID)
+@@ -260,7 +260,7 @@ private struct BestRow: View {
+                     .lineLimit(1)
+                     .minimumScaleFactor(0.8)
+                     .monospacedDigit()
+-                    .foregroundStyle(.secondary)
++                    .foregroundStyle(Color(.secondaryLabel))
+             }
+             .frame(maxWidth: .infinity, alignment: .leading)
+             if let rank {
+diff --git a/Coach/UI/RouteMap.swift b/Coach/UI/RouteMap.swift
+index c13d9aa..6904f6b 100644
+--- a/Coach/UI/RouteMap.swift
++++ b/Coach/UI/RouteMap.swift
+@@ -19,7 +19,9 @@ struct RouteMap: View {
+                 }
+             }
+             .task(id: "\(route.id)\(Int(geo.size.width))x\(Int(geo.size.height))\(scheme == .dark)") {
+-                image = await RouteSnapshots.image(route, size: geo.size, scale: scale, dark: scheme == .dark, color: UIColor(color))
++                // The colour of this look, settled now: drawn later, it would be the light one.
++                let ink = UIColor(color).resolvedColor(with: UITraitCollection(userInterfaceStyle: scheme == .dark ? .dark : .light))
++                image = await RouteSnapshots.image(route, size: geo.size, scale: scale, dark: scheme == .dark, color: ink)
+             }
+         }
+         .clipped()
+@@ -35,7 +37,7 @@ enum RouteSnapshots {
+     static func image(_ route: Route, size: CGSize, scale: CGFloat, dark: Bool, color: UIColor) async -> UIImage? {
+         let coords = route.points.compactMap { $0.count == 2 ? CLLocationCoordinate2D(latitude: $0[0], longitude: $0[1]) : nil }
+         guard coords.count > 1, size.width > 0, size.height > 0 else { return nil }
+-        let key = "v2-\(route.id)-\(Int(size.width))x\(Int(size.height))@\(Int(scale))-\(dark ? "d" : "l")-\(color.hex)" as NSString
++        let key = "v3-\(route.id)-\(Int(size.width))x\(Int(size.height))@\(Int(scale))-\(dark ? "d" : "l")-\(color.hex)" as NSString
+         if let hit = memory.object(forKey: key) { return hit }
+         let file = URL.cachesDirectory.appending(path: "routes/\(key).png")
+         if let data = try? Data(contentsOf: file), let saved = UIImage(data: data, scale: scale) {
 diff --git a/Coach/UI/RunDetail.swift b/Coach/UI/RunDetail.swift
-index ee1ecc4..7c70d48 100644
+index ee1ecc4..4e6a015 100644
 --- a/Coach/UI/RunDetail.swift
 +++ b/Coach/UI/RunDetail.swift
-@@ -22,7 +22,7 @@ struct RunDetail: View {
+@@ -16,13 +16,13 @@ struct RunDetail: View {
+             VStack(alignment: .leading, spacing: 20) {
+                 Text(run.start.formatted(.dateTime.weekday(.wide).day().month(.wide).hour().minute()))
+                     .font(.headline)
+-                    .foregroundStyle(.secondary)
++                    .foregroundStyle(Color(.secondaryLabel))
+                 if let route, route.points.count > 1 {
+                     RouteMap(route: route, color: color)
                          .frame(height: 280)
                          .clipShape(.rect(cornerRadius: 24))
                  }
@@ -959,7 +1118,7 @@ index ee1ecc4..7c70d48 100644
 +                HStack(alignment: .firstTextBaseline, spacing: 12) {
 +                    ForEach(summary, id: \.0) { label, value in
 +                        HStack(alignment: .firstTextBaseline, spacing: 4) {
-+                            Text(label).font(.caption).foregroundStyle(.secondary)
++                            Text(label).font(.caption).foregroundStyle(Color(.secondaryLabel))
 +                            Text(value).font(.headline)
 +                        }
 +                        .fixedSize()
@@ -992,15 +1151,24 @@ index ee1ecc4..7c70d48 100644
              .padding(.bottom, 30)
          }
          .scrollDisabled(selection != nil)
-@@ -463,7 +467,7 @@ struct RunMetricPage: View {
+@@ -463,14 +467,14 @@ struct RunMetricPage: View {
                  let value = series.value(metric, at: selection)
                  // Between samples with nothing to read, you were standing still.
                  Text(value.map(metric.text) ?? (selection == nil ? "–" : "Stopped"))
 -                    .font(.system(size: 52, weight: .bold, design: .rounded))
 +                    .font(.system(size: 52, weight: .bold))
                      .contentTransition(.numericText())
-                 if value != nil { Text(metric.unit).font(.title2.weight(.semibold)).foregroundStyle(.secondary) }
+-                if value != nil { Text(metric.unit).font(.title2.weight(.semibold)).foregroundStyle(.secondary) }
++                if value != nil { Text(metric.unit).font(.title2.weight(.semibold)).foregroundStyle(Color(.secondaryLabel)) }
              }
+             // Where the finger is; the line stays empty without one, so the chart doesn't jump.
+             Text(i.map { "\(clock(series.t[$0]))\($0 < series.km.count ? " · \(series.km[$0].formatted(.number.precision(.fractionLength(2)))) km" : "")" } ?? " ")
+                 .font(.subheadline.weight(.medium))
+-                .foregroundStyle(.secondary)
++                .foregroundStyle(Color(.secondaryLabel))
+         }
+         .monospacedDigit()
+         .animation(.snappy(duration: 0.2), value: selection)
 @@ -519,7 +523,7 @@ struct RunMetricPage: View {
              if let zones = route.zones?.pace, zones.contains(where: { $0.seconds > 0 }) {
                  ZoneRows(title: "Pace zones", zones: zones, pace: true)
@@ -1010,16 +1178,18 @@ index ee1ecc4..7c70d48 100644
          case .heartRate:
              if let zones = route.zones?.hr, zones.contains(where: { $0.seconds > 0 }) {
                  ZoneRows(title: "Heart rate zones", zones: zones, pace: false)
-@@ -534,7 +538,7 @@ struct RunMetricPage: View {
+@@ -534,16 +538,16 @@ struct RunMetricPage: View {
                              Text(m.title).font(.headline)
                              Spacer()
                              Text(series.value(m, at: selection).map(m.text) ?? "–")
 -                                .font(.system(.headline, design: .rounded))
 +                                .font(.headline)
                                  .contentTransition(.numericText())
-                             Text(m.unit).font(.caption).foregroundStyle(.secondary)
+-                            Text(m.unit).font(.caption).foregroundStyle(.secondary)
++                            Text(m.unit).font(.caption).foregroundStyle(Color(.secondaryLabel))
                          }
-@@ -543,7 +547,7 @@ struct RunMetricPage: View {
+                         .monospacedDigit()
+                         RunChart(series: series, metric: m, color: m.color(color), selection: $selection)
                              .frame(height: 110)
                      }
                      .padding(16)
@@ -1028,15 +1198,17 @@ index ee1ecc4..7c70d48 100644
                  }
              }
          case .elevation:
-@@ -567,7 +571,7 @@ private struct StatGrid: View {
+@@ -567,8 +571,8 @@ private struct StatGrid: View {
                  GridRow {
                      ForEach(shown[(row * 3)..<min(shown.count, row * 3 + 3)], id: \.1) { value, label in
                          VStack(alignment: .leading, spacing: 2) {
 -                            Text(value ?? "–").font(.system(.title2, design: .rounded).weight(.bold)).monospacedDigit()
+-                            Text(label).font(.caption).foregroundStyle(.secondary)
 +                            Text(value ?? "–").font(.system(.title2).weight(.bold)).monospacedDigit()
-                             Text(label).font(.caption).foregroundStyle(.secondary)
++                            Text(label).font(.caption).foregroundStyle(Color(.secondaryLabel))
                          }
                      }
+                 }
 @@ -593,13 +597,17 @@ struct ZoneRows: View {
              Text(title).font(.headline)
              ForEach(Array(zones.enumerated()), id: \.offset) { i, z in
@@ -1051,12 +1223,12 @@ index ee1ecc4..7c70d48 100644
 +                    Beside {
 +                        HStack(alignment: .firstTextBaseline, spacing: 6) {
 +                            Text(z.name).font(.subheadline.weight(.medium))
-+                            Text(range(z)).font(.caption).foregroundStyle(.secondary).fixedSize()
++                            Text(range(z)).font(.caption).foregroundStyle(Color(.secondaryLabel)).fixedSize()
 +                        }
 +                    } value: {
 +                        HStack(alignment: .firstTextBaseline, spacing: 8) {
 +                            Text(clock(z.seconds)).font(.subheadline.weight(.semibold))
-+                            Text("\(Int((z.seconds / total * 100).rounded()))%").font(.subheadline).foregroundStyle(.secondary).frame(minWidth: 40, alignment: .trailing)
++                            Text("\(Int((z.seconds / total * 100).rounded()))%").font(.subheadline).foregroundStyle(Color(.secondaryLabel)).frame(minWidth: 40, alignment: .trailing)
 +                        }
 +                        .fixedSize()
                      }
@@ -1079,6 +1251,15 @@ index ee1ecc4..7c70d48 100644
  
      var body: some View {
          let paces = laps.map { $0.seconds / max($0.km, 0.01) }
+@@ -642,7 +651,7 @@ struct LapBars: View {
+             HStack(alignment: .firstTextBaseline) {
+                 Text("Laps").font(.headline)
+                 Spacer()
+-                Text("/km · bpm").font(.caption).foregroundStyle(.secondary)
++                Text("/km · bpm").font(.caption).foregroundStyle(Color(.secondaryLabel))
+             }
+             ForEach(Array(laps.enumerated()), id: \.offset) { i, lap in
+                 HStack(spacing: 12) {
 @@ -655,27 +664,28 @@ struct LapBars: View {
                              .frame(width: geo.size.width * (0.45 + 0.55 * f))
                              .overlay(alignment: .leading) {
@@ -1139,13 +1320,14 @@ index ee1ecc4..7c70d48 100644
  
      var body: some View {
          Text(lap.km < 0.99 ? lap.km.formatted(.number.precision(.fractionLength(2))) : "\(index + 1)")
-             .font(.subheadline).foregroundStyle(.secondary)
+-            .font(.subheadline).foregroundStyle(.secondary)
 -            .frame(width: 34, alignment: .leading)
++            .font(.subheadline).foregroundStyle(Color(.secondaryLabel))
 +            .lineLimit(1).frame(width: width, alignment: .leading)
      }
  }
  
-@@ -722,32 +733,38 @@ private struct LapLabel: View {
+@@ -722,38 +733,44 @@ private struct LapLabel: View {
  struct RunHeadline: View {
      let run: Run
      var route: Route?
@@ -1163,8 +1345,9 @@ index ee1ecc4..7c70d48 100644
 -                Text(run.distanceKm.map { $0.formatted(.number.precision(.fractionLength(2))) } ?? "–")
 -                    .font(.system(size: 52, weight: .bold, design: .rounded))
 -                    .tracking(-0.5)
+-                Text("km").font(.title2.weight(.semibold)).foregroundStyle(.secondary)
 +                Text(run.distanceKm.map { $0.formatted(.number.precision(.fractionLength(2))) } ?? "–").font(.system(size: size, weight: .bold)).lineLimit(1).minimumScaleFactor(0.6)
-                 Text("km").font(.title2.weight(.semibold)).foregroundStyle(.secondary)
++                Text("km").font(.title2.weight(.semibold)).foregroundStyle(Color(.secondaryLabel))
              }
 -            HStack(alignment: .firstTextBaseline, spacing: 14) {
 -                Text(run.durationText ?? "–")
@@ -1192,15 +1375,22 @@ index ee1ecc4..7c70d48 100644
 +
 +    private func labelled(_ label: String, _ value: String, _ unit: String) -> some View {
 +        VStack(alignment: .leading, spacing: 0) {
-+            Text(label).font(.subheadline).foregroundStyle(.secondary)
-+            HStack(alignment: .firstTextBaseline, spacing: 2) { Text(value).font(.title.weight(.semibold)); Text(unit).foregroundStyle(.secondary) }
++            Text(label).font(.subheadline).foregroundStyle(Color(.secondaryLabel))
++            HStack(alignment: .firstTextBaseline, spacing: 2) { Text(value).font(.title.weight(.semibold)); Text(unit).foregroundStyle(Color(.secondaryLabel)) }
 +        }
 +        .accessibilityElement(children: .combine)
      }
  
      private func item(_ symbol: String, _ text: String, _ tint: some ShapeStyle) -> some View {
+         HStack(spacing: 5) {
+             Image(systemName: symbol).foregroundStyle(tint)
+-            Text(text).foregroundStyle(.secondary)
++            Text(text).foregroundStyle(Color(.secondaryLabel))
+         }
+     }
+ }
 diff --git a/Coach/UI/WorkoutView.swift b/Coach/UI/WorkoutView.swift
-index 7e6ef79..9d76a06 100644
+index 7e6ef79..f25a290 100644
 --- a/Coach/UI/WorkoutView.swift
 +++ b/Coach/UI/WorkoutView.swift
 @@ -1,69 +1,48 @@
@@ -1255,7 +1445,7 @@ index 7e6ef79..9d76a06 100644
 +                    ToolbarItem(placement: .cancellationAction) { Button(role: .close) { dismiss() }.accessibilityIdentifier("close") }
 +                    ToolbarItem(placement: .primaryAction) {
 +                        Menu("More", systemImage: "ellipsis") {
-+                            Button("End Workout", systemImage: "stop.circle", role: .destructive) { ending = true }.accessibilityIdentifier("end")
++                            Button("End Workout", systemImage: "stop.circle", role: .destructive) { ending = true }.tint(.red).accessibilityIdentifier("end")
 +                        }
 +                        .accessibilityIdentifier("more")
 +                        .confirmationDialog("End this workout?", isPresented: $ending, titleVisibility: .visible) {
@@ -1325,7 +1515,7 @@ index 7e6ef79..9d76a06 100644
 +                let large = textSize.isAccessibilitySize
 +                if typing == nil { name(a, large: large) }
 +                if weighed, typing != .reps || !large {
-+                    NumberControl(value: $run.actualKg, sign: sign, beside: shown, unit: "kg", note: movement?.platesText(run.actualKg),
++                    NumberControl(value: $run.actualKg, sign: sign, beside: shown, unit: "kg", note: movement?.platesText(run.actualKg) ?? (movement?.unmakeable(run.actualKg) == true ? "No plates make this" : nil),
 +                                  field: .weight, typing: $typing, cancelled: cancelled) { up in
 +                        run.actualKg = movement?.step(run.actualKg, up: up) ?? run.actualKg
 +                    }
@@ -1353,7 +1543,7 @@ index 7e6ef79..9d76a06 100644
 +                .scenePadding(.horizontal).padding(.bottom, 12)
 +            } else {
 +                VStack(spacing: 16) {
-+                    Text(footnote(a)).font(.subheadline).foregroundStyle(run.error == nil ? AnyShapeStyle(.primary.opacity(0.7)) : AnyShapeStyle(.red))
++                    Text(footnote(a)).font(.body).foregroundStyle(run.error == nil ? AnyShapeStyle(.primary.opacity(0.7)) : AnyShapeStyle(.red))
 +                        .monospacedDigit().multilineTextAlignment(.center).accessibilityIdentifier("last")
 +                    PrimaryButton("Done") { run.done() }.accessibilityIdentifier("log")
 +                }
