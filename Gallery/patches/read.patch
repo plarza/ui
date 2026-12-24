@@ -417,7 +417,7 @@ index de56404..9a72391 100644
 +    }
 +}
 diff --git a/Shared/Views/ProfileView.swift b/Shared/Views/ProfileView.swift
-index 4814b38..13ec23a 100644
+index 4814b38..59b6165 100644
 --- a/Shared/Views/ProfileView.swift
 +++ b/Shared/Views/ProfileView.swift
 @@ -10,32 +10,21 @@ struct ProfileView: View {
@@ -442,7 +442,7 @@ index 4814b38..13ec23a 100644
 -                            }
 -                            .padding(.vertical, 12)
 +            Form {
-+                Section { AccountRow().environment(\.accent, .primary) } footer: { if let status { Text(status).accessibilityIdentifier("profile.note") } }
++                Section { AccountRow().environment(\.accent, .primary).listRowInsets(EdgeInsets()).listRowBackground(Color.clear) } footer: { if let status { Text(status).accessibilityIdentifier("profile.note") } }
 +                Section("Library") {
 +                    LabeledContent("Books", value: model.library.books.count.formatted())
 +                    LabeledContent("On This Device", value: Int64(size).formatted(.byteCount(style: .file)))
@@ -458,7 +458,7 @@ index 4814b38..13ec23a 100644
                  }
 -                .padding(.horizontal, 20)
 -                .padding(.bottom, 30)
-+                AppearanceSection()
++                Section("Appearance") { AppearanceSection().listRowInsets(EdgeInsets()).listRowBackground(Color.clear).dynamicTypeSize(...DynamicTypeSize.xxxLarge) }
              }
 +            .formStyle(.grouped)
              .navigationTitle("Profile")
@@ -490,7 +490,7 @@ index 4814b38..13ec23a 100644
 -    }
  }
 diff --git a/Shared/Views/ReaderPanels.swift b/Shared/Views/ReaderPanels.swift
-index 835def7..8c1d843 100644
+index 835def7..30f9827 100644
 --- a/Shared/Views/ReaderPanels.swift
 +++ b/Shared/Views/ReaderPanels.swift
 @@ -10,13 +10,6 @@ struct ContentsPanel: View {
@@ -714,7 +714,7 @@ index 835def7..8c1d843 100644
          .task(id: "\(text) \(model.library.indexing)") {
              guard let found = await model.library.find(text, in: id) else { return }
              // Indexing reruns the search; the list only changes if what it found did, so a tap isn't lost to a redraw.
-@@ -269,45 +234,26 @@ struct BookSearchPanel: View {
+@@ -269,45 +234,31 @@ struct BookSearchPanel: View {
              }
              .frame(maxHeight: .infinity)
          } else {
@@ -742,7 +742,9 @@ index 835def7..8c1d843 100644
 -                                .buttonStyle(RowStyle())
 -                                .accessibilityIdentifier("search.hit")
 +            List {
-+                Section(hits.count == 1 ? "1 match" : "\(hits.count) matches") {}
++                Text(hits.count == 1 ? "1 match" : "\(hits.count) matches")
++                    .font(.footnote).foregroundStyle(.primary.opacity(0.7))
++                    .listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 20)).listRowSeparator(.hidden)
 +                ForEach(groups, id: \.part) { group in
 +                    Section(heading(group.part)) {
 +                        ForEach(group.hits) { hit in
@@ -772,11 +774,14 @@ index 835def7..8c1d843 100644
 -                .padding(.bottom, 8)
              }
 +            .listStyle(.plain)
++            .listSectionSpacing(.compact)
++            .environment(\.defaultMinListHeaderHeight, 28)
++            .environment(\.defaultMinListRowHeight, 28)
 +            .scrollContentBackground(.hidden)
              .scrollDismissesKeyboard(.interactively)
          }
      }
-@@ -328,37 +274,6 @@ struct BookSearchPanel: View {
+@@ -328,37 +279,6 @@ struct BookSearchPanel: View {
      }
  }
  
@@ -814,7 +819,7 @@ index 835def7..8c1d843 100644
  /// A search result's words, the match marked as a highlighter would.
  struct Snippet: View {
      let hit: SearchHit
-@@ -389,13 +304,15 @@ struct AppearancePanel: View {
+@@ -389,13 +309,15 @@ struct AppearancePanel: View {
  
      var body: some View {
          #if os(iOS)
@@ -836,7 +841,7 @@ index 835def7..8c1d843 100644
          Group {
              if choosingFace {
                  faces.transition(.move(edge: .trailing).combined(with: .opacity))
-@@ -405,11 +322,9 @@ struct AppearancePanel: View {
+@@ -405,11 +327,9 @@ struct AppearancePanel: View {
          }
          .quietTint()
          .padding(Design.margin)
@@ -849,7 +854,7 @@ index 835def7..8c1d843 100644
      }
  
      private func show(faces: Bool) {
-@@ -437,26 +352,20 @@ struct AppearancePanel: View {
+@@ -437,26 +357,20 @@ struct AppearancePanel: View {
                      Hairline()
                      switchRow("Hyphenate", $typography.hyphens, "appearance.hyphens")
                  }
@@ -885,7 +890,7 @@ index 835def7..8c1d843 100644
      }
  
      private var typeface: some View {
-@@ -464,8 +373,8 @@ struct AppearancePanel: View {
+@@ -464,8 +378,8 @@ struct AppearancePanel: View {
              HStack {
                  Text("Typeface").foregroundStyle(.primary)
                  Spacer(minLength: 12)
@@ -896,7 +901,7 @@ index 835def7..8c1d843 100644
              }
              .frame(minHeight: Design.row)
              .padding(.horizontal, 14)
-@@ -519,7 +428,7 @@ struct AppearancePanel: View {
+@@ -519,7 +433,7 @@ struct AppearancePanel: View {
  
      private func step(_ label: String, _ identifier: String, font: Font, action: @escaping () -> Void) -> some View {
          Button(action: action) {
@@ -905,7 +910,7 @@ index 835def7..8c1d843 100644
          }
          .buttonStyle(PressStyle())
          .buttonRepeatBehavior(.enabled)
-@@ -542,8 +451,8 @@ struct AppearancePanel: View {
+@@ -542,8 +456,8 @@ struct AppearancePanel: View {
                                      .strokeBorder(chosen ? AnyShapeStyle(.primary) : AnyShapeStyle(.separator), lineWidth: chosen ? 2 : 1)
                              }
                          Text(paper.name)
@@ -916,7 +921,7 @@ index 835def7..8c1d843 100644
                      }
                  }
                  .buttonStyle(PressStyle())
-@@ -577,25 +486,20 @@ struct AppearancePanel: View {
+@@ -577,25 +491,20 @@ struct AppearancePanel: View {
  
      private var faces: some View {
          VStack(alignment: .leading, spacing: 14) {

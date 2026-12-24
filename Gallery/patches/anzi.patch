@@ -153,10 +153,10 @@ index fe67985..6b40664 100644
          .sheet(item: $deckEdit) { d in DeckEditor(deck: d, selected: $selected).panel() }
          .fullScreenCover(item: $session) { s in Review(deck: s.deck, mode: s.mode, ids: s.ids) }
 diff --git a/App/Audio.swift b/App/Audio.swift
-index 260800d..42a4885 100644
+index 260800d..9e34a52 100644
 --- a/App/Audio.swift
 +++ b/App/Audio.swift
-@@ -205,7 +205,7 @@ struct RoundSymbol: View {
+@@ -205,9 +205,10 @@ struct RoundSymbol: View {
    var compact = false
    var body: some View {
      let side = compact ? 44 : StudyControl.height
@@ -164,7 +164,10 @@ index 260800d..42a4885 100644
 +    let image = Image(systemName: symbol).font(.study(16, .medium)).foregroundStyle(
        accentInk
      )
++    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
      .frame(width: side, height: side).contentShape(Circle())
+     if floating {
+       image.glassEffect(.regular.interactive(), in: .circle)
 diff --git a/App/Colour.swift b/App/Colour.swift
 index 531d9ef..9a0680b 100644
 --- a/App/Colour.swift
@@ -576,7 +579,7 @@ index 08b9558..532ec5f 100644
      }.frame(maxWidth: .infinity)
    }
 diff --git a/App/Profile.swift b/App/Profile.swift
-index 1d2d717..c8b69fa 100644
+index 1d2d717..86e0b2f 100644
 --- a/App/Profile.swift
 +++ b/App/Profile.swift
 @@ -12,84 +12,52 @@ struct SettingsPage: View {
@@ -621,7 +624,7 @@ index 1d2d717..c8b69fa 100644
 +        #if os(macOS)
 +          Section { AccountRow() } header: { Text("Profile").font(.title2.weight(.semibold)) }
 +        #else
-+          Section { AccountRow() }
++          Section { AccountRow().listRowInsets(EdgeInsets()).listRowBackground(Color.clear) }
 +        #endif
 +        Section { ProgressPanel(progress: FinnishProgress(store.library.exchanges ?? [], bank: .bundled)) }
 +        #if os(iOS)
@@ -656,7 +659,7 @@ index 1d2d717..c8b69fa 100644
 -                  do { try await store.restartProgress(client, at: .now) }
 -                  catch { resetFailed = true }
 +        #endif
-+        AppearanceSection()
++        Section("Appearance") { AppearanceSection().listRowInsets(EdgeInsets()).listRowBackground(Color.clear) }
 +        Section("Practice") {
 +          RotationSetting()
 +          ForEach(SpeakerLanguage.allCases) { VoiceLink(lang: $0) }
@@ -742,7 +745,38 @@ index 1d2d717..c8b69fa 100644
                    .frame(maxWidth: .infinity, alignment: .leading)
                  Say(text: word.display, lang: "fi-FI", compact: true)
                }.frame(minHeight: 48)
-@@ -358,9 +306,9 @@ private struct ProgressPanel: View {
+@@ -250,6 +198,7 @@ private struct ProgressPanel: View {
+   let progress: FinnishProgress
+   @Environment(\.colorScheme) private var scheme
+   @Environment(\.accentInk) private var ink
++  @Environment(\.dynamicTypeSize) private var textSize
+   @Environment(\.accessibilityReduceMotion) private var reduce
+   @AppStorage("study.motion") private var motion = true
+   @State private var selected: Date?
+@@ -266,9 +215,10 @@ private struct ProgressPanel: View {
+           + $0.label
+       } ?? level.label
+     VStack(alignment: .leading, spacing: 16) {
+-      HStack(alignment: .firstTextBaseline) {
++      let top = textSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline))
++      top {
+         Text("Finnish").font(.headline)
+-        Spacer()
++        if !textSize.isAccessibilitySize { Spacer() }
+         Text("Estimated level").font(.subheadline).foregroundStyle(.primary.opacity(0.72))
+         Text(level.label).font(.headline.bold()).foregroundStyle(ink)
+           .contentTransition(.numericText(value: value))
+@@ -289,7 +239,8 @@ private struct ProgressPanel: View {
+           Spacer().frame(width: 24)
+           ForEach(FinnishLevel.allCases.dropFirst(), id: \.rawValue) { stage in
+             Spacer(minLength: 0)
+-            Text(stage.label).font(.caption.weight(.semibold)).frame(width: 24)
++            Text(stage.label).font(.caption.weight(.semibold)).fixedSize().frame(width: 24)
++              .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+               .foregroundStyle(value >= Double(stage.rawValue) ? ink : Color.primary.opacity(0.72))
+           }
+         }
+@@ -358,9 +309,9 @@ private struct ProgressPanel: View {
          .frame(height: 128)
          .accessibilityLabel("Finnish progress over time")
        } else {
@@ -906,7 +940,7 @@ index c42284d..d384235 100644
            #if os(iOS)
              .textInputAutocapitalization(.never)
 diff --git a/App/StoryReader.swift b/App/StoryReader.swift
-index 81415c1..b1e3b47 100644
+index 81415c1..3598f72 100644
 --- a/App/StoryReader.swift
 +++ b/App/StoryReader.swift
 @@ -33,17 +33,20 @@ struct Stories: View {
@@ -950,7 +984,7 @@ index 81415c1..b1e3b47 100644
 +  #if os(iOS)
 +    private var catalogue: some View {
 +      List {
-+        rows(Story.general)
++        rows(Story.general).listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 20))
 +        if showAdults && !Story.adults.isEmpty {
 +          DisclosureGroup("Hidden stories", isExpanded: $location.expanded) { rows(Story.adults) }
 +        }
@@ -1047,8 +1081,11 @@ index 81415c1..b1e3b47 100644
            #endif
          }
          #if os(macOS)
-@@ -326,6 +341,23 @@ struct StoryReader: View {
+@@ -324,8 +339,26 @@ struct StoryReader: View {
+       #if os(macOS)
+         .fixedSize(horizontal: false, vertical: true)
        #endif
++      .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
        .padding(.horizontal, 16).padding(.bottom, 16)
      }.frame(maxWidth: 640)
 +      #if os(iOS)
@@ -1071,7 +1108,19 @@ index 81415c1..b1e3b47 100644
        .environment(\.storyMeanings, story.adult ? Words.glossary["fi-adult"] ?? [:] : [:])
        .onAppear {
          audio.error = nil
-@@ -404,7 +436,7 @@ private struct StoryBubble: View {
+@@ -396,6 +429,11 @@ private struct StoryBubble: View {
+   let replay, lookup, translate: () -> Void
+   @Environment(\.accent) private var accent
+   @Environment(\.accentInk) private var ink
++  @Environment(\.dynamicTypeSize) private var textSize
++  // At accessibility sizes the words need the whole width.
++  private var row: AnyLayout {
++    textSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout(alignment: .center, spacing: 0))
++  }
+ 
+   private var avatar: some View {
+     VStack(spacing: 0) {
+@@ -404,31 +442,33 @@ private struct StoryBubble: View {
        } else {
          Portrait(person: line.actor.voice, actor: line.actor)
        }
@@ -1080,14 +1129,17 @@ index 81415c1..b1e3b47 100644
      }.frame(width: 56)
    }
    var body: some View {
-@@ -413,22 +445,22 @@ private struct StoryBubble: View {
+     HStack(alignment: .top, spacing: 8) {
+       if right { Spacer(minLength: 16) } else { avatar }
        VStack(alignment: .leading, spacing: 4) {
-         HStack(alignment: .center, spacing: 0) {
+-        HStack(alignment: .center, spacing: 0) {
++        row {
            WordPhrase(text: line.finnish, from: "fi-FI", to: "en-AU", interrupt: lookup)
 -            .font(.system(size: 18, weight: .semibold))
 +            .font(.study(18, .semibold))
              .fixedSize(horizontal: false, vertical: true)
              .padding(.trailing, 8)
++          HStack(spacing: 0) {
            Button(action: replay) {
 -            Image(systemName: "speaker.wave.2.fill").foregroundStyle(ink).font(.system(size: 16))
 +            Image(systemName: "speaker.wave.2.fill").foregroundStyle(ink).font(.study(16))
@@ -1100,6 +1152,7 @@ index 81415c1..b1e3b47 100644
                .frame(width: 44, height: 44).contentShape(.rect)
            }.accessibilityLabel(translated ? "Hide English" : "Show English")
              .help(translated ? "Hide English" : "Show English")
++          }.dynamicTypeSize(...DynamicTypeSize.xxxLarge)
          }.buttonStyle(.plain)
          if translated {
 -          Text(line.english).font(.system(size: 16))

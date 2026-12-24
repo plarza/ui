@@ -24,7 +24,7 @@ index 2063879..106caf3 100644
          .task(id: attachment.id) {
              if let l = original?.metadata.location { placeName = await Self.name(of: l) }
 diff --git a/ios/Chat/UI/ChatsView.swift b/ios/Chat/UI/ChatsView.swift
-index 8dbcc3b..4411782 100644
+index 8dbcc3b..624b2e3 100644
 --- a/ios/Chat/UI/ChatsView.swift
 +++ b/ios/Chat/UI/ChatsView.swift
 @@ -5,12 +5,13 @@ struct ChatsView: View {
@@ -228,7 +228,7 @@ index 8dbcc3b..4411782 100644
  /// Spaces as 40pt rounded squares, as on the web; tapping one shows its chats, tapping it again goes
  /// back to all. Drag one to reorder them: the order is saved for every device.
  struct SpaceStrip: View {
-+    @ScaledMetric(relativeTo: .caption2) private var name: CGFloat = 60
++    private let name: CGFloat = 64
      @Environment(AppModel.self) private var model
      @Environment(Rooms.self) private var rooms
 -    @Environment(Session.self) private var session
@@ -257,7 +257,7 @@ index 8dbcc3b..4411782 100644
 +                                    .overlay(Avatar.squircle(46).stroke(theme.fg, lineWidth: 2).scaleEffect(on ? 1 : 0.86).opacity(on ? 1 : 0))
 +                                    .animation(.spring(duration: 0.3, bounce: 0.3), value: on)
 +                                    .overlay(alignment: .bottomTrailing) { SpaceBadge(mentions: badge.mentions, unread: badge.unread) }
-+                                Text(s.name).font(.caption2.weight(on ? .semibold : .regular)).foregroundStyle(on ? theme.fg : theme.muted).lineLimit(1)
++                                Text(s.name).font(.caption2.weight(on ? .semibold : .regular)).foregroundStyle(on ? theme.fg : theme.muted).lineLimit(1).dynamicTypeSize(...DynamicTypeSize.xxxLarge)
 +                            }
 +                            .frame(width: name)
 +                            .contentShape(.rect)
@@ -335,7 +335,35 @@ index 8dbcc3b..4411782 100644
          .accessibilityElement(children: .contain)
      }
  }
-@@ -545,29 +494,22 @@ struct InviteRow: View {
+@@ -381,6 +330,7 @@ struct RowStyle: ButtonStyle {
+ }
+ 
+ struct RoomRow: View {
++    @Environment(\.dynamicTypeSize) private var textSize
+     let room: RoomSummary
+     var draft: String?
+     /// What's typed in the search: it stays full strength in the name, the rest softens.
+@@ -433,7 +383,7 @@ struct RoomRow: View {
+                 .font(.ui(size: 14.5))
+                 .foregroundStyle(room.isUnread ? theme.muted : theme.subtle)
+             }
+-            .lineLimit(1)
++            .lineLimit(textSize.isAccessibilitySize ? 2 : 1)
+         }
+         .padding(.horizontal, Spacing.margin - ChatsView.rowInset)
+         .frame(minHeight: 68)
+@@ -539,35 +489,35 @@ struct InviteRow: View {
+     @Environment(AppModel.self) private var model
+     @Environment(\.theme) private var theme
+     @State private var busy = false
++    @Environment(\.dynamicTypeSize) private var textSize
+ 
+     var body: some View {
++        // At accessibility sizes the buttons go under the name, which needs the width.
++        let large = textSize.isAccessibilitySize
++        let layout = large ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(spacing: 12))
++        layout {
+         HStack(spacing: 12) {
              // Its name says what it is: the picture is the name's, not something to read.
              Avatar(url: room.avatarURL, name: room.name, id: room.id, size: 48, square: room.isSpace).accessibilityHidden(true)
              VStack(alignment: .leading, spacing: 2) {
@@ -350,6 +378,8 @@ index 8dbcc3b..4411782 100644
 -            // Decline's disc sits close to Join; its 44pt target is the gap between them.
 -            HStack(spacing: 2) {
 -            Button {
++        }
++        HStack(spacing: 12) {
 +            Button("Decline", icon: "x") {
                  busy = true
                  Task {
@@ -368,7 +398,7 @@ index 8dbcc3b..4411782 100644
              Button {
                  busy = true
                  Task {
-@@ -584,16 +526,10 @@ struct InviteRow: View {
+@@ -584,16 +534,12 @@ struct InviteRow: View {
                      Text("Join").opacity(busy ? 0 : 1)
                      if busy { ProgressView().controlSize(.small).tint(theme.accentFg) }
                  }
@@ -383,10 +413,12 @@ index 8dbcc3b..4411782 100644
              .disabled(busy)
              .accessibilityLabel("Join \(room.name)")
 -            }
++        }
++        .padding(.leading, large ? 60 : 0)
          }
          .padding(.horizontal, Spacing.margin - ChatsView.rowInset).frame(minHeight: 68)
      }
-@@ -677,16 +613,15 @@ private struct ChatEntryView: View {
+@@ -677,16 +623,15 @@ private struct ChatEntryView: View {
  
      var body: some View {
          let r = entry.summary

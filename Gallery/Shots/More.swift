@@ -156,7 +156,7 @@ final class More: XCTestCase {
         reach("Settings, 1 tap", app.buttons["Settings"].firstMatch, bar: true)
         let space = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Mathematics' OR label BEGINSWITH 'Maths' OR label BEGINSWITH 'Lemma' OR label BEGINSWITH 'Philosophy' OR label BEGINSWITH 'Agora'")).firstMatch
         if space.exists { reach("A space's chats, 1 tap", space); space.tap(); shot("chat-space", after: 1.5); space.tap(); wait(1) }
-        room("paradoxes").press(forDuration: 1.2); shot("chat-menu", after: 1); app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.03)).tap(); wait(1)
+        room("paradoxes").press(forDuration: 1.2); shot("chat-menu", after: 1); app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.97)).tap(); wait(1)
         room("paradoxes").tap(); shot("chat-room", after: 5)
         let field = any("composer"); say("Write, 1 tap", field.exists && field.isHittable, size(field))
         field.tap(); wait(1); field.typeText("One box, then dinner"); shot("chat-typing", after: 1.2)
@@ -164,7 +164,7 @@ final class More: XCTestCase {
         say("It's sent", app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'One box, then dinner'")).firstMatch.exists); shot("chat-sent")
         app.swipeDown(velocity: .slow); wait(1)
         let words = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'rather be rich than right'")).firstMatch
-        if words.exists { words.press(forDuration: 1.2); shot("chat-message", after: 1); app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.03)).tap(); wait(1) }
+        if words.exists { words.press(forDuration: 1.2); shot("chat-message", after: 1); app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.97)).tap(); wait(1) }
         app.swipeRight(velocity: .fast); wait(1.5); if !app.buttons["Settings"].exists { app.buttons["Back"].firstMatch.tap(); wait(1.5) }
         room("general").tap(); shot("chat-pictures", after: 4)
         app.terminate(); app.launch(); _ = room("paradoxes").waitForExistence(timeout: 32); wait(2)
@@ -219,9 +219,11 @@ final class More: XCTestCase {
         for _ in 0..<12 where !app.buttons["Show translation"].exists && !app.staticTexts["Choose your reply"].exists { app.buttons["Forward"].firstMatch.tap(); wait(0.7) }
         shot("anzi-choice", after: 1)
         app.buttons["Stories"].firstMatch.tap(); shot("anzi-stories", after: 2)
-        app.staticTexts["Coffee after work"].firstMatch.tap(); _ = app.buttons["Next"].firstMatch.waitForExistence(timeout: 16); wait(1)
-        for _ in 0..<4 { app.buttons["Next"].firstMatch.tap(); wait(0.7) }
-        shot("anzi-story"); reach("Next line, 1 tap", app.buttons["Next"].firstMatch)
+        app.staticTexts["Coffee after work"].firstMatch.tap(); wait(3)
+        // Read before in the other look: from the top again.
+        if !app.buttons["Next"].exists { app.buttons["Read again"].firstMatch.tap(); wait(1) }
+        for _ in 0..<4 where app.buttons["Next"].exists { app.buttons["Next"].firstMatch.tap(); wait(0.7) }
+        shot("anzi-story"); reach("Next line, 1 tap", app.buttons[app.buttons["Next"].exists ? "Next" : "Read again"].firstMatch)
         let back = app.buttons["All stories"].exists ? app.buttons["All stories"] : app.navigationBars.buttons.firstMatch; back.tap(); shot("anzi-read", after: 1.5)
         if app.buttons["Close stories"].exists { app.buttons["Close stories"].tap() } else { app.navigationBars.buttons.firstMatch.tap() }
         wait(1.5); say("Back to the lesson where you were", app.buttons["Stories"].exists)
