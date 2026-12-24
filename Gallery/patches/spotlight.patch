@@ -1,5 +1,5 @@
 diff --git a/Sources/Spotlight/App/Bench.swift b/Sources/Spotlight/App/Bench.swift
-index f867f62..6c410ba 100644
+index f867f62..1968bde 100644
 --- a/Sources/Spotlight/App/Bench.swift
 +++ b/Sources/Spotlight/App/Bench.swift
 @@ -1,3 +1,4 @@
@@ -7,7 +7,7 @@ index f867f62..6c410ba 100644
  import AppKit
  import Carbon.HIToolbox
  import Darwin
-@@ -51,6 +52,10 @@ enum Bench {
+@@ -51,6 +52,14 @@ enum Bench {
              render(into: URL(fileURLWithPath: CommandLine.arguments[flag + 1]))
              return
          }
@@ -15,10 +15,14 @@ index f867f62..6c410ba 100644
 +            review(into: URL(fileURLWithPath: CommandLine.arguments[flag + 1]))
 +            return
 +        }
++        if let flag = CommandLine.arguments.firstIndex(of: "--drive") {
++            drive(into: URL(fileURLWithPath: CommandLine.arguments[flag + 1]))
++            return
++        }
          if let flag = CommandLine.arguments.firstIndex(of: "--showcase") {
              showcase(into: URL(fileURLWithPath: CommandLine.arguments[flag + 1]))
              return
-@@ -396,6 +401,52 @@ enum Bench {
+@@ -396,6 +405,112 @@ enum Bench {
          panel.orderOut(nil)
      }
  
@@ -47,6 +51,66 @@ index f867f62..6c410ba 100644
 +        model.reset(to: [RootScreen.shared, SampleClips()]); model.search(select: .first); shot("clipboard")
 +        model.reset(to: [RootScreen.shared, EmojiScreen()]); model.search(select: .first); CLI.wait(upTo: 4) { model.pending == nil }; shot("emoji")
 +        model.reset(to: [RootScreen.shared, SettingsScreen()]); model.search(select: .first); shot("settings")
++        panel.orderOut(nil)
++    }
++
++    /// Presses every new button and key in a panel off every display. The events are made here and handed to the
++    /// panel itself: nothing goes through the Mac's pointer or keyboard, and no window becomes key.
++    private static func drive(into folder: URL) {
++        let front = NSWorkspace.shared.frontmostApplication?.processIdentifier, pointer = NSEvent.mouseLocation
++        let (model, panel, shot) = offscreen(into: folder)
++        guard let launcher = panel as? LauncherPanel else { return }
++        launcher.takesKeys = false
++        func settle() { for _ in 0..<6 { draw(panel); RunLoop.main.run(until: Date().addingTimeInterval(0.05)) } }
++        func say(_ what: String, _ works: Bool, _ more: String = "") { print("USE | \(what) | \(works ? "works" : "FAILS") | \(more)") }
++        /// From the panel's top left, in its glass.
++        func click(_ x: CGFloat, _ y: CGFloat) {
++            let at = NSPoint(x: LauncherModel.margin + x, y: panel.frame.height - LauncherModel.margin - y)
++            for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
++                guard let event = NSEvent.mouseEvent(with: type, location: at, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
++                                                     windowNumber: panel.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0) else { return }
++                panel.sendEvent(event); RunLoop.main.run(until: Date().addingTimeInterval(0.02))
++            }
++            settle()
++        }
++        func press(_ key: Int, _ flags: NSEvent.ModifierFlags = []) {
++            guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime,
++                                               windowNumber: panel.windowNumber, context: nil, characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: UInt16(key)) else { return }
++            if !model.handle(event) { panel.sendEvent(event) }
++            settle()
++        }
++        func open(_ screens: [Screen], _ query: String = "") {
++            model.reset(to: screens); if !query.isEmpty { model.setQuery(query) }
++            CLI.wait(upTo: 8) { model.pending == nil }; model.search(select: .first); CLI.wait(upTo: 8) { model.pending == nil }; settle()
++        }
++        let row = LauncherModel.fieldHeight / 2, right = LauncherView.width - 34
++        // Actions is the system's menu, which would come up on screen: that it was asked for is what counts here.
++        var asked = 0
++        model.onShowActions = { asked += 1 }
++        // The pointer.
++        open([RootScreen.shared, SampleClips()])
++        let chips = LauncherModel.fieldHeight + 1 + LauncherModel.chipsHeight / 2
++        click(80, chips); say("Click a filter", model.filter == "Text", model.filter ?? "none"); shot("filter")
++        click(30, chips); say("Click All", model.filter == nil || model.filter == "All", model.filter ?? "none")
++        click(right, row); say("Click Actions", asked == 1)
++        click(30, row); say("Click Back", model.levels.count == 1, "\(model.levels.count) deep")
++        open([RootScreen.shared, SettingsScreen()])
++        click(200, LauncherModel.fieldHeight + 1 + 12 + LauncherModel.rowHeight / 2); say("Click a setting", model.levels.count == 3, "\(model.levels.count) deep")
++        // The keyboard.
++        open([RootScreen.shared, SampleClips()])
++        press(kVK_DownArrow); say("Down arrow", model.selection == 1); shot("selected")
++        press(kVK_UpArrow); say("Up arrow", model.selection == 0)
++        press(kVK_Tab); say("Tab, the next filter", model.filter == "Text", model.filter ?? "none")
++        press(kVK_Tab, .shift); say("Shift Tab, the one before", model.filter == nil || model.filter == "All", model.filter ?? "none")
++        press(kVK_ANSI_K, .command); say("Command K, actions", asked == 2)
++        press(kVK_Escape); say("Escape goes back one", model.levels.count == 1)
++        open([RootScreen.shared, SettingsScreen(), SampleClips()])
++        press(kVK_Escape, .command); say("Command Escape, all the way", model.levels.count == 1)
++        press(kVK_ANSI_Comma, .command); say("Command comma, settings", model.levels.count == 2)
++        open([RootScreen.shared], "define serendipity"); shot("definition")
++        press(kVK_Return); say("Return opens the definition", model.levels.count == 2, "\(model.levels.count) deep, on \(model.selected?.title ?? "nothing")")
++        say("Never the key window, never the active app", !panel.isKeyWindow && !NSApp.isActive, "key \(panel.isKeyWindow), active \(NSApp.isActive)")
++        print("NOTE | front app \(NSWorkspace.shared.frontmostApplication?.processIdentifier == front ? "the same" : "changed by someone") | pointer \(NSEvent.mouseLocation == pointer ? "still" : "moved by someone")")
 +        panel.orderOut(nil)
 +    }
 +
@@ -84,8 +148,59 @@ index 05a0857..eb43861 100644
          try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
          return url
      }()
+diff --git a/Sources/Spotlight/Launcher/Item.swift b/Sources/Spotlight/Launcher/Item.swift
+index 8d15e1d..a566a8b 100644
+--- a/Sources/Spotlight/Launcher/Item.swift
++++ b/Sources/Spotlight/Launcher/Item.swift
+@@ -55,6 +55,18 @@ struct Answer {
+     var detail: String = ""
+     var label: String = ""
+     var color: NSColor?
++    /// Words to read, so up to three smaller lines rather than one big one.
++    var reads = false
++
++    static let readingSize: CGFloat = 22
++    static let detailLine: CGFloat = 18
++    /// As tall as its words need.
++    var height: CGFloat {
++        guard reads else { return LauncherModel.answerHeight }
++        let font = NSFont.systemFont(ofSize: Self.readingSize, weight: .medium), line = NSLayoutManager().defaultLineHeight(for: font)
++        let words = (value as NSString).boundingRect(with: NSSize(width: 576, height: 1000), options: .usesLineFragmentOrigin, attributes: [.font: font])
++        return max(LauncherModel.answerHeight, (min(3, (words.height / line).rounded()) * line).rounded(.up) + Self.detailLine + 20)
++    }
+ }
+ 
+ struct Item: Identifiable {
+diff --git a/Sources/Spotlight/Launcher/Items.swift b/Sources/Spotlight/Launcher/Items.swift
+index 96b3f8a..2787711 100644
+--- a/Sources/Spotlight/Launcher/Items.swift
++++ b/Sources/Spotlight/Launcher/Items.swift
+@@ -249,7 +249,7 @@ enum Items {
+             LauncherAction("Show Definition", symbol: "character.book.closed") { .push(DefinitionScreen(word: entry.word)) },
+             LauncherAction("Copy Definition", symbol: "doc.on.doc", key: .command(kVK_Return)) { Paste.copy(entry.raw); return .close },
+             LauncherAction("Open in Dictionary", symbol: "book", key: .command(kVK_ANSI_D)) { Definitions.openInDictionary(entry.word); return .close },
+-        ], learns: false, answer: Answer(value: entry.word + "  —  " + entry.summary, detail: detail.isEmpty ? "Definition" : detail, label: "Dictionary"),
++        ], learns: false, answer: Answer(value: entry.word + "  —  " + entry.summary, detail: detail.isEmpty ? "Definition" : detail, label: "Dictionary", reads: true),
+            preview: .definition(entry))
+     }
+ 
+diff --git a/Sources/Spotlight/Launcher/Launcher.swift b/Sources/Spotlight/Launcher/Launcher.swift
+index d4e11e7..f343cca 100644
+--- a/Sources/Spotlight/Launcher/Launcher.swift
++++ b/Sources/Spotlight/Launcher/Launcher.swift
+@@ -226,7 +226,9 @@ final class LauncherPanel: NSPanel {
+         contentView = host
+     }
+ 
+-    override var canBecomeKey: Bool { true }
++    /// Off while a test presses its buttons: a click would hand it the Mac's keyboard.
++    var takesKeys = true
++    override var canBecomeKey: Bool { takesKeys }
+     override var canBecomeMain: Bool { false }
+ 
+     /// Where macOS's Spotlight sits: a little under a quarter of the way down the
 diff --git a/Sources/Spotlight/Launcher/LauncherModel.swift b/Sources/Spotlight/Launcher/LauncherModel.swift
-index d47fbd7..604cf0d 100644
+index d47fbd7..4359c8b 100644
 --- a/Sources/Spotlight/Launcher/LauncherModel.swift
 +++ b/Sources/Spotlight/Launcher/LauncherModel.swift
 @@ -224,7 +224,7 @@ import SwiftUI
@@ -97,8 +212,17 @@ index d47fbd7..604cf0d 100644
      static let headerHeight: CGFloat = 26
      static let chipsHeight: CGFloat = 42
      static let maxContent: CGFloat = 460
+@@ -247,7 +247,7 @@ import SwiftUI
+             var content: CGFloat = 12
+             for section in sections {
+                 if section.title != nil { content += headerHeight }
+-                for item in section.items { content += item.answer != nil ? answerHeight : rowHeight }
++                for item in section.items { content += item.answer?.height ?? rowHeight }
+                 if content >= maxContent { break }
+             }
+             return min(content, maxContent)
 diff --git a/Sources/Spotlight/Launcher/LauncherView.swift b/Sources/Spotlight/Launcher/LauncherView.swift
-index fe135b9..13e6951 100644
+index fe135b9..b0915c8 100644
 --- a/Sources/Spotlight/Launcher/LauncherView.swift
 +++ b/Sources/Spotlight/Launcher/LauncherView.swift
 @@ -39,12 +39,16 @@ struct LauncherView: View {
@@ -209,6 +333,15 @@ index fe135b9..13e6951 100644
                          }
                      }
                  }
+@@ -204,7 +210,7 @@ private struct ResultList: View {
+         for section in sections {
+             if section.title != nil { top += LauncherModel.headerHeight }
+             for item in section.items {
+-                let height = item.answer != nil ? LauncherModel.answerHeight : LauncherModel.rowHeight
++                let height = item.answer?.height ?? LauncherModel.rowHeight
+                 if y >= top, y < top + height { return index }
+                 top += height
+                 index += 1
 @@ -240,7 +246,7 @@ struct ResultRow: View {
                  if !item.subtitle.isEmpty {
                      Text(item.subtitle)
@@ -232,7 +365,7 @@ index fe135b9..13e6951 100644
          .frame(height: LauncherModel.rowHeight)
          .background {
 -            if isSelected { RoundedRectangle(cornerRadius: 10, style: .continuous).fill(.primary.opacity(0.08)) }
-+            if isSelected { RoundedRectangle(cornerRadius: 10, style: .continuous).fill(.primary.opacity(0.1)) }
++            if isSelected { RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.primary.opacity(0.125)) }
          }
      }
  }
@@ -241,9 +374,11 @@ index fe135b9..13e6951 100644
              VStack(alignment: .leading, spacing: 2) {
                  Text(answer.value)
 -                    .font(.system(size: 22, weight: .medium))
-+                    .font(.system(size: 28, weight: .semibold))
-                     .lineLimit(1)
-                     .minimumScaleFactor(0.5)
+-                    .lineLimit(1)
+-                    .minimumScaleFactor(0.5)
++                    .font(answer.reads ? .system(size: Answer.readingSize, weight: .medium) : .system(size: 28, weight: .semibold))
++                    .lineLimit(answer.reads ? 3 : 1)
++                    .minimumScaleFactor(answer.reads ? 1 : 0.5)
                      .textSelection(.enabled)
                  if !answer.detail.isEmpty {
                      Text(answer.detail)
@@ -254,12 +389,15 @@ index fe135b9..13e6951 100644
                          .lineLimit(1)
                          .truncationMode(.tail)
                  }
-@@ -303,7 +309,7 @@ private struct AnswerRow: View {
+@@ -301,9 +307,9 @@ private struct AnswerRow: View {
+             Spacer(minLength: 8)
+         }
          .padding(.horizontal, 10)
-         .frame(height: LauncherModel.answerHeight)
+-        .frame(height: LauncherModel.answerHeight)
++        .frame(height: answer.height)
          .background {
 -            if isSelected { RoundedRectangle(cornerRadius: 10, style: .continuous).fill(.primary.opacity(0.08)) }
-+            if isSelected { RoundedRectangle(cornerRadius: 10, style: .continuous).fill(.primary.opacity(0.1)) }
++            if isSelected { RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.primary.opacity(0.125)) }
          }
      }
  }
@@ -272,6 +410,15 @@ index fe135b9..13e6951 100644
                                  .padding(.horizontal, 10).padding(.top, 6)
                          } else if sectionIndex > 0 {
                              Divider().padding(.horizontal, 10).padding(.vertical, 6).opacity(0.6)
+@@ -412,7 +418,7 @@ private struct GridCell: View {
+         }
+         .frame(maxWidth: .infinity)
+         .background {
+-            RoundedRectangle(cornerRadius: 12, style: .continuous).fill(isSelected ? AnyShapeStyle(.primary.opacity(0.12)) : AnyShapeStyle(.clear))
++            RoundedRectangle(cornerRadius: 12, style: .continuous).fill(isSelected ? AnyShapeStyle(Color.primary.opacity(0.125)) : AnyShapeStyle(.clear))
+         }
+         .help(item.title)
+     }
 @@ -504,7 +510,7 @@ private struct PreviewPane: View {
                  Divider().opacity(0.5)
                  Text(item.subtitle)
