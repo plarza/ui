@@ -71,13 +71,13 @@ public enum SignInProblem: Error, Equatable, Sendable {
 
     // MARK: Launch
 
-    /// Reads who was signed in. Returns without waiting for the network; the profile is brought up to date after.
-    /// Call again once the device is unlocked if the state is still `unknown`.
     private nonisolated static let invented: Profile? = ProcessInfo.processInfo.environment["SAMPLE_ACCOUNT"].map {
         let p = $0.split(separator: "|").map(String.init)
         return p.count == 3 ? Profile(name: p[0], handle: p[1], identity: p[2]) : .sample
     }
 
+    /// Reads who was signed in. Returns without waiting for the network; the profile is brought up to date after.
+    /// Call again once the device is unlocked if the state is still `unknown`.
     public func configure(_ app: AzaApp) async {
         self.app = app
         if Self.invented != nil { return }

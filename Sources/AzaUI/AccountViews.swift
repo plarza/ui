@@ -82,6 +82,7 @@ public struct ProfileButton: View {
         Button(action: action) {
             if let p = account.profile, !p.isSample { Avatar(name: p.name, id: p.identity ?? p.name, picture: p.picture, size: 36) } else { Image(systemName: "person.crop.circle") }
         }
+        .tint(.primary) // an account is no action of the screen: the accent is for those
         .accessibilityLabel("Profile").accessibilityIdentifier("profile")
     }
 }
