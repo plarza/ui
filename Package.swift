@@ -27,6 +27,15 @@ let package = Package(
     ],
     dependencies: [azaKit],
     targets: [
+        .target(name: "AzaTokens", swiftSettings: [.enableUpcomingFeature("NonisolatedNonsendingByDefault")]),
+        .target(
+            name: "AzaAccount", dependencies: [.product(name: "AzaKit", package: protocolIdentity)],
+            swiftSettings: [.enableUpcomingFeature("NonisolatedNonsendingByDefault")]
+        ),
+        .testTarget(
+            name: "CoreTests", dependencies: ["AzaTokens", "AzaAccount", .product(name: "AzaKit", package: protocolIdentity)],
+            path: "tests/CoreTests"
+        ),
         .testTarget(
             name: "AccountTests", dependencies: ["AzaUI", .product(name: "AzaKit", package: protocolIdentity)],
             path: "tests/AccountTests", swiftSettings: settings
