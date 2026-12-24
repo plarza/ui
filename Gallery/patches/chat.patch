@@ -664,7 +664,7 @@ index 24af25b..368d3ba 100644
                  switch page {
                  case .edit: EditRoomPage(roomId: roomId, can: can)
 diff --git a/ios/Chat/UI/RoomScreen.swift b/ios/Chat/UI/RoomScreen.swift
-index 941d09f..77eeea5 100644
+index 941d09f..0c9b40d 100644
 --- a/ios/Chat/UI/RoomScreen.swift
 +++ b/ios/Chat/UI/RoomScreen.swift
 @@ -60,7 +60,6 @@ struct RoomScreen: View {
@@ -764,8 +764,8 @@ index 941d09f..77eeea5 100644
          .scrollPosition($position)
          // Tapping the conversation puts the keyboard away.
          .simultaneousGesture(TapGesture().onEnded { UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil) })
-+        // A name and a line under it have to be read over moving words: the soft edge left both showing.
-+        .scrollEdgeEffectStyle(.hard, for: .top)
++        // The room's name and the field's hint have to be read over moving words: the soft edge left both showing.
++        .scrollEdgeEffectStyle(.hard, for: [.top, .bottom])
          .defaultScrollAnchor(onPresent == nil ? .bottom : .center, for: .initialOffset)
          .defaultScrollAnchor(.bottom, for: .alignment)
          .defaultScrollAnchor(onPresent == nil && nearBottom && !dragging && destination == nil && jump == nil ? .bottom : nil, for: .sizeChanges)

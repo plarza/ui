@@ -98,7 +98,7 @@ index d47fbd7..604cf0d 100644
      static let chipsHeight: CGFloat = 42
      static let maxContent: CGFloat = 460
 diff --git a/Sources/Spotlight/Launcher/LauncherView.swift b/Sources/Spotlight/Launcher/LauncherView.swift
-index fe135b9..bc7aaa1 100644
+index fe135b9..13e6951 100644
 --- a/Sources/Spotlight/Launcher/LauncherView.swift
 +++ b/Sources/Spotlight/Launcher/LauncherView.swift
 @@ -39,12 +39,16 @@ struct LauncherView: View {
@@ -167,7 +167,7 @@ index fe135b9..bc7aaa1 100644
 +                        Text(filter)
 +                            .font(.system(size: 13, weight: chosen ? .semibold : .regular))
 +                            .foregroundStyle(.primary.opacity(chosen ? 1 : 0.7))
-+                            .padding(.horizontal, 12)
++                            .padding(.horizontal, 10.5)
 +                            .frame(height: 28)
 +                            .background(Capsule().fill(.primary.opacity(chosen ? 0.16 : 0.06)))
 +                            .contentShape(Capsule())
@@ -186,17 +186,19 @@ index fe135b9..bc7aaa1 100644
      }
  }
  
-@@ -153,8 +156,8 @@ private struct ResultList: View {
+@@ -153,9 +156,9 @@ private struct ResultList: View {
                      ForEach(Array(model.sections.enumerated()), id: \.offset) { sectionIndex, section in
                          if let title = section.title {
                              Text(title)
 -                                .font(.system(size: 11.5, weight: .semibold))
 -                                .foregroundStyle(.secondary)
+-                                .padding(.horizontal, 12)
 +                                .font(.system(size: 12, weight: .semibold))
 +                                .foregroundStyle(.primary.opacity(0.7))
-                                 .padding(.horizontal, 12)
++                                .padding(.horizontal, 10.5)
                                  .frame(height: LauncherModel.headerHeight, alignment: .bottomLeading)
                          }
+                         ForEach(Array(section.items.enumerated()), id: \.offset) { itemIndex, item in
 @@ -170,6 +173,9 @@ private struct ResultList: View {
                              .id(index)
                              .contentShape(Rectangle())
