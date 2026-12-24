@@ -12,7 +12,7 @@ final class More: XCTestCase {
     private func wait(_ s: Double) { RunLoop.current.run(until: .now + s) }
     private func shot(_ name: String, after: Double = 1) {
         wait(after)
-        let file = name.replacingOccurrences(of: "-", with: new ? "next-" : "-today-") + "-\(look)" + (env["TEXT"] == nil ? "" : "-large") + ".png"
+        let file = name.replacingOccurrences(of: "-", with: new ? "next-" : "-today-") + "-\(look)" + (env["SUFFIX"] ?? (env["TEXT"] == nil ? "" : "-large")) + ".png"
         try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(filePath: env["SHOTS"]!).appending(path: file))
     }
     private func say(_ action: String, _ ok: Bool, _ note: String = "") { guard new else { return }; print("USE | \(action) | \(ok ? "works" : "FAILED") | \(note)"); XCTAssertTrue(ok, action) }
@@ -159,7 +159,7 @@ final class More: XCTestCase {
         room("paradoxes").press(forDuration: 1.2); shot("chat-menu", after: 1); app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.97)).tap(); wait(1)
         room("paradoxes").tap(); shot("chat-room", after: 5)
         let field = any("composer"); say("Write, 1 tap", field.exists && field.isHittable, size(field))
-        field.tap(); wait(1); app.typeText("One box, then dinner"); shot("chat-typing", after: 1.2)
+        field.tap(); if !app.keyboards.firstMatch.waitForExistence(timeout: 4) { field.tap(); wait(2) }; app.typeText("One box, then dinner"); shot("chat-typing", after: 1.2)
         reach("Send, 1 tap", app.buttons["Send"].firstMatch); app.buttons["Send"].firstMatch.tap(); wait(2)
         say("It's sent", app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'One box, then dinner'")).firstMatch.exists); shot("chat-sent")
         app.swipeDown(velocity: .slow); wait(1)
@@ -259,6 +259,22 @@ final class More: XCTestCase {
         reach("Settings, 1 tap", app.buttons["Settings"].firstMatch); app.buttons["Settings"].firstMatch.tap(); shot("browser-settings", after: 2)
         for _ in 0..<4 { app.swipeUp(velocity: .fast) }; shot("browser-settingsend", after: 1)
         app.buttons["History"].firstMatch.tap(); shot("browser-history", after: 2.5)
+    }
+
+    /// Each app's first screen, as it was left, for a text size or Increase Contrast ($SUFFIX names the pictures).
+    func testLook() {
+        let own: [(String, String, [String: String], [String])] = [
+            ("read", "network.aza.read", ["READ_LIBRARY": env["LIBRARY"]! + "/readlib-look", "READ_ADD": env["LIBRARY"]! + "/books"], []),
+            ("chat", "network.aza.chat", [:], ["-login.server", "http://127.0.0.1:18108", "-mode", look]),
+            ("anzi", "network.aza.anzi", [:], ["-conversation.quiet", "YES", "-study.rotate", "NO"]),
+            ("browser", "network.aza.browser", [:], []),
+            ("timeline", "network.aza.timeline", ["TIMELINE_MOCK": "1"], []),
+            ("mail", "network.aza.mail", [:], ["-MAIL_SERVER", "http://127.0.0.1:18787", "-MAIL_TOKEN", "showcase", "-MAIL_DB", "shots-\(UUID().uuidString.prefix(6)).db"]),
+            ("aza", "network.aza.id", ["AZA_DEMO": "1", "AZA_NODE": "http://127.0.0.1:18101", "AZA_DETAILS": env["LIBRARY"]! + "/details"], []),
+        ]
+        for (name, bundle, environment, arguments) in own {
+            start(bundle, environment, arguments); shot(name + "-first", after: name == "read" ? 14 : 9); app.terminate()
+        }
     }
 
     // MARK: AzaUI's own screens
