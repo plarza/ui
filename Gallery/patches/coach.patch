@@ -10,46 +10,6 @@ index 3722cae..8b18ede 100644
          .task {
              #if DEBUG
              if Sample.requested {
-diff --git a/Coach/Model/Rack.swift b/Coach/Model/Rack.swift
-index a33e6c0..8350271 100644
---- a/Coach/Model/Rack.swift
-+++ b/Coach/Model/Rack.swift
-@@ -29,8 +29,34 @@ nonisolated enum Rack {
-         let low, high, rest: Int
-         let unilateral: Bool
-         let loads: [Double]
-+        /// The plates to put on, biggest first: a side for a bar, in all for a belt. From one pair each of 20, 15, 10, 5 and 2.5 kg.
-+        func plates(_ kg: Double) -> [Double]? {
-+            let sizes = [20, 15, 10, 5, 2.5], each: Int, want: Double
-+            switch gear {
-+            case "Bar": (each, want) = (1, (kg - 20) / 2)
-+            case "Ez": (each, want) = (1, (kg - 6.6) / 2)
-+            case "Belt": (each, want) = (2, kg)
-+            default: return nil
-+            }
-+            guard want > 0.01 else { return [] }
-+            var best: [Double]?
-+            func fill(_ left: Double, _ from: Int, _ on: [Double]) {
-+                if abs(left) < 0.06 { if on.count < best?.count ?? .max { best = on }; return }
-+                guard left > 0, from < sizes.count else { return }
-+                for n in stride(from: each, through: 0, by: -1) { fill(left - Double(n) * sizes[from], from + 1, on + Array(repeating: sizes[from], count: n)) }
-+            }
-+            fill(want, 0, [])
-+            return best
-+        }
-+        func platesText(_ kg: Double) -> String? {
-+            guard let p = plates(kg) else { return nil }
-+            if p.isEmpty { return gear == "Belt" ? nil : "Empty bar" }
-+            return p.map { $0.formatted() }.joined(separator: " + ") + (gear == "Belt" ? "" : " a side")
-+        }
-+        /// The next weight up or down that can be loaded.
-+        func step(_ kg: Double, up: Bool) -> Double { (up ? loads.filter { $0 > kg + 0.01 }.min() : loads.filter { $0 < kg - 0.01 }.max()) ?? kg }
-         @MainActor func label(_ kg: Double) -> String {
--            if gear == "Body" || (gear == "Belt" && kg == 0) { return "Bodyweight" }
-+            if gear == "Body" || kg == 0 { return "Bodyweight" }
-             return (gear == "Belt" ? "+" : "") + Units.text(kg) + (gear == "Hand" && !unilateral ? " each" : "")
-         }
- 
 diff --git a/Coach/UI/ActivitiesView.swift b/Coach/UI/ActivitiesView.swift
 index 667f07b..97065f4 100644
 --- a/Coach/UI/ActivitiesView.swift
@@ -115,7 +75,7 @@ index bf11f01..0f63bd7 100644
          .onOpenURL { url in
              // UI tests share one launch; this goes back to today on Home.
 diff --git a/Coach/UI/Components.swift b/Coach/UI/Components.swift
-index 9945e8c..d1ca549 100644
+index 9945e8c..3bd8c21 100644
 --- a/Coach/UI/Components.swift
 +++ b/Coach/UI/Components.swift
 @@ -2,14 +2,15 @@ import AzaUI
@@ -161,9 +121,12 @@ index 9945e8c..d1ca549 100644
 -        .buttonStyle(.glassProminent)
 -        .tint(accent)
 -        .foregroundStyle(onAccent)
--    }
--}
--
++        Button(action: action) { Text(title).fontWeight(.semibold).foregroundStyle(onAccent) }
++            .buttonStyle(.glassProminent).controlSize(.extraLarge).buttonSizing(.flexible)
++            .tint(accent)
+     }
+ }
+ 
 -/// A glass circle with a symbol that keeps its shape when pressed. Tests find it by its symbol name.
 -struct CircleButton: View {
 -    let symbol: String
@@ -184,12 +147,9 @@ index 9945e8c..d1ca549 100644
 -        .glassEffect(.regular.interactive(), in: .circle)
 -        .accessibilityLabel(label)
 -        .accessibilityIdentifier(symbol)
-+        Button(action: action) { Text(title).fontWeight(.semibold).foregroundStyle(onAccent) }
-+            .buttonStyle(.glassProminent).controlSize(.extraLarge).buttonSizing(.flexible)
-+            .tint(accent)
-     }
- }
- 
+-    }
+-}
+-
 -/// Rows of a settings-like page on one glass card.
 +/// Rows of a page on one solid card, as a grouped list draws them.
  struct Card<Content: View>: View {
@@ -212,7 +172,7 @@ index 9945e8c..d1ca549 100644
  /// Label on the left, control on the right, divider below.
  struct FormRow<Content: View>: View {
      let label: String
-@@ -146,7 +122,7 @@ struct TokenLabel<Content: View>: View {
+@@ -146,10 +122,22 @@ struct TokenLabel<Content: View>: View {
  
      var body: some View {
          content
@@ -221,6 +181,21 @@ index 9945e8c..d1ca549 100644
              .padding(.horizontal, 12).padding(.vertical, 5)
              .background(Capsule().fill(fill))
              .foregroundStyle(accent)
+             .frame(minWidth: 44, minHeight: 44).contentShape(.rect)
+     }
+ }
++
++/// What it is, and its number at the end of the row; under it once the text is too large for one line.
++struct Beside<Name: View, Value: View>: View {
++    @ViewBuilder let name: Name
++    @ViewBuilder let value: Value
++    @Environment(\.dynamicTypeSize) private var size
++
++    var body: some View {
++        if size.isAccessibilitySize { VStack(alignment: .leading, spacing: 4) { name; value } }
++        else { HStack(spacing: 0) { name; Spacer(minLength: 8); value } }
++    }
++}
 diff --git a/Coach/UI/Days.swift b/Coach/UI/Days.swift
 index 960cf06..d2f80b7 100644
 --- a/Coach/UI/Days.swift
@@ -254,14 +229,10 @@ index 960cf06..d2f80b7 100644
      static func liftHex(_ name: String) -> String {
          colors[[1, 5, 6, 7, 0, 2][abs(name.hashValueStable) % 6]]
 diff --git a/Coach/UI/HomeView.swift b/Coach/UI/HomeView.swift
-index e987f08..af6c5f9 100644
+index e987f08..9e28f33 100644
 --- a/Coach/UI/HomeView.swift
 +++ b/Coach/UI/HomeView.swift
-@@ -5,14 +5,12 @@ import SwiftUI
- /// The chosen day: a big title for each session and run on it, with the week and Profile above.
- struct HomeView: View {
-     @Environment(\.modelContext) private var context
-+    @Environment(\.dynamicTypeSize) private var textSize
+@@ -8,11 +8,8 @@ struct HomeView: View {
      @Query(sort: \Session.order) private var sessions: [Session]
      @Query(filter: #Predicate<Workout> { $0.end == nil }) private var open: [Workout]
      @Query(sort: \Workout.start) private var workouts: [Workout]
@@ -273,7 +244,7 @@ index e987f08..af6c5f9 100644
      @State private var run: WorkoutRun?
      @State private var showCalendar = false
      @State private var startError: String?
-@@ -27,11 +25,6 @@ struct HomeView: View {
+@@ -27,11 +24,6 @@ struct HomeView: View {
          Days.items(on: date, sessions: sessions, workouts: workouts, data: data)
      }
  
@@ -285,7 +256,7 @@ index e987f08..af6c5f9 100644
      private func start(_ session: Session, resume: Workout?) {
          do { run = try WorkoutRun(session: session, context: context, resume: resume, alerts: !screenshotting) }
          catch { startError = error.localizedDescription }
-@@ -53,77 +46,44 @@ struct HomeView: View {
+@@ -53,77 +45,44 @@ struct HomeView: View {
          let items = week[day - 1].filter { item in
              !Calendar.current.isDateInToday(date) || item.session == nil || item.session == pending
          }
@@ -340,9 +311,9 @@ index e987f08..af6c5f9 100644
 +                if items.isEmpty { rest } else { content(items) }
 +            }
 +            .listStyle(.insetGrouped)
-+            .listSectionSpacing(.compact)
++            .listSectionSpacing(8)
++            .environment(\.defaultMinListRowHeight, 52)
 +            .contentMargins(.top, 8, for: .scrollContent)
-+            .scrollEdgeEffectStyle(.hard, for: .bottom)
 +            .navigationTitle(title)
 +            .toolbarTitleDisplayMode(.inlineLarge)
 +            .toolbar {
@@ -357,7 +328,7 @@ index e987f08..af6c5f9 100644
 -                Spacer(minLength: 0)
 -
 +                ToolbarSpacer(.fixed, placement: .topBarTrailing)
-+                ToolbarItem(placement: .topBarTrailing) { ProfileButton { nav.showProfile = true } }.sharedBackgroundVisibility(.hidden)
++                ToolbarItem(placement: .topBarTrailing) { ProfileButton { nav.showProfile = true }.environment(\.accent, .primary) }.sharedBackgroundVisibility(.hidden)
 +            }
 +            .safeAreaBar(edge: .bottom) {
                  Group {
@@ -370,7 +341,7 @@ index e987f08..af6c5f9 100644
                      }
                  }
 -                .transition(.blurReplace.combined(with: .scale(0.9)))
-+                .scenePadding(.horizontal).padding(.top, 16)
++                .scenePadding(.horizontal).padding(.top, 8)
              }
 -            .padding(.horizontal, 20)
 -            .padding(.bottom, 8)
@@ -389,7 +360,7 @@ index e987f08..af6c5f9 100644
          .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged).receive(on: RunLoop.main)) { _ in
              // Past midnight, this week's chosen day is still yesterday's; move it on with the clock.
              if self.week == 0 { nav.day = Weekday.today }
-@@ -135,7 +95,7 @@ struct HomeView: View {
+@@ -135,7 +94,7 @@ struct HomeView: View {
              }
              .navigationTransition(.zoom(sourceID: "week", in: zoom))
          }
@@ -398,7 +369,7 @@ index e987f08..af6c5f9 100644
          .onAppear {
              guard !resumed else { return }
              resumed = true
-@@ -157,126 +117,124 @@ struct HomeView: View {
+@@ -157,126 +116,112 @@ struct HomeView: View {
          #endif
      }
  
@@ -548,8 +519,8 @@ index e987f08..af6c5f9 100644
 +                    if let first = sets.first {
 +                        Group {
 +                            // A lift opens its history: from the plan, not three screens away.
-+                            if let history = history(of: first.name) { NavigationLink(value: history) { liftLine(first, sets.count, next: ex.uid == lifts.first?.uid) } }
-+                            else { liftLine(first, sets.count, next: ex.uid == lifts.first?.uid) }
++                            if let history = history(of: first.name) { NavigationLink(value: history) { liftLine(first, sets.count) } }
++                            else { liftLine(first, sets.count).accessibilityElement(children: .combine) }
                          }
 +                        .accessibilityIdentifier("lift.\(first.name)")
                      }
@@ -569,30 +540,18 @@ index e987f08..af6c5f9 100644
 +        return nil
 +    }
 +
-+    /// A lift and what to load. The one you start with has the plates and last time's numbers too.
-+    private func liftLine(_ a: Prescription, _ sets: Int, next: Bool) -> some View {
-+        let m = Rack.catalog[a.name], last = next ? WorkoutRun.last(a.name, set: 0, in: context) : nil
-+        let count = "\(sets) \(sets == 1 ? "set" : "sets")"
-+        return HStack(spacing: 12) {
-+            LiftIcon(name: a.name, size: next && !textSize.isAccessibilitySize ? 72 : 40)
-+            if next {
-+                VStack(alignment: .leading, spacing: 4) {
++    /// A lift and what to load. Plates and last time's numbers are on the set's own screen.
++    private func liftLine(_ a: Prescription, _ sets: Int) -> some View {
++        HStack(spacing: 12) {
++            LiftIcon(name: a.name, size: 40)
++            Beside {
++                VStack(alignment: .leading, spacing: 0) {
 +                    Text(a.name).font(.headline)
-+                    Text(a.label).font(.title.bold())
-+                    Text([count, m?.platesText(a.kg)].compactMap { $0 }.joined(separator: " · ")).font(.subheadline).foregroundStyle(.secondary)
-+                    if let last { Text("Last time \(last.loadLabel) × \(last.reps)").font(.subheadline).foregroundStyle(.secondary) }
++                    Text("\(sets) \(sets == 1 ? "set" : "sets")").font(.subheadline).foregroundStyle(.secondary)
 +                }
-+            } else {
-+                Beside {
-+                    VStack(alignment: .leading, spacing: 2) {
-+                        Text(a.name).font(.headline)
-+                        Text(count).font(.subheadline).foregroundStyle(.secondary)
-+                    }
-+                } value: { Text(a.label).font(.headline).fixedSize() }
-+            }
++            } value: { Text(a.label).font(.headline).fixedSize() }
 +        }
 +        .monospacedDigit()
-+        .padding(.vertical, 4)
 +    }
 +
      /// A session you lifted: each lift with its best set.
@@ -607,13 +566,13 @@ index e987f08..af6c5f9 100644
 -                HStack(spacing: 14) {
 -                    LiftIcon(name: lift.name, recorded: lift.sets.first?.slug, size: 36).foregroundStyle(accent)
 -                    VStack(alignment: .leading, spacing: 3) {
-+                HStack(spacing: 12) {
++                let line = HStack(spacing: 12) {
 +                    LiftIcon(name: lift.name, recorded: lift.sets.first?.slug, size: 40)
-+                    VStack(alignment: .leading, spacing: 2) {
++                    VStack(alignment: .leading, spacing: 0) {
                          Text(lift.name).font(.headline)
                          if let best {
                              Text("\(count) \(count == 1 ? "set" : "sets") · best \(best.loadLabel) × \(best.reps)")
-@@ -286,22 +244,14 @@ struct HomeView: View {
+@@ -286,22 +231,14 @@ struct HomeView: View {
                          }
                      }
                  }
@@ -622,7 +581,7 @@ index e987f08..af6c5f9 100644
 -                .overlay(alignment: .bottom) {
 -                    if i < lifts.count - 1 { Divider().opacity(0.6) }
 -                }
-+                .padding(.vertical, 4)
++                if let history = history(of: lift.name) { NavigationLink(value: history) { line } } else { line }
              }
          }
      }
@@ -640,23 +599,11 @@ index e987f08..af6c5f9 100644
          }
      }
  
-@@ -316,59 +266,81 @@ struct HomeView: View {
+@@ -316,59 +253,68 @@ struct HomeView: View {
      }
  }
  
 -/// One run on a day that also has a lift.
-+/// What it is, and its number at the end of the row; under it once the text is too large for one line.
-+private struct Beside<Name: View, Value: View>: View {
-+    @ViewBuilder let name: Name
-+    @ViewBuilder let value: Value
-+    @Environment(\.dynamicTypeSize) private var size
-+
-+    var body: some View {
-+        if size.isAccessibilitySize { VStack(alignment: .leading, spacing: 4) { name; value } }
-+        else { HStack(spacing: 0) { name; Spacer(minLength: 8); value } }
-+    }
-+}
-+
 +/// One run on a day that also has a lift, on one line.
  private struct RunLine: View {
      let item: DayItem
@@ -671,7 +618,7 @@ index e987f08..af6c5f9 100644
 +            // The same symbol and colour as in the week: this row is what they mean.
 +            Image(systemName: item.symbol).font(.title2).foregroundStyle(item.color).frame(width: 40)
 +            Beside {
-+                VStack(alignment: .leading, spacing: 2) {
++                VStack(alignment: .leading, spacing: 0) {
                      Text(item.title).font(.headline)
 -                    if item.done { Image(systemName: "checkmark.circle.fill").foregroundStyle(item.color) }
 -                }
@@ -690,7 +637,6 @@ index e987f08..af6c5f9 100644
          }
 -        .padding(.bottom, 12)
 -        .contentShape(.rect)
-+        .padding(.vertical, 4)
      }
  }
  
@@ -894,7 +840,7 @@ index 8f61c76..01789ac 100644
          }
      }
 diff --git a/Coach/UI/RunDetail.swift b/Coach/UI/RunDetail.swift
-index ee1ecc4..4831566 100644
+index ee1ecc4..7c70d48 100644
 --- a/Coach/UI/RunDetail.swift
 +++ b/Coach/UI/RunDetail.swift
 @@ -22,7 +22,7 @@ struct RunDetail: View {
@@ -928,16 +874,37 @@ index ee1ecc4..4831566 100644
                  AxisGridLine().foregroundStyle(Color(.label).opacity(0.08))
                  AxisValueLabel { if let v = value.as(Double.self) { Text(metric.text(metric.flipped ? -v : v)) } }
              }
-@@ -394,7 +394,7 @@ private struct MetricCard: View {
-                 ForEach(summary, id: \.0) { label, value in
-                     HStack(alignment: .firstTextBaseline, spacing: 4) {
-                         Text(label).font(.caption).foregroundStyle(.secondary)
+@@ -387,16 +387,20 @@ private struct MetricCard: View {
+ 
+     var body: some View {
+         VStack(alignment: .leading, spacing: 12) {
+-            HStack(alignment: .firstTextBaseline, spacing: 6) {
+-                Text(metric.title).font(.headline)
+-                Image(systemName: "chevron.right").font(.caption.weight(.bold)).foregroundStyle(.tertiary)
+-                Spacer()
+-                ForEach(summary, id: \.0) { label, value in
+-                    HStack(alignment: .firstTextBaseline, spacing: 4) {
+-                        Text(label).font(.caption).foregroundStyle(.secondary)
 -                        Text(value).font(.system(.headline, design: .rounded))
-+                        Text(value).font(.headline)
++            Beside {
++                HStack(spacing: 6) {
++                    Text(metric.title).font(.headline)
++                    Image(systemName: "chevron.right").font(.caption.weight(.bold)).foregroundStyle(.tertiary)
++                }
++            } value: {
++                HStack(alignment: .firstTextBaseline, spacing: 12) {
++                    ForEach(summary, id: \.0) { label, value in
++                        HStack(alignment: .firstTextBaseline, spacing: 4) {
++                            Text(label).font(.caption).foregroundStyle(.secondary)
++                            Text(value).font(.headline)
++                        }
++                        .fixedSize()
                      }
-                     .padding(.leading, 4)
+-                    .padding(.leading, 4)
                  }
-@@ -405,7 +405,7 @@ private struct MetricCard: View {
+             }
+             .monospacedDigit()
+@@ -405,7 +409,7 @@ private struct MetricCard: View {
          }
          .padding(16)
          .contentShape(.rect(cornerRadius: 24))
@@ -946,7 +913,7 @@ index ee1ecc4..4831566 100644
      }
  
      private var summary: [(String, String)] {
-@@ -440,12 +440,12 @@ struct RunMetricPage: View {
+@@ -440,12 +444,12 @@ struct RunMetricPage: View {
                  RunChart(series: series, metric: metric, color: metric.color(color), zones: route.zones?.hr, selection: $selection)
                      .frame(height: 300)
                      .padding(16)
@@ -961,7 +928,7 @@ index ee1ecc4..4831566 100644
              .padding(.bottom, 30)
          }
          .scrollDisabled(selection != nil)
-@@ -463,7 +463,7 @@ struct RunMetricPage: View {
+@@ -463,7 +467,7 @@ struct RunMetricPage: View {
                  let value = series.value(metric, at: selection)
                  // Between samples with nothing to read, you were standing still.
                  Text(value.map(metric.text) ?? (selection == nil ? "–" : "Stopped"))
@@ -970,7 +937,7 @@ index ee1ecc4..4831566 100644
                      .contentTransition(.numericText())
                  if value != nil { Text(metric.unit).font(.title2.weight(.semibold)).foregroundStyle(.secondary) }
              }
-@@ -519,7 +519,7 @@ struct RunMetricPage: View {
+@@ -519,7 +523,7 @@ struct RunMetricPage: View {
              if let zones = route.zones?.pace, zones.contains(where: { $0.seconds > 0 }) {
                  ZoneRows(title: "Pace zones", zones: zones, pace: true)
              }
@@ -979,7 +946,7 @@ index ee1ecc4..4831566 100644
          case .heartRate:
              if let zones = route.zones?.hr, zones.contains(where: { $0.seconds > 0 }) {
                  ZoneRows(title: "Heart rate zones", zones: zones, pace: false)
-@@ -534,7 +534,7 @@ struct RunMetricPage: View {
+@@ -534,7 +538,7 @@ struct RunMetricPage: View {
                              Text(m.title).font(.headline)
                              Spacer()
                              Text(series.value(m, at: selection).map(m.text) ?? "–")
@@ -988,7 +955,7 @@ index ee1ecc4..4831566 100644
                                  .contentTransition(.numericText())
                              Text(m.unit).font(.caption).foregroundStyle(.secondary)
                          }
-@@ -543,7 +543,7 @@ struct RunMetricPage: View {
+@@ -543,7 +547,7 @@ struct RunMetricPage: View {
                              .frame(height: 110)
                      }
                      .padding(16)
@@ -997,7 +964,7 @@ index ee1ecc4..4831566 100644
                  }
              }
          case .elevation:
-@@ -567,7 +567,7 @@ private struct StatGrid: View {
+@@ -567,7 +571,7 @@ private struct StatGrid: View {
                  GridRow {
                      ForEach(shown[(row * 3)..<min(shown.count, row * 3 + 3)], id: \.1) { value, label in
                          VStack(alignment: .leading, spacing: 2) {
@@ -1006,16 +973,32 @@ index ee1ecc4..4831566 100644
                              Text(label).font(.caption).foregroundStyle(.secondary)
                          }
                      }
-@@ -597,7 +597,7 @@ struct ZoneRows: View {
-                         Text(z.name).font(.subheadline.weight(.medium))
-                         Text(range(z)).font(.caption).foregroundStyle(.secondary)
-                         Spacer(minLength: 8)
+@@ -593,13 +597,17 @@ struct ZoneRows: View {
+             Text(title).font(.headline)
+             ForEach(Array(zones.enumerated()), id: \.offset) { i, z in
+                 VStack(alignment: .leading, spacing: 6) {
+-                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+-                        Text(z.name).font(.subheadline.weight(.medium))
+-                        Text(range(z)).font(.caption).foregroundStyle(.secondary)
+-                        Spacer(minLength: 8)
 -                        Text(clock(z.seconds)).font(.system(.subheadline, design: .rounded).weight(.semibold))
-+                        Text(clock(z.seconds)).font(.system(.subheadline).weight(.semibold))
-                         Text("\(Int((z.seconds / total * 100).rounded()))%").font(.subheadline).foregroundStyle(.secondary)
-                             .frame(width: 40, alignment: .trailing)
+-                        Text("\(Int((z.seconds / total * 100).rounded()))%").font(.subheadline).foregroundStyle(.secondary)
+-                            .frame(width: 40, alignment: .trailing)
++                    Beside {
++                        HStack(alignment: .firstTextBaseline, spacing: 6) {
++                            Text(z.name).font(.subheadline.weight(.medium))
++                            Text(range(z)).font(.caption).foregroundStyle(.secondary).fixedSize()
++                        }
++                    } value: {
++                        HStack(alignment: .firstTextBaseline, spacing: 8) {
++                            Text(clock(z.seconds)).font(.subheadline.weight(.semibold))
++                            Text("\(Int((z.seconds / total * 100).rounded()))%").font(.subheadline).foregroundStyle(.secondary).frame(minWidth: 40, alignment: .trailing)
++                        }
++                        .fixedSize()
                      }
-@@ -613,7 +613,7 @@ struct ZoneRows: View {
+                     .monospacedDigit()
+                     GeometryReader { geo in
+@@ -613,7 +621,7 @@ struct ZoneRows: View {
              }
          }
          .padding(16)
@@ -1024,7 +1007,15 @@ index ee1ecc4..4831566 100644
      }
  
      /// "136–153", "<136", ">180"; pace "4:43–5:40", ">5:40", "<3:38".
-@@ -655,21 +655,21 @@ struct LapBars: View {
+@@ -634,6 +642,7 @@ struct ZoneRows: View {
+ struct LapBars: View {
+     let laps: [Route.Lap]
+     let color: Color
++    @ScaledMetric(relativeTo: .subheadline) private var unit = 1.0
+ 
+     var body: some View {
+         let paces = laps.map { $0.seconds / max($0.km, 0.01) }
+@@ -655,27 +664,28 @@ struct LapBars: View {
                              .frame(width: geo.size.width * (0.45 + 0.55 * f))
                              .overlay(alignment: .leading) {
                                  Text(RunMetric.pace.text(paces[i]))
@@ -1034,11 +1025,13 @@ index ee1ecc4..4831566 100644
                                      .padding(.leading, 10)
                              }
                      }
-                     .frame(height: 28)
+-                    .frame(height: 28)
++                    .frame(height: 28 * unit)
                      Text(lap.hr.map { "\(Int($0))" } ?? "–")
 -                        .font(.system(.subheadline, design: .rounded).weight(.semibold))
+-                        .frame(width: 34, alignment: .trailing)
 +                        .font(.system(.subheadline).weight(.semibold))
-                         .frame(width: 34, alignment: .trailing)
++                        .lineLimit(1).frame(width: 34 * unit, alignment: .trailing)
                  }
                  .monospacedDigit()
              }
@@ -1049,13 +1042,21 @@ index ee1ecc4..4831566 100644
      }
  }
  
-@@ -693,14 +693,14 @@ private struct LapClimb: View {
+ /// How much each lap climbed.
+ private struct LapClimb: View {
+     let laps: [Route.Lap]
++    @ScaledMetric(relativeTo: .subheadline) private var unit = 1.0
+ 
+     var body: some View {
+         let most = max(laps.compactMap(\.ascentM).max() ?? 1, 1)
+@@ -693,14 +703,14 @@ private struct LapClimb: View {
                      }
                      .frame(height: 8)
                      Text("\(Int(up)) m")
 -                        .font(.system(.subheadline, design: .rounded).weight(.semibold))
+-                        .frame(width: 50, alignment: .trailing)
 +                        .font(.system(.subheadline).weight(.semibold))
-                         .frame(width: 50, alignment: .trailing)
++                        .lineLimit(1).frame(width: 50 * unit, alignment: .trailing)
                  }
                  .monospacedDigit()
              }
@@ -1066,11 +1067,30 @@ index ee1ecc4..4831566 100644
      }
  }
  
-@@ -722,32 +722,33 @@ private struct LapLabel: View {
+@@ -708,11 +718,12 @@ private struct LapClimb: View {
+ private struct LapLabel: View {
+     let lap: Route.Lap
+     let index: Int
++    @ScaledMetric(relativeTo: .subheadline) private var width = 34.0
+ 
+     var body: some View {
+         Text(lap.km < 0.99 ? lap.km.formatted(.number.precision(.fractionLength(2))) : "\(index + 1)")
+             .font(.subheadline).foregroundStyle(.secondary)
+-            .frame(width: 34, alignment: .leading)
++            .lineLimit(1).frame(width: width, alignment: .leading)
+     }
+ }
+ 
+@@ -722,32 +733,38 @@ private struct LapLabel: View {
  struct RunHeadline: View {
      let run: Run
      var route: Route?
 +    @ScaledMetric(relativeTo: .largeTitle) private var size = 52.0
++    @Environment(\.dynamicTypeSize) private var textSize
++    /// Side by side, or one under the other once the text is too large for that.
++    private func layout(spacing: CGFloat) -> AnyLayout {
++        textSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: spacing))
++    }
  
      var body: some View {
 -        VStack(alignment: .leading, spacing: 6) {
@@ -1079,7 +1099,7 @@ index ee1ecc4..4831566 100644
 -                Text(run.distanceKm.map { $0.formatted(.number.precision(.fractionLength(2))) } ?? "–")
 -                    .font(.system(size: 52, weight: .bold, design: .rounded))
 -                    .tracking(-0.5)
-+                Text(run.distanceKm.map { $0.formatted(.number.precision(.fractionLength(2))) } ?? "–").font(.system(size: size, weight: .bold))
++                Text(run.distanceKm.map { $0.formatted(.number.precision(.fractionLength(2))) } ?? "–").font(.system(size: size, weight: .bold)).lineLimit(1).minimumScaleFactor(0.6)
                  Text("km").font(.title2.weight(.semibold)).foregroundStyle(.secondary)
              }
 -            HStack(alignment: .firstTextBaseline, spacing: 14) {
@@ -1088,12 +1108,13 @@ index ee1ecc4..4831566 100644
 -                    Text(run.paceText ?? "–")
 -                    Text("/km").font(.title3.weight(.semibold)).foregroundStyle(.secondary)
 -                }
-+            HStack(spacing: 32) {
++            layout(spacing: 32).callAsFunction {
 +                labelled("Time", run.durationText ?? "–", "")
 +                labelled("Pace", run.paceText ?? "–", "/km")
              }
 -            .font(.system(.title, design: .rounded).weight(.semibold))
-             HStack(spacing: 16) {
+-            HStack(spacing: 16) {
++            layout(spacing: 16).callAsFunction {
                  if let hr = run.avgHr { item("heart.fill", "\(hr) avg · \(run.maxHr.map(String.init) ?? "–") max", .red) }
                  if let up = route?.ascentM { item("arrow.up.right", "\(Int(up)) m", .secondary) }
                  if let kcal = route?.calories { item("flame.fill", "\(Int(kcal)) kcal", .orange) }
@@ -1115,10 +1136,10 @@ index ee1ecc4..4831566 100644
  
      private func item(_ symbol: String, _ text: String, _ tint: some ShapeStyle) -> some View {
 diff --git a/Coach/UI/WorkoutView.swift b/Coach/UI/WorkoutView.swift
-index 7e6ef79..f7d2a31 100644
+index 7e6ef79..9d76a06 100644
 --- a/Coach/UI/WorkoutView.swift
 +++ b/Coach/UI/WorkoutView.swift
-@@ -1,69 +1,40 @@
+@@ -1,69 +1,48 @@
  import AzaUI
  import SwiftUI
  
@@ -1131,7 +1152,9 @@ index 7e6ef79..f7d2a31 100644
 -    @State private var pad: PadRequest?
 +    @Environment(\.dynamicTypeSize) private var textSize
 +    @FocusState private var typing: Field?
-+    @State private var leaving = false
++    @State private var ending = false
++    /// Goes up when typing is cancelled: the number being typed goes back to what it was.
++    @State private var cancelled = 0
 +
 +    enum Field { case weight, reps }
  
@@ -1157,7 +1180,23 @@ index 7e6ef79..f7d2a31 100644
 -                            Text(a.name).font(.title3.bold()).multilineTextAlignment(.center)
 -                            Text(run.position).font(.subheadline).foregroundStyle(.secondary)
 -                            Text(a.label).font(.system(size: 28, weight: .bold, design: .rounded)).monospacedDigit()
--                        }
++        NavigationStack {
++            Group {
++                if run.resting { rest } else if let a = run.current { set(a) } else { Color.clear }
++            }
++            .navigationBarTitleDisplayMode(.inline)
++            .toolbar {
++                // While a number is typed the one × on screen is its own.
++                if typing == nil {
++                    ToolbarItem(placement: .cancellationAction) { Button(role: .close) { dismiss() }.accessibilityIdentifier("close") }
++                    ToolbarItem(placement: .primaryAction) {
++                        Menu("More", systemImage: "ellipsis") {
++                            Button("End Workout", systemImage: "stop.circle", role: .destructive) { ending = true }.accessibilityIdentifier("end")
++                        }
++                        .accessibilityIdentifier("more")
++                        .confirmationDialog("End this workout?", isPresented: $ending, titleVisibility: .visible) {
++                            Button("End Workout", role: .destructive) { run.end() }.accessibilityIdentifier("end.confirm")
+                         }
 -                        .padding(.top, 32)
 -                        .accessibilityElement(children: .combine)
 -                        .accessibilityIdentifier("next")
@@ -1178,20 +1217,8 @@ index 7e6ef79..f7d2a31 100644
 -                        Spacer()
 -                        Token(Units.text(run.actualKg)) { edit(0) }.accessibilityIdentifier("kg.value")
 -                        Token("\(run.actualReps) reps") { edit(1) }.accessibilityIdentifier("reps.value")
--                    }
+                     }
 -                    PrimaryButton("Done", large: true) { run.done() }.accessibilityIdentifier("log")
-+        NavigationStack {
-+            Group {
-+                if run.resting { rest } else if let a = run.current { set(a) } else { Color.clear }
-+            }
-+            .navigationBarTitleDisplayMode(.inline)
-+            .toolbar {
-+                ToolbarItem(placement: .cancellationAction) {
-+                    Button(role: .close) { leaving = true }.accessibilityIdentifier("close")
-+                        .confirmationDialog("Leave this workout?", isPresented: $leaving) {
-+                            Button("Keep It Open") { dismiss() }.accessibilityIdentifier("keepOpen")
-+                            Button("End Workout", role: .destructive) { run.end() }.accessibilityIdentifier("end")
-+                        } message: { Text("An open workout waits on Home until you resume it.") }
                  }
 -                if let error = run.error { Text(error).foregroundStyle(.red) }
              }
@@ -1209,7 +1236,7 @@ index 7e6ef79..f7d2a31 100644
              while run.resting && !Task.isCancelled {
                  do { try await Task.sleep(for: .seconds(max(0, run.restEnd.timeIntervalSinceNow))) }
                  catch { return }
-@@ -75,10 +46,213 @@ struct WorkoutView: View {
+@@ -75,10 +54,232 @@ struct WorkoutView: View {
          .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
      }
  
@@ -1232,16 +1259,16 @@ index 7e6ef79..f7d2a31 100644
 +            VStack(spacing: 32) {
 +                // At the accessibility sizes the numbers need the picture's room, and typing needs the other number's.
 +                let large = textSize.isAccessibilitySize
-+                if typing == nil, !large { LiftIcon(name: a.name, size: 72) }
++                if typing == nil { name(a, large: large) }
 +                if weighed, typing != .reps || !large {
 +                    NumberControl(value: $run.actualKg, sign: sign, beside: shown, unit: "kg", note: movement?.platesText(run.actualKg),
-+                                  field: .weight, typing: $typing) { up in
++                                  field: .weight, typing: $typing, cancelled: cancelled) { up in
 +                        run.actualKg = movement?.step(run.actualKg, up: up) ?? run.actualKg
 +                    }
 +                }
 +                if typing != .weight || !large {
 +                    NumberControl(value: Binding(get: { Double(run.actualReps) }, set: { run.actualReps = Int($0) }), beside: shown, unit: "reps",
-+                                  field: .reps, typing: $typing) { up in
++                                  field: .reps, typing: $typing, cancelled: cancelled) { up in
 +                        run.actualReps = max(0, run.actualReps + (up ? 1 : -1))
 +                    }
 +                }
@@ -1250,10 +1277,17 @@ index 7e6ef79..f7d2a31 100644
 +        }
 +        .defaultScrollAnchor(.center, for: .alignment)
 +        .scrollBounceBehavior(.basedOnSize)
-+        .navigationTitle(a.name)
-+        .navigationSubtitle(position(a))
 +        .safeAreaBar(edge: .bottom) {
-+            if typing == nil {
++            if typing != nil {
++                HStack {
++                    Button("Cancel", systemImage: "xmark") { cancelled += 1; typing = nil }.buttonStyle(.glass).accessibilityIdentifier("typing.cancel")
++                    Spacer()
++                    Button { typing = nil } label: { Label("Done", systemImage: "checkmark").foregroundStyle(Color(.systemBackground)) }
++                        .buttonStyle(.glassProminent).tint(.primary).accessibilityIdentifier("typing.confirm")
++                }
++                .labelStyle(.iconOnly).font(.body.weight(.semibold)).buttonBorderShape(.circle).controlSize(.large)
++                .scenePadding(.horizontal).padding(.bottom, 12)
++            } else {
 +                VStack(spacing: 16) {
 +                    Text(footnote(a)).font(.subheadline).foregroundStyle(run.error == nil ? AnyShapeStyle(.primary.opacity(0.7)) : AnyShapeStyle(.red))
 +                        .monospacedDigit().multilineTextAlignment(.center).accessibilityIdentifier("last")
@@ -1264,11 +1298,21 @@ index 7e6ef79..f7d2a31 100644
 +        }
 +    }
 +
++    /// What you're lifting, big enough to read from the floor.
++    private func name(_ a: Prescription, large: Bool) -> some View {
++        VStack(spacing: 4) {
++            if !large { LiftIcon(name: a.name, size: 72) }
++            Text(a.name).font(.title.bold()).lineLimit(2)
++            Text(position(a)).font(.headline)
++        }
++        .multilineTextAlignment(.center)
++    }
++
 +    /// Always one line, so nothing above it moves from set to set.
 +    private func footnote(_ a: Prescription) -> String {
 +        if let error = run.error { return error }
-+        let last = a.warm ? "Warm-up" : run.last.map { "Last time \($0.loadLabel) × \($0.reps)" } ?? "No previous set"
-+        return run.actualKg == a.kg && run.actualReps == a.reps ? last : last + " · Target " + a.label
++        let last = a.warm ? " " : run.last.map { "Last time \($0.loadLabel) × \($0.reps)" } ?? "No previous set"
++        return run.actualKg == a.kg && run.actualReps == a.reps ? last : a.warm ? "Target " + a.label : last + " · Target " + a.label
 +    }
 +
 +    // MARK: Rest
@@ -1353,12 +1397,16 @@ index 7e6ef79..f7d2a31 100644
 +    var note: String?
 +    let field: WorkoutView.Field
 +    var typing: FocusState<WorkoutView.Field?>.Binding
++    let cancelled: Int
 +    let step: (_ up: Bool) -> Void
 +    /// What has been typed so far; the old number stays, dimmed, until there is something.
 +    @State private var text = ""
 +    @State private var before = 0.0
 +    /// The row is as tall as the largest digits whatever they are now, so the buttons never move.
-+    @ScaledMetric(relativeTo: .largeTitle) private var tallest = 134.0
++    @ScaledMetric(relativeTo: .largeTitle) private var scaled = 134.0
++    @Environment(\.dynamicTypeSize) private var textSize
++    /// Already the largest thing there is: at accessibility sizes the words grow and the digits leave them the room.
++    private var tallest: Double { textSize.isAccessibilitySize ? 120 : scaled }
 +
 +    private var editing: Bool { typing.wrappedValue == field }
 +
@@ -1374,15 +1422,8 @@ index 7e6ef79..f7d2a31 100644
 +                            .opacity(editing ? 1 : 0)
 +                            .accessibilityHidden(!editing)
 +                            .accessibilityIdentifier(unit + ".field")
-+                            .toolbar {
-+                                if editing {
-+                                    ToolbarItemGroup(placement: .keyboard) {
-+                                        Button(role: .cancel) { value = before; typing.wrappedValue = nil }.accessibilityIdentifier("typing.cancel")
-+                                        Spacer()
-+                                        Button(role: .confirm) { typing.wrappedValue = nil }.accessibilityIdentifier("typing.confirm")
-+                                    }
-+                                }
-+                            }
++                            // The caret, where the digit will go.
++                            .tint(.accentColor)
 +                        if !editing {
 +                            Button { before = value; text = ""; typing.wrappedValue = field } label: {
 +                                Text(sign + value.formatted()).contentTransition(.numericText(value: value))
@@ -1395,6 +1436,7 @@ index 7e6ef79..f7d2a31 100644
 +                        }
 +                    }
 +                }
++                .dynamicTypeSize(textSize.isAccessibilitySize ? .small : textSize)
 +                // Right under the digits, however tall they are.
 +                .overlay(alignment: .bottom) { caption.alignmentGuide(.bottom) { $0[.top] - 8 } }
 +                .frame(height: tallest)
@@ -1402,7 +1444,11 @@ index 7e6ef79..f7d2a31 100644
 +            }
 +            caption.hidden()
 +        }
++        // The other number steps back while this one is typed.
++        .opacity(typing.wrappedValue != nil && !editing ? 0.3 : 1)
++        .disabled(typing.wrappedValue != nil && !editing)
 +        .animation(.snappy, value: value)
++        .onChange(of: cancelled) { if editing { value = before } }
 +        .onChange(of: text) {
 +            let typed = text.replacing(Locale.current.decimalSeparator ?? ".", with: ".")
 +            if let number = Double(typed), number.isFinite, number >= 0, number < 10_000 { value = number }
@@ -1427,148 +1473,3 @@ index 7e6ef79..f7d2a31 100644
 +            .accessibilityIdentifier(unit + (up ? ".up" : ".down"))
      }
  }
-diff --git a/Coach/Workout/WorkoutRun.swift b/Coach/Workout/WorkoutRun.swift
-index d1a0c29..94fe78f 100644
---- a/Coach/Workout/WorkoutRun.swift
-+++ b/Coach/Workout/WorkoutRun.swift
-@@ -21,7 +21,7 @@ import SwiftUI
-         if current.warm { return "Warm-up" }
-         let n = Planner.completed(workout.sets, in: current.block)
-         let count = session.exercises.first { $0.name == current.block }?.sets ?? n + 1
--        return "Set \(n + 1) of \(count)" + (current.open ? " · Max reps" : "") + (current.open ? " · All you can" : "")
-+        return "Set \(n + 1) of \(count)" + (current.open ? " · Max reps" : "")
-     }
- 
-     init(session: Session, context: ModelContext, resume: Workout? = nil, alerts: Bool = true, now: Date = .now) throws {
-@@ -126,6 +126,53 @@ import SwiftUI
-         }
-     }
- 
-+    /// More rest, or none: the rest ends at a new time and everything that shows it follows.
-+    func rest(until end: Date, now: Date = .now) {
-+        guard resting else { return }
-+        preparation.restEnd = max(now, end)
-+        do {
-+            try replan(now)
-+            try context.save()
-+            guard alerts, let state = live else { return }
-+            LiveRest.update(state)
-+            if resting { RestAlert.schedule(at: restEnd, body: state.exercise + " · " + state.setLabel()) } else { RestAlert.cancel() }
-+        } catch { self.error = error.localizedDescription }
-+    }
-+
-+    /// Stops here: what's logged counts, and a workout with nothing in it is thrown away.
-+    func end(now: Date = .now) {
-+        do {
-+            if workout.sets.isEmpty { context.delete(workout) }
-+            workout.end = now
-+            resting = false
-+            preparation.restStart = nil
-+            preparation.restEnd = nil
-+            current = nil
-+            try context.save()
-+            guard alerts else { return }
-+            LiveRest.end()
-+            RestAlert.cancel()
-+            Task {
-+                await Sync.run(context)
-+                try? await Seed.replan(context, changed: true)
-+            }
-+        } catch { self.error = error.localizedDescription }
-+    }
-+
-+    /// The same set the last time you did this lift.
-+    var last: LoggedSet? { current.flatMap { a in a.warm ? nil : Self.last(a.name, set: Planner.completed(workout.sets, in: a.block), in: context) } }
-+
-+    static func last(_ name: String, set n: Int, in context: ModelContext) -> LoggedSet? {
-+        var recent = FetchDescriptor<Workout>(predicate: #Predicate { $0.end != nil }, sortBy: [SortDescriptor(\.start, order: .reverse)])
-+        recent.fetchLimit = 32
-+        let slug = Rack.catalog[name]?.slug
-+        for w in (try? context.fetch(recent)) ?? [] {
-+            let sets = w.sets.filter { $0.reps > 0 && ($0.exerciseName == name || Planner.movement(of: $0)?.slug == slug) }.sorted { $0.index < $1.index }
-+            if !sets.isEmpty { return sets[min(n, sets.count - 1)] }
-+        }
-+        return nil
-+    }
-+
-     func checkRest(now: Date = .now) {
-         guard resting, now >= restEnd else { return }
-         do {
-diff --git a/core/src/tests.rs b/core/src/tests.rs
-index d5736da..97d83ad 100644
---- a/core/src/tests.rs
-+++ b/core/src/tests.rs
-@@ -147,3 +147,28 @@ fn coros_password_hash() {
-     assert!(hash.starts_with("$2a$10$") && hash.len() == 60, "{hash}");
-     assert!(bcrypt::verify("5f4dcc3b5aa765d61d8327deb882cf99", &hash).unwrap());
- }
-+/// Doing exactly what Home forecast, on time, gives those numbers until the first work set is in.
-+/// After that, meeting a target teaches that you're at least that strong: never fewer than forecast.
-+#[test]
-+fn a_visit_done_as_planned_keeps_its_plan() {
-+    let mut log = format!("{KNOWN}1000|Flat bench|65|10|0|67||\n1200|EZ curl|25|12|0|67||\n");
-+    let (mut now, mut left) = (900_000i64, vec![("Flat bench", 3u32, 1u32), ("EZ curl", 3, 1)]);
-+    let plan: Vec<_> = visit(&left, &format!("{log}now|{now}")).iter().map(|a| (a.block, a.kg, a.reps, a.warm)).collect();
-+    for step in 0..plan.len() {
-+        let next = visit(&left, &format!("{log}now|{now}"));
-+        let got: Vec<_> = next.iter().map(|a| (a.block, a.kg, a.reps, a.warm)).collect();
-+        if left.iter().all(|b| b.1 == 3) { assert_eq!(got[0], plan[step], "action {step}") }
-+        assert!(got[0].0 == plan[step].0 && (got[0].1, got[0].2) >= (plan[step].1, plan[step].2), "action {step}: {:?} after {:?}", got[0], plan[step]);
-+        let (a, name) = (&next[0], lifts()[next[0].block].name);
-+        now += 45;
-+        log += &format!("{now}|{name}|{}|{}|{}|67|{}|{}\n", a.kg, a.reps, a.warm as u8, a.kg, a.reps);
-+        now += a.rest as i64;
-+        if !a.warm { left.iter_mut().find(|b| b.0 == name).unwrap().1 -= 1; left.retain(|b| b.1 > 0) }
-+    }
-+}
-+/// 62.5 kg can't be made from these plates, but someone else's gym has it: its partner still gets a weight.
-+#[test]
-+fn a_weight_typed_by_hand_leaves_its_partner_a_plan() {
-+    let a = visit(&[("Flat bench", 2, 1), ("EZ curl", 3, 1)], &format!("{KNOWN}900000|Flat bench|62.5|10|0|67|60|10\nnow|900040"));
-+    assert!(a.iter().filter(|x| !x.warm).all(|x| x.kg > 0.), "{:?}", a.iter().map(|x| (x.block, x.kg)).collect::<Vec<_>>());
-+}
-diff --git a/core/src/visit.rs b/core/src/visit.rs
-index 5d36170..1b0543e 100644
---- a/core/src/visit.rs
-+++ b/core/src/visit.rs
-@@ -143,6 +143,8 @@ impl Athlete {
-             if sets > 0 { cost += if (kg - used).abs() < 0.01 { 0. } else { 1.5 } }
-             if cost < best.0 { best = (cost, kg, reps.clamp(1., 30.) as u32) }
-         }
-+        // The partner's bar holds a weight typed by hand that no plates here make: plan this lift by itself.
-+        if best.0 == f32::MAX && beside.is_some() { return self.work(i, open, None) }
-         (best.1, best.2)
-     }
-     fn warmup(&self, i: usize, work: f32) -> Option<(f32, u32)> {
-@@ -194,9 +196,11 @@ impl Athlete {
-             if let Some((w, r)) = self.warmup(i, kg) {
-                 let percent = (w + body) / self.strength.max(i);
-                 out.push(Action { block: i, kg: w, reps: r, rest: if percent > 0.6 { 64 } else { 32 }, warm: true, open: false, percent });
--                let at = self.now + (REACH + out.last().unwrap().rest as f32) as f64;
-+                let rest = out.last().unwrap().rest;
-+                // The set first, then its rest: a set is logged when it ends.
-+                self.advance(self.now + REACH as f64);
-                 self.set(i, w + body, r as f32, true, None);
--                self.advance(at);
-+                self.advance(self.now + rest as f64);
-                 if out.len() > 128 { break }
-                 continue
-             }
-@@ -211,7 +215,7 @@ impl Athlete {
-                 None => l.rest.min(96),
-             };
-             out.push(Action { block: i, kg, reps, rest, warm: false, open, percent: (kg + body) / self.strength.max(i) });
--            let at = self.now + (REACH + rest as f32) as f64;
-+            self.advance(self.now + REACH as f64);
-             // Playing forward assumes the target is met and teaches nothing about strength.
-             self.today[i] = (self.today[i].0 + 1, kg);
-             for r in 0..R {
-@@ -219,7 +223,7 @@ impl Athlete {
-                 self.fast[r] += if open { DROP } else { DROP_SHORT } * e * (1. - self.fast[r]);
-                 if e > 0.3 { self.ready[r] = self.ready[r].max(out.last().unwrap().percent.min(1.)) }
-             }
--            self.advance(at);
-+            self.advance(self.now + rest as f64);
-         }
-         out
-     }
