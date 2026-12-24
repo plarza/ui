@@ -1,0 +1,169 @@
+diff --git a/iOS/App/AddressSheet/AddressField.swift b/iOS/App/AddressSheet/AddressField.swift
+index 5cfe8fe..797ff58 100644
+--- a/iOS/App/AddressSheet/AddressField.swift
++++ b/iOS/App/AddressSheet/AddressField.swift
+@@ -18,7 +18,8 @@ struct AddressField: UIViewRepresentable {
+         let field = Field()
+         field.text = address
+         field.placeholder = Look.placeholder
+-        field.font = .systemFont(ofSize: 19)
++        field.font = .preferredFont(forTextStyle: .title3)
++        field.adjustsFontForContentSizeCategory = true
+         field.keyboardType = .webSearch
+         field.returnKeyType = .go
+         field.autocapitalizationType = .none
+diff --git a/iOS/App/AddressSheet/AddressSheet.swift b/iOS/App/AddressSheet/AddressSheet.swift
+index dc26f41..b758a98 100644
+--- a/iOS/App/AddressSheet/AddressSheet.swift
++++ b/iOS/App/AddressSheet/AddressSheet.swift
+@@ -34,7 +34,7 @@ struct AddressSheet: View {
+                         }
+                         if searches {
+                             AddressRow(title: typed, detail: nil) {
+-                                Image(systemName: "magnifyingglass").resizable().scaledToFit().foregroundStyle(.secondary)
++                                Image(systemName: "magnifyingglass").resizable().scaledToFit().foregroundStyle(.primary.opacity(0.7))
+                             } action: {
+                                 go(typed)
+                             }
+@@ -70,7 +70,7 @@ struct AddressSheet: View {
+     private var field: some View {
+         AddressField(address: address, typed: $typed, fill: completion?.fill, go: go)
+             .padding(.horizontal, 20)
+-            .frame(height: 52)
++            .frame(minHeight: 52)
+             .background(.fill.tertiary, in: .capsule)
+             .padding(.horizontal, 16)
+     }
+@@ -88,9 +88,9 @@ private struct AddressRow<Icon: View>: View {
+             HStack(spacing: 14) {
+                 icon.frame(width: 22, height: 22)
+                 VStack(alignment: .leading, spacing: 1) {
+-                    Text(title).font(.system(size: 17)).lineLimit(1)
++                    Text(title).lineLimit(1)
+                     if let detail {
+-                        Text(detail).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
++                        Text(detail).font(.footnote).foregroundStyle(.primary.opacity(0.7)).lineLimit(1)
+                     }
+                 }
+                 Spacer(minLength: 0)
+diff --git a/iOS/App/Bar/AddressBar.swift b/iOS/App/Bar/AddressBar.swift
+index e80bd6c..d718dcf 100644
+--- a/iOS/App/Bar/AddressBar.swift
++++ b/iOS/App/Bar/AddressBar.swift
+@@ -36,8 +36,9 @@ struct AddressBar: View {
+     private var name: some View {
+         let tab = bar.named ?? browser.selected
+         return Text(tab?.site ?? Look.placeholder)
+-            .font(.system(size: 16, weight: .medium))
+-            .foregroundStyle(tab?.site == nil ? .secondary : .primary)
++            .font(.callout.weight(.medium))
++            .foregroundStyle(.primary.opacity(tab?.site == nil ? 0.7 : 1))
++            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+             .lineLimit(1)
+             .id(tab?.id)
+             .transition(.blurReplace)
+diff --git a/iOS/App/Bar/BarView.swift b/iOS/App/Bar/BarView.swift
+index b4a9d49..82e7ad8 100644
+--- a/iOS/App/Bar/BarView.swift
++++ b/iOS/App/Bar/BarView.swift
+@@ -19,10 +19,12 @@ struct BarView: View {
+                     Text(browser.selected?.site ?? Look.placeholder)
+                         .font(.footnote.weight(.semibold))
+                         .lineLimit(1)
++                        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                         .padding(.horizontal, 16)
+                         .frame(height: 30)
+                         .overlay { PersistRing(tab: browser.selected, width: 2) }
+-                        .contentShape(.capsule)
++                        // The name is all that shows; a finger gets 44 points.
++                        .padding(.vertical, 7).contentShape(.rect).padding(.vertical, -7)
+                 }
+                 .buttonStyle(.plain)
+                 .glassEffect(.regular.interactive(), in: .capsule)
+@@ -55,7 +57,8 @@ struct GlassCircle: View {
+     var body: some View {
+         Button(action: action) {
+             Image(systemName: symbol)
+-                .font(.system(size: 20, weight: .medium))
++                .font(.title3.weight(.medium))
++                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                 .foregroundStyle(.primary)
+                 .frame(width: 50, height: 50)
+                 .contentShape(.circle)
+diff --git a/iOS/App/Grid/Card.swift b/iOS/App/Grid/Card.swift
+index b60a225..c17ca2f 100644
+--- a/iOS/App/Grid/Card.swift
++++ b/iOS/App/Grid/Card.swift
+@@ -7,7 +7,8 @@ final class Card: UICollectionViewCell, UIGestureRecognizerDelegate {
+     static let spacing: CGFloat = 14
+     /// The picture's shape: a little taller than wide.
+     private static let aspect: CGFloat = 0.78
+-    private static let caption: CGFloat = 27
++    /// Room for the title, which grows with the text.
++    private static var caption: CGFloat { UIFontMetrics(forTextStyle: .footnote).scaledValue(for: 18) + 9 }
+ 
+     static func pictureHeight(forWidth width: CGFloat) -> CGFloat { (width / aspect).rounded() }
+     static func height(forWidth width: CGFloat) -> CGFloat { pictureHeight(forWidth: width) + caption }
+@@ -20,7 +21,7 @@ final class Card: UICollectionViewCell, UIGestureRecognizerDelegate {
+     private let shadow = UIView()
+     private let picture = Picture()
+     private let ring = UIView()
+-    private let closeButton = UIButton(configuration: .glass())
++    private let closeButton = Reachable(configuration: .glass())
+     private let icon = UIImageView()
+     private let title = UILabel()
+ 
+@@ -63,7 +64,8 @@ final class Card: UICollectionViewCell, UIGestureRecognizerDelegate {
+         icon.layer.cornerRadius = 3.5
+         icon.layer.cornerCurve = .continuous
+         icon.clipsToBounds = true
+-        title.font = .systemFont(ofSize: 13, weight: .semibold)
++        title.font = UIFontMetrics(forTextStyle: .footnote).scaledFont(for: .systemFont(ofSize: 13, weight: .semibold))
++        title.adjustsFontForContentSizeCategory = true
+ 
+         shadow.addSubview(picture)
+         for view in [shadow, ring, closeButton, icon, title] { contentView.addSubview(view) }
+@@ -85,8 +87,8 @@ final class Card: UICollectionViewCell, UIGestureRecognizerDelegate {
+         picture.frame = shape
+         ring.frame = shape
+         closeButton.frame = CGRect(x: width - 33, y: 7, width: 26, height: 26)
+-        icon.frame = CGRect(x: 4, y: shape.maxY + 8, width: 16, height: 16)
+-        title.frame = CGRect(x: 26, y: shape.maxY + 7, width: width - 30, height: 18)
++        icon.frame = CGRect(x: 4, y: shape.maxY + 7 + (Card.caption - 9 - 16) / 2, width: 16, height: 16)
++        title.frame = CGRect(x: 26, y: shape.maxY + 7, width: width - 30, height: Card.caption - 9)
+     }
+ 
+     override func prepareForReuse() {
+@@ -158,3 +160,10 @@ final class Card: UICollectionViewCell, UIGestureRecognizerDelegate {
+         }
+     }
+ }
++
++/// A small button that answers across 44 points.
++private final class Reachable: UIButton {
++    override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
++        bounds.insetBy(dx: min(0, (bounds.width - 44) / 2), dy: min(0, (bounds.height - 44) / 2)).contains(point)
++    }
++}
+diff --git a/iOS/App/Grid/GridController.swift b/iOS/App/Grid/GridController.swift
+index f3ad649..81fab68 100644
+--- a/iOS/App/Grid/GridController.swift
++++ b/iOS/App/Grid/GridController.swift
+@@ -179,13 +179,14 @@ private struct GridBar: View {
+     var body: some View {
+         GlassEffectContainer(spacing: 10) {
+             HStack(spacing: 10) {
+-                GlassCircle(symbol: "ellipsis", label: "Settings") { screen.showSettings() }
++                GlassCircle(symbol: "gearshape", label: "Settings") { screen.showSettings() }
+                 Button {
+                     screen.edit(.newTab)
+                 } label: {
+                     Text(Look.placeholder)
+-                        .font(.system(size: 16, weight: .medium))
+-                        .foregroundStyle(.secondary)
++                        .font(.callout.weight(.medium))
++                        .foregroundStyle(.primary.opacity(0.7))
++                        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                         .lineLimit(1)
+                         .padding(.horizontal, 18)
+                         .frame(maxWidth: .infinity)

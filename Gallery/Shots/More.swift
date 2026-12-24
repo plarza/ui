@@ -7,6 +7,8 @@ final class More: XCTestCase {
     private var look: String { env["LIST"]! }
     private var new: Bool { env["NAME"] != "today" }
     private var app: XCUIApplication!
+    /// Today's aza has no light look: asked for one, it shows a screen nobody has.
+    private var alwaysDark: Bool { !new && name.contains("Aza") }
     private func wait(_ s: Double) { RunLoop.current.run(until: .now + s) }
     private func shot(_ name: String, after: Double = 1) {
         wait(after)
@@ -24,7 +26,7 @@ final class More: XCTestCase {
         XCUIDevice.shared.press(.home); wait(1.5)
         app = XCUIApplication(bundleIdentifier: bundle)
         app.launchEnvironment = environment
-        app.launchArguments = (env["TEXT"].map { ["-UIPreferredContentSizeCategoryName", $0] } ?? []) + ["-signInAnswered", "YES", "-appearance", look] + arguments
+        app.launchArguments = (env["TEXT"].map { ["-UIPreferredContentSizeCategoryName", $0] } ?? []) + ["-signInAnswered", "YES"] + (alwaysDark ? [] : ["-appearance", look]) + arguments
         app.launch()
     }
 
@@ -95,7 +97,7 @@ final class More: XCTestCase {
         let book = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'book.'")).firstMatch
         let filters = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'filter.'"))
         for i in 0..<filters.count { reach("Filter \(filters.element(boundBy: i).label), 1 tap", filters.element(boundBy: i)) }
-        reach("Add a book, 1 tap", any("library.add"), bar: true); reach("Sort, 1 tap", any("library.sort"))
+        reach("Add a book, 1 tap", any("library.add"), bar: true); reach("Sort, 1 tap", any("library.sort"), bar: true)
         app.swipeUp(velocity: .fast); app.swipeUp(velocity: .fast); shot("read-end", after: 1.5); app.swipeDown(velocity: .fast); app.swipeDown(velocity: .fast); app.swipeDown(velocity: .fast); wait(1)
         book.press(forDuration: 1.2); shot("read-menu", after: 1); app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.06)).tap(); wait(1)
         book.tap(); wait(5)
@@ -111,14 +113,15 @@ final class More: XCTestCase {
         let marks = app.buttons["Bookmarks"].firstMatch; marks.tap(); shot("read-bookmarks", after: 1)
         say("The bookmark is listed", app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'bookmark.'")).firstMatch.exists); closePanel()
         app.buttons["reader.search"].firstMatch.tap(); wait(1.5)
-        let field = app.searchFields.firstMatch.exists ? app.searchFields.firstMatch : app.textFields.firstMatch
+        let field = new ? app.searchFields.firstMatch : app.textFields.firstMatch
         field.tap(); wait(1); field.typeText("ferry"); shot("read-search", after: 2.5)
         say("Search finds words", any("search.hit").exists); closePanel()
         let line = any("reader.scrubber")
         if new, line.exists {
-            let before = any("reader.progress").label
-            line.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5)).press(forDuration: 0.1, thenDragTo: line.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.5))); wait(1.5)
-            say("Drag the line through the book", any("reader.progress").label != before, "\(before) to \(any("reader.progress").label), \(size(line))"); shot("read-dragged")
+            let before = line.value as? String ?? "", was = size(line)
+            line.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5)).press(forDuration: 0.1, thenDragTo: line.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.5))); shot("read-dragged", after: 1.5)
+            if !app.buttons["reader.close"].exists { middle.tap(); wait(1) }
+            say("Drag the line through the book", line.exists && line.value as? String != before, "\(before) to \(line.exists ? line.value as? String ?? "" : "nothing"), \(was)")
             if !app.buttons["reader.close"].exists { middle.tap(); wait(1) }
         }
         middle.tap(); wait(1); say("Tap again: the controls go", !app.buttons["reader.close"].isHittable); middle.tap(); wait(1)
@@ -143,15 +146,19 @@ final class More: XCTestCase {
             let key = app.secureTextFields["Password"]; key.tap(); key.typeText("bench-password"); app.buttons["Sign in"].tap()
         }
         XCTAssertTrue(room("paradoxes").waitForExistence(timeout: 64)); wait(6)
-        let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.buttons["Allow"]; if allow.exists { allow.tap() }
-        let save = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Not Now"]; if save.exists { save.tap() }
+        // iOS's own questions, over the app: its password and notifications.
+        let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        for _ in 0..<4 {
+            for b in [app.buttons["Not Now"], system.buttons["Not Now"], system.alerts.buttons["Allow"]] where b.exists { b.tap(); wait(1.5) }
+            wait(1)
+        }
         shot("chat-list", after: 2)
         reach("Settings, 1 tap", app.buttons["Settings"].firstMatch, bar: true)
         let space = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Mathematics' OR label BEGINSWITH 'Maths' OR label BEGINSWITH 'Lemma' OR label BEGINSWITH 'Philosophy' OR label BEGINSWITH 'Agora'")).firstMatch
         if space.exists { reach("A space's chats, 1 tap", space); space.tap(); shot("chat-space", after: 1.5); space.tap(); wait(1) }
         room("paradoxes").press(forDuration: 1.2); shot("chat-menu", after: 1); app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.03)).tap(); wait(1)
         room("paradoxes").tap(); shot("chat-room", after: 5)
-        let field = app.textViews.firstMatch; say("Write, 1 tap", field.exists && field.isHittable, size(field))
+        let field = any("composer"); say("Write, 1 tap", field.exists && field.isHittable, size(field))
         field.tap(); wait(1); field.typeText("One box, then dinner"); shot("chat-typing", after: 1.2)
         reach("Send, 1 tap", app.buttons["Send"].firstMatch); app.buttons["Send"].firstMatch.tap(); wait(2)
         say("It's sent", app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'One box, then dinner'")).firstMatch.exists); shot("chat-sent")
@@ -212,7 +219,7 @@ final class More: XCTestCase {
         for _ in 0..<12 where !app.buttons["Show translation"].exists && !app.staticTexts["Choose your reply"].exists { app.buttons["Forward"].firstMatch.tap(); wait(0.7) }
         shot("anzi-choice", after: 1)
         app.buttons["Stories"].firstMatch.tap(); shot("anzi-stories", after: 2)
-        app.staticTexts["Coffee after work"].firstMatch.tap(); wait(2)
+        app.staticTexts["Coffee after work"].firstMatch.tap(); _ = app.buttons["Next"].firstMatch.waitForExistence(timeout: 16); wait(1)
         for _ in 0..<4 { app.buttons["Next"].firstMatch.tap(); wait(0.7) }
         shot("anzi-story"); reach("Next line, 1 tap", app.buttons["Next"].firstMatch)
         let back = app.buttons["All stories"].exists ? app.buttons["All stories"] : app.navigationBars.buttons.firstMatch; back.tap(); shot("anzi-read", after: 1.5)
@@ -223,6 +230,31 @@ final class More: XCTestCase {
         words.tap(); shot("anzi-words", after: 1.5); app.navigationBars.buttons.firstMatch.tap(); wait(1)
         app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Card library'")).firstMatch.tap(); shot("anzi-cards", after: 2)
         reach("Review cards, 1 tap", app.buttons["Review cards"].firstMatch); app.buttons["Review cards"].firstMatch.tap(); shot("anzi-review", after: 2)
+    }
+
+    // MARK: Browser, on pages of this Mac's own (site/, port 18300)
+
+    func testBrowser() {
+        start("network.aza.browser"); let new_ = app.buttons["New Tab"].firstMatch
+        XCTAssertTrue(new_.waitForExistence(timeout: 64)); shot("browser-newtab", after: 4)
+        for (n, page) in ["tides", "bread", "trails"].enumerated() {
+            if n == 0 { app.buttons["Address"].firstMatch.tap() } else { new_.tap() }
+            let field = app.textFields.firstMatch; _ = field.waitForExistence(timeout: 8); wait(1); if n == 1 { shot("browser-address") }
+            field.typeText("http://localhost:18300/\(page).html\n"); wait(4)
+        }
+        shot("browser-page"); reach("Tabs, 1 tap", app.buttons["Tabs"].firstMatch); reach("Address, 1 tap", app.buttons["Address"].firstMatch); reach("New tab, 1 tap", new_)
+        new_.tap(); wait(1.5); app.textFields.firstMatch.typeText("bre"); shot("browser-typing", after: 1.5); app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.04)).tap(); wait(1.5)
+        app.buttons["Address"].firstMatch.press(forDuration: 1); shot("browser-menu", after: 1); app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)).tap(); wait(1)
+        app.webViews.firstMatch.swipeUp(); shot("browser-scrolled", after: 1.5); app.webViews.firstMatch.swipeDown(); wait(1.5)
+        app.buttons["Tabs"].firstMatch.tap(); shot("browser-grid", after: 2)
+        let close = app.buttons["Close Tab"].firstMatch, tabs = app.buttons.matching(identifier: "Close Tab").count
+        say("Three tabs in the grid", tabs >= 3, "\(tabs)")
+        // Outside the cross itself, inside its 44 points.
+        close.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).withOffset(CGVector(dx: -19, dy: 0)).tap(); wait(1.5)
+        say("Close a tab from beside its cross", app.buttons.matching(identifier: "Close Tab").count == tabs - 1)
+        reach("Settings, 1 tap", app.buttons["Settings"].firstMatch); app.buttons["Settings"].firstMatch.tap(); shot("browser-settings", after: 2)
+        for _ in 0..<4 { app.swipeUp(velocity: .fast) }; shot("browser-settingsend", after: 1)
+        app.buttons["History"].firstMatch.tap(); shot("browser-history", after: 2.5)
     }
 
     // MARK: AzaUI's own screens

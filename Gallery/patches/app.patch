@@ -308,7 +308,7 @@ index a908e7c..19e6e8e 100644
              Spacer()
              primary("Back up now") { backingUp = true }
 diff --git a/Aza/UI/Design.swift b/Aza/UI/Design.swift
-index e9a54cc..f8410b7 100644
+index e9a54cc..6abe825 100644
 --- a/Aza/UI/Design.swift
 +++ b/Aza/UI/Design.swift
 @@ -2,63 +2,48 @@ import AzaKit
@@ -375,7 +375,7 @@ index e9a54cc..f8410b7 100644
          }
 -        .frame(maxWidth: .infinity, minHeight: 58, alignment: .leading)
 -        .contentShape(.rect)
-+        .frame(minHeight: 44)
++        .frame(minHeight: 32)
      }
  }
  
@@ -538,7 +538,7 @@ index 0b365ee..26eddfa 100644
      }
  }
 diff --git a/Aza/UI/Home.swift b/Aza/UI/Home.swift
-index 2fc6c5c..12765cc 100644
+index 2fc6c5c..0bb1519 100644
 --- a/Aza/UI/Home.swift
 +++ b/Aza/UI/Home.swift
 @@ -12,51 +12,43 @@ struct Home: View {
@@ -551,7 +551,7 @@ index 2fc6c5c..12765cc 100644
 -                        .buttonStyle(.plain)
 +            List {
 +                Section {
-+                    Button { editing = true } label: { AccountHeader() }
++                    Button { editing = true } label: { AccountHeader(opens: true) }
 +                        .foregroundStyle(.primary)
                          .accessibilityIdentifier("card")
                          .accessibilityHint("Edits your name, picture and handle")
@@ -643,7 +643,7 @@ index 2fc6c5c..12765cc 100644
              }
          }
          .sheet(isPresented: $editing) { ProfileEditor() }
-@@ -92,19 +76,29 @@ struct Home: View {
+@@ -92,19 +76,32 @@ struct Home: View {
          .sheet(isPresented: $backingUp) { Backup() }
      }
  
@@ -659,6 +659,8 @@ index 2fc6c5c..12765cc 100644
 +/// Whose account this is. The ID can't be faked, so it is set to be read: it tells your account from one with the
 +/// same name and picture.
 +struct AccountHeader: View {
++    /// Tapping it edits the profile.
++    var opens = false
 +    @Environment(Identity.self) private var identity
 +
 +    var body: some View {
@@ -678,6 +680,7 @@ index 2fc6c5c..12765cc 100644
 -            .padding(16)
 -            .contentShape(.rect)
 +            Spacer(minLength: 0)
++            if opens { Image(systemName: "chevron.forward").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary).accessibilityHidden(true) }
          }
 -        .buttonStyle(.plain)
 -        .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 22))
