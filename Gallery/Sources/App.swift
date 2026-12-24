@@ -65,12 +65,28 @@ final class Host: UIHostingController<AnyView> {
 }
 final class Scene: UIResponder, UIWindowSceneDelegate {
     var window: UIWindow?
+    private var queue: [[String]] = []
+    /// `design.screen.look`, each a tap after the last.
+    @objc private func advance() {
+        guard !queue.isEmpty, let window else { return }
+        let n = queue.removeFirst(), key = n[0] + "." + n[1], host = Host(rootView: round2(n[0], n[1]) ?? AnyView(Color.red))
+        host.style = lightBar.contains(key) ? .lightContent : darkBar.contains(key) ? .darkContent : .default
+        window.overrideUserInterfaceStyle = n[2] == "dark" ? .dark : .light
+        window.rootViewController = host
+    }
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options: UIScene.ConnectionOptions) {
         let args = UserDefaults.standard, window = UIWindow(windowScene: scene as! UIWindowScene)
         if let d = args.string(forKey: "direction").flatMap(Direction.init), let s = args.string(forKey: "screen").flatMap(Screen.init) {
             let host = Host(rootView: AnyView(Shown(direction: d, screen: s)))
             // A stage carries its own colour, the same in light and dark.
             if d == .stage { host.style = s == .coach ? .darkContent : .lightContent }
+            window.rootViewController = host
+        } else if let list = args.string(forKey: "list") {
+            queue = list.split(separator: ",").map { $0.split(separator: ".").map(String.init) }
+            window.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(advance)))
+            self.window = window; advance()
+        } else if let d = args.string(forKey: "design"), let s = args.string(forKey: "screen"), let view = round2(d, s) {
+            let host = Host(rootView: view); if lightBar.contains("\(d).\(s)") { host.style = .lightContent } else if darkBar.contains("\(d).\(s)") { host.style = .darkContent }
             window.rootViewController = host
         } else { window.rootViewController = Host(rootView: AnyView(Index())) }
         if let look = args.string(forKey: "look") { window.overrideUserInterfaceStyle = look == "dark" ? .dark : .light }
@@ -81,16 +97,22 @@ final class Scene: UIResponder, UIWindowSceneDelegate {
 #else
 import AppKit
 
+/// Can't take the keyboard, whatever happens.
+final class Still: NSWindow { override var canBecomeKey: Bool { false }; override var canBecomeMain: Bool { false } }
+
 /// One window, never activated, behind everything, so it can be captured without taking the screen.
 @main enum Main {
     static func main() {
         registerFonts()
         let app = NSApplication.shared; app.setActivationPolicy(.accessory)
         let args = UserDefaults.standard, d = args.string(forKey: "direction").flatMap(Direction.init) ?? .plane
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1180, height: 740), styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
+        let window = Still(contentRect: NSRect(x: 0, y: 0, width: 1180, height: 740), styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
         window.titlebarAppearsTransparent = true; window.titleVisibility = .hidden
         window.appearance = NSAppearance(named: args.string(forKey: "look") == "dark" ? .darkAqua : .aqua)
-        let view: AnyView = switch d { case .plane: AnyView(PlaneMac()); case .ledger: AnyView(LedgerMac()); case .folio: AnyView(FolioMac()); case .stage: AnyView(StageMac()) }
+        let view: AnyView
+        if let design = args.string(forKey: "design"), let made = round2(design, args.string(forKey: "screen") ?? "mac") { view = made } else {
+            view = switch d { case .plane: AnyView(PlaneMac()); case .ledger: AnyView(LedgerMac()); case .folio: AnyView(FolioMac()); case .stage: AnyView(StageMac()) }
+        }
         window.contentView = NSHostingView(rootView: view.ignoresSafeArea().frame(width: 1180, height: 740))
         window.orderBack(nil)
         print("window \(window.windowNumber)"); fflush(stdout)

@@ -7,7 +7,7 @@ targets:
   Gallery:
     type: application
     platform: iOS
-    sources: [Sources, Fonts, Images]
+    sources: [Sources, Fonts, Images, Round2]
     settings:
       PRODUCT_BUNDLE_IDENTIFIER: network.aza.ui.gallery
       TARGETED_DEVICE_FAMILY: "1"
@@ -18,7 +18,7 @@ targets:
   GalleryMac:
     type: application
     platform: macOS
-    sources: [Sources, Fonts, Images]
+    sources: [Sources, Fonts, Images, Round2]
     settings: { PRODUCT_BUNDLE_IDENTIFIER: network.aza.ui.gallery.mac, INFOPLIST_KEY_LSUIElement: YES }
   Shots:
     type: bundle.ui-testing

@@ -23,6 +23,20 @@ final class Shots: XCTestCase {
         }
     }
 
+    /// Round 2: `design.screen` names in $LIST, each in light and dark, in one launch.
+    func testRound2() throws {
+        let folder = URL(filePath: env["SHOTS"]!), app = XCUIApplication()
+        let names = env["LIST"]!.split(separator: ",").flatMap { ["\($0).light", "\($0).dark"] }
+        XCUIDevice.shared.press(.home); RunLoop.current.run(until: .now + 1.5)   // no "back to" in the status bar
+        app.launchArguments = ["-list", names.joined(separator: ",")]
+        app.launch()
+        for name in names {
+            RunLoop.current.run(until: .now + (name.contains(".run.") || name.hasPrefix("timeline.") ? 6 : 1.2))
+            try XCUIScreen.main.screenshot().pngRepresentation.write(to: folder.appending(path: name.replacingOccurrences(of: ".", with: "-") + ".png"))
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        }
+    }
+
     /// Frames of Done on the workout, as fast as the simulator hands them over.
     func testMotion() throws {
         let folder = URL(filePath: env["SHOTS"]!), app = XCUIApplication()
