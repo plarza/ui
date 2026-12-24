@@ -1,3 +1,16 @@
+diff --git a/Shared/SyncSection.swift b/Shared/SyncSection.swift
+index d12e16f..e149d7b 100644
+--- a/Shared/SyncSection.swift
++++ b/Shared/SyncSection.swift
+@@ -8,7 +8,7 @@ struct SyncSection: View {
+ 
+     var body: some View {
+         Section("Sync") {
+-            AccountRow()
++            AccountRow().listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
+             if account.client != nil {
+                 ForEach(Sync.Part.allCases, id: \.self) { part in
+                     Toggle(part.label, isOn: Binding(get: { Sync.shared.isOn(part) }, set: { on in
 diff --git a/iOS/App/AddressSheet/AddressField.swift b/iOS/App/AddressSheet/AddressField.swift
 index 5cfe8fe..797ff58 100644
 --- a/iOS/App/AddressSheet/AddressField.swift
@@ -13,7 +26,7 @@ index 5cfe8fe..797ff58 100644
          field.returnKeyType = .go
          field.autocapitalizationType = .none
 diff --git a/iOS/App/AddressSheet/AddressSheet.swift b/iOS/App/AddressSheet/AddressSheet.swift
-index dc26f41..b758a98 100644
+index dc26f41..6c6870b 100644
 --- a/iOS/App/AddressSheet/AddressSheet.swift
 +++ b/iOS/App/AddressSheet/AddressSheet.swift
 @@ -34,7 +34,7 @@ struct AddressSheet: View {
@@ -25,16 +38,17 @@ index dc26f41..b758a98 100644
                              } action: {
                                  go(typed)
                              }
-@@ -70,7 +70,7 @@ struct AddressSheet: View {
+@@ -70,7 +70,8 @@ struct AddressSheet: View {
      private var field: some View {
          AddressField(address: address, typed: $typed, fill: completion?.fill, go: go)
              .padding(.horizontal, 20)
 -            .frame(height: 52)
++            .fixedSize(horizontal: false, vertical: true)
 +            .frame(minHeight: 52)
              .background(.fill.tertiary, in: .capsule)
              .padding(.horizontal, 16)
      }
-@@ -88,9 +88,9 @@ private struct AddressRow<Icon: View>: View {
+@@ -88,9 +89,9 @@ private struct AddressRow<Icon: View>: View {
              HStack(spacing: 14) {
                  icon.frame(width: 22, height: 22)
                  VStack(alignment: .leading, spacing: 1) {
@@ -167,3 +181,16 @@ index f3ad649..81fab68 100644
                          .lineLimit(1)
                          .padding(.horizontal, 18)
                          .frame(maxWidth: .infinity)
+diff --git a/iOS/App/OwnPages/SettingsForm.swift b/iOS/App/OwnPages/SettingsForm.swift
+index 2bb38cd..a7674ec 100644
+--- a/iOS/App/OwnPages/SettingsForm.swift
++++ b/iOS/App/OwnPages/SettingsForm.swift
+@@ -47,7 +47,7 @@ struct SettingsForm: View {
+                                 preferences.settings.searchTemplate = engine.template
+                             } label: {
+                                 Label {
+-                                    Text(engine.name)
++                                    Text(engine.name).foregroundStyle(.primary)
+                                 } icon: {
+                                     EngineIcon(engine: engine)
+                                 }
