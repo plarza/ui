@@ -10,6 +10,70 @@ index 3722cae..8b18ede 100644
          .task {
              #if DEBUG
              if Sample.requested {
+diff --git a/Coach/Debug/Sample.swift b/Coach/Debug/Sample.swift
+index 81700a9..094f166 100644
+--- a/Coach/Debug/Sample.swift
++++ b/Coach/Debug/Sample.swift
+@@ -214,6 +214,7 @@ enum Sample {
+         func at(_ date: Date, _ hour: Int, _ minute: Int = 0) -> Date { cal.date(bySettingHour: hour, minute: minute, second: 0, of: date)! }
+ 
+         // Runs on weekday 1 (easy), 3 (intervals), 5 (easy) and 7 (long), for eight weeks up to this morning.
++        let weekdayOfToday = Weekday.index(of: today)
+         var runs: [Run] = []
+         for offset in -56...0 {
+             let date = day(offset)
+@@ -225,7 +226,10 @@ enum Sample {
+             case 7: ("Long", 18 + Double(-offset < 28 ? 3 : 0), 330, 151)
+             default: nil
+             }
+-            guard let (type, km, pace, hr) = kind else { continue }
++            // `COACH_KINDS=1`: every kind of run in this week, to see their marks side by side.
++            let week: [Int: (String, Double, Double, Int)] = [1: ("Easy", 8, 342, 146), 2: ("Tempo", 9, 300, 160), 3: ("Intervals", 10, 290, 168), 4: ("Long", 21, 330, 151), 5: ("Race", 10, 262, 176)]
++            let every = ProcessInfo.processInfo.environment["COACH_KINDS"] != nil && offset > -weekdayOfToday ? week[weekday] : nil
++            guard let (type, km, pace, hr) = every ?? kind else { continue }
+             let distance = ((km + random.next(in: -0.3...0.4)) * 10).rounded() / 10
+             let p = pace + random.next(in: -6...6)
+             runs.append(Run(id: "sample\(offset)", start: at(date, 6, 12), title: "\(type) \(Int(distance.rounded())) km",
+diff --git a/Coach/Model/Rack.swift b/Coach/Model/Rack.swift
+index a33e6c0..8350271 100644
+--- a/Coach/Model/Rack.swift
++++ b/Coach/Model/Rack.swift
+@@ -29,8 +29,34 @@ nonisolated enum Rack {
+         let low, high, rest: Int
+         let unilateral: Bool
+         let loads: [Double]
++        /// The plates to put on, biggest first: a side for a bar, in all for a belt. From one pair each of 20, 15, 10, 5 and 2.5 kg.
++        func plates(_ kg: Double) -> [Double]? {
++            let sizes = [20, 15, 10, 5, 2.5], each: Int, want: Double
++            switch gear {
++            case "Bar": (each, want) = (1, (kg - 20) / 2)
++            case "Ez": (each, want) = (1, (kg - 6.6) / 2)
++            case "Belt": (each, want) = (2, kg)
++            default: return nil
++            }
++            guard want > 0.01 else { return [] }
++            var best: [Double]?
++            func fill(_ left: Double, _ from: Int, _ on: [Double]) {
++                if abs(left) < 0.06 { if on.count < best?.count ?? .max { best = on }; return }
++                guard left > 0, from < sizes.count else { return }
++                for n in stride(from: each, through: 0, by: -1) { fill(left - Double(n) * sizes[from], from + 1, on + Array(repeating: sizes[from], count: n)) }
++            }
++            fill(want, 0, [])
++            return best
++        }
++        func platesText(_ kg: Double) -> String? {
++            guard let p = plates(kg) else { return nil }
++            if p.isEmpty { return gear == "Belt" ? nil : "Empty bar" }
++            return p.map { $0.formatted() }.joined(separator: " + ") + (gear == "Belt" ? "" : " a side")
++        }
++        /// The next weight up or down that can be loaded.
++        func step(_ kg: Double, up: Bool) -> Double { (up ? loads.filter { $0 > kg + 0.01 }.min() : loads.filter { $0 < kg - 0.01 }.max()) ?? kg }
+         @MainActor func label(_ kg: Double) -> String {
+-            if gear == "Body" || (gear == "Belt" && kg == 0) { return "Bodyweight" }
++            if gear == "Body" || kg == 0 { return "Bodyweight" }
+             return (gear == "Belt" ? "+" : "") + Units.text(kg) + (gear == "Hand" && !unilateral ? " each" : "")
+         }
+ 
 diff --git a/Coach/UI/ActivitiesView.swift b/Coach/UI/ActivitiesView.swift
 index 667f07b..97065f4 100644
 --- a/Coach/UI/ActivitiesView.swift
@@ -1473,3 +1537,81 @@ index 7e6ef79..9d76a06 100644
 +            .accessibilityIdentifier(unit + (up ? ".up" : ".down"))
      }
  }
+diff --git a/Coach/Workout/WorkoutRun.swift b/Coach/Workout/WorkoutRun.swift
+index d1a0c29..25d0ee9 100644
+--- a/Coach/Workout/WorkoutRun.swift
++++ b/Coach/Workout/WorkoutRun.swift
+@@ -21,7 +21,7 @@ import SwiftUI
+         if current.warm { return "Warm-up" }
+         let n = Planner.completed(workout.sets, in: current.block)
+         let count = session.exercises.first { $0.name == current.block }?.sets ?? n + 1
+-        return "Set \(n + 1) of \(count)" + (current.open ? " · Max reps" : "") + (current.open ? " · All you can" : "")
++        return "Set \(n + 1) of \(count)" + (current.open ? " · Max reps" : "")
+     }
+ 
+     init(session: Session, context: ModelContext, resume: Workout? = nil, alerts: Bool = true, now: Date = .now) throws {
+@@ -59,6 +59,10 @@ import SwiftUI
+         resting = restEnd > now && preparation.restEnd != nil
+         current = try Planner.plan(session, in: context, active: workout, preparation: preparation,
+                                    at: resting ? restEnd : now).first
++        #if DEBUG
++        // `COACH_SET="Barbell split squat|35|10|128|0.58|false|false"`: any set, to look at.
++        if let row = ProcessInfo.processInfo.environment["COACH_SET"] { current = try Prescription(row[...]) }
++        #endif
+         if let current {
+             actualKg = current.kg
+             actualReps = current.reps
+@@ -126,6 +130,53 @@ import SwiftUI
+         }
+     }
+ 
++    /// More rest, or none: the rest ends at a new time and everything that shows it follows.
++    func rest(until end: Date, now: Date = .now) {
++        guard resting else { return }
++        preparation.restEnd = max(now, end)
++        do {
++            try replan(now)
++            try context.save()
++            guard alerts, let state = live else { return }
++            LiveRest.update(state)
++            if resting { RestAlert.schedule(at: restEnd, body: state.exercise + " · " + state.setLabel()) } else { RestAlert.cancel() }
++        } catch { self.error = error.localizedDescription }
++    }
++
++    /// Stops here: what's logged counts, and a workout with nothing in it is thrown away.
++    func end(now: Date = .now) {
++        do {
++            if workout.sets.isEmpty { context.delete(workout) }
++            workout.end = now
++            resting = false
++            preparation.restStart = nil
++            preparation.restEnd = nil
++            current = nil
++            try context.save()
++            guard alerts else { return }
++            LiveRest.end()
++            RestAlert.cancel()
++            Task {
++                await Sync.run(context)
++                try? await Seed.replan(context, changed: true)
++            }
++        } catch { self.error = error.localizedDescription }
++    }
++
++    /// The same set the last time you did this lift.
++    var last: LoggedSet? { current.flatMap { a in a.warm ? nil : Self.last(a.name, set: Planner.completed(workout.sets, in: a.block), in: context) } }
++
++    static func last(_ name: String, set n: Int, in context: ModelContext) -> LoggedSet? {
++        var recent = FetchDescriptor<Workout>(predicate: #Predicate { $0.end != nil }, sortBy: [SortDescriptor(\.start, order: .reverse)])
++        recent.fetchLimit = 32
++        let slug = Rack.catalog[name]?.slug
++        for w in (try? context.fetch(recent)) ?? [] {
++            let sets = w.sets.filter { $0.reps > 0 && ($0.exerciseName == name || Planner.movement(of: $0)?.slug == slug) }.sorted { $0.index < $1.index }
++            if !sets.isEmpty { return sets[min(n, sets.count - 1)] }
++        }
++        return nil
++    }
++
+     func checkRest(now: Date = .now) {
+         guard resting, now >= restEnd else { return }
+         do {
