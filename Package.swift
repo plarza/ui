@@ -36,15 +36,8 @@ let package = Package(
             name: "CoreTests", dependencies: ["AzaTokens", "AzaAccount", .product(name: "AzaKit", package: protocolIdentity)],
             path: "tests/CoreTests"
         ),
-        .testTarget(
-            name: "AccountTests", dependencies: ["AzaUI", .product(name: "AzaKit", package: protocolIdentity)],
-            path: "tests/AccountTests", swiftSettings: settings
-        ),
-        .target(
-            name: "AzaUI",
-            dependencies: [.product(name: "AzaKit", package: protocolIdentity)],
-            swiftSettings: settings
-        ),
+        .target(name: "AzaUI", dependencies: ["AzaTokens", "AzaAccount"], swiftSettings: settings),
+        .testTarget(name: "UITests", dependencies: ["AzaUI"], path: "tests/UITests", swiftSettings: settings),
         .target(
             name: "AzaChrome",
             // aza.chromelayout: `bun web/cli.ts assets/aza.svg --only layout --out Sources/AzaChrome/Resources`.

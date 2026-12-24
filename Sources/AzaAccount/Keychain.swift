@@ -3,6 +3,7 @@ import Security
 
 public struct KeychainError: Error, Equatable, Sendable, CustomStringConvertible {
     public let status: OSStatus
+    public init(status: OSStatus) { self.status = status }
     public var description: String { (SecCopyErrorMessageString(status, nil) as String?) ?? "Keychain error \(status)" }
 }
 

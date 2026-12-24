@@ -1,169 +1,97 @@
 import SwiftUI
 
-/// Full screen on first launch: the app's icon and name, then sign in with aza or skip.
-struct SignInScreen: View {
+/// The app's icon and name, sign in with aza, or not now.
+public struct SignInScreen: View {
+    let icon: String
     @Environment(Account.self) private var account
-    @Environment(\.appInfo) private var app
-    @Environment(\.accent) private var accent
-    @Environment(\.onAccent) private var onAccent
-    @Environment(\.openURL) private var openURL
+    @Environment(\.azaApp) private var app
+    @State private var appearance = Appearance.shared
+    public init(icon: String = "Icon") { self.icon = icon }
 
-    var body: some View {
-        #if os(macOS)
-        if let qr = account.qr {
-            PhoneSignIn(qr: qr).frame(minWidth: 380, minHeight: 460)
-        } else {
-            screen
+    public var body: some View {
+        VStack(spacing: 12) {
+            #if os(macOS)
+            if case .asking(let qr?) = account.state {
+                Text("Scan with the aza app").font(.title2.bold())
+                QRCode(text: qr).frame(width: 224, height: 224).padding(16).background(.white, in: .rect(cornerRadius: 24))
+                    .accessibilityLabel("QR code to sign in to \(app.name)").accessibilityIdentifier("signIn.qr")
+                Button("Cancel", role: .cancel) { account.cancelSignIn() }.keyboardShortcut(.cancelAction).accessibilityIdentifier("signIn.cancel")
+            } else { welcome }
+            #else
+            welcome
+            #endif
         }
-        #else
-        screen
-        #endif
-    }
-
-    private var screen: some View {
-        VStack(spacing: 0) {
-            Spacer()
-            Image(app.icon)
-                .resizable()
-                .aspectRatio(1, contentMode: .fit)
-                .frame(width: 112)
-                .clipShape(.rect(cornerRadius: 26))
-                .shadow(color: .black.opacity(0.25), radius: 20, y: 10)
-                .accessibilityHidden(true)
-            Text(app.name)
-                .font(.system(size: 36, weight: .bold, design: .rounded))
-                .padding(.top, 20)
-            Spacer()
-            Spacer()
-            Button { Task { await account.signIn(open: openURL) } } label: {
-                HStack(spacing: 10) {
-                    if account.waiting {
-                        ProgressView().tint(onAccent)
-                    } else {
-                        AzaLogo()
-                            .fill(.foreground, style: FillStyle(eoFill: true))
-                            .frame(width: 26, height: 26)
-                    }
-                    Text(account.waiting ? "Waiting for aza" : "Sign in with aza")
-                }
-                .font(.title2.weight(.semibold))
-                .frame(maxWidth: .infinity, minHeight: 50)
-            }
-            .buttonStyle(.glassProminent)
-            .foregroundStyle(onAccent)
-            .accessibilityIdentifier("signIn")
-            Button("Skip") { withAnimation(.smooth) { account.skip() } }
-                .font(.title3.weight(.semibold))
-                .frame(maxWidth: .infinity, minHeight: 50)
-                .contentShape(.rect)
-                .buttonStyle(.plain)
-                .padding(.top, 4)
-                .accessibilityIdentifier("skip")
-        }
-        .padding(.horizontal, 20)
-        .padding(.bottom, 8)
+        .padding(20)
         .interactiveDismissDisabled()
         .signInProblems()
     }
-}
 
-extension View {
-    /// Shows why signing in failed.
-    func signInProblems() -> some View {
-        modifier(SignInProblems())
+    @ViewBuilder private var welcome: some View {
+        Spacer()
+        Image(icon).resizable().aspectRatio(1, contentMode: .fit).frame(width: 112).clipShape(.rect(cornerRadius: 26, style: .continuous)).accessibilityHidden(true)
+        Text(app.name).font(.largeTitle.bold())
+        Spacer(); Spacer()
+        SignInButton()
+        Button("Not now") { account.skip() }.font(.title3).frame(maxWidth: .infinity, minHeight: 48).contentShape(.rect).buttonStyle(.plain).accessibilityIdentifier("skip")
     }
 }
 
+struct SignInButton: View {
+    @Environment(Account.self) private var account
+    @State private var appearance = Appearance.shared
+    var body: some View {
+        AsksAza { ask in
+            Button(action: ask) {
+                Label { Text(account.asking ? "Waiting for aza" : "Sign in with aza") } icon: { if account.asking { ProgressView() } else { AzaLogo().fill(.foreground, style: FillStyle(eoFill: true)).frame(width: 24, height: 24) } }
+                    .font(.title3.weight(.semibold)).frame(maxWidth: .infinity, minHeight: 40)
+            }
+            .buttonStyle(.glassProminent).controlSize(.large).foregroundStyle(appearance.onTint).accessibilityIdentifier("signIn")
+        }
+    }
+}
+
+/// Gives its button the way to ask the aza app: it opens a link, and says if nothing took it.
+struct AsksAza<Label: View>: View {
+    @ViewBuilder let label: (@escaping () -> Void) -> Label
+    @Environment(Account.self) private var account
+    @Environment(\.openURL) private var openURL
+    var body: some View {
+        label { Task { await account.signIn(label: machine) { url in await withCheckedContinuation { done in openURL(url) { done.resume(returning: $0) } } } } }
+    }
+}
+
+/// What the aza app calls this device: 64 plain characters at most.
+@MainActor var machine: String? {
+    #if os(macOS)
+    let name = Host.current().localizedName ?? "Mac"
+    #else
+    let name = UIDevice.current.model
+    #endif
+    return plainLabel(name)
+}
+nonisolated func plainLabel(_ name: String) -> String? {
+    let plain = String(name.unicodeScalars.filter { !$0.properties.isDefaultIgnorableCodePoint && $0.properties.generalCategory != .control && $0.properties.generalCategory != .format })
+    let label = String(plain.trimmingCharacters(in: .whitespacesAndNewlines).prefix(64)).trimmingCharacters(in: .whitespaces)
+    return label.isEmpty ? nil : label
+}
+
+extension View { func signInProblems() -> some View { modifier(SignInProblems()) } }
 private struct SignInProblems: ViewModifier {
     @Environment(Account.self) private var account
-
     func body(content: Content) -> some View {
-        content.alert(account.problem?.title ?? "", isPresented: Binding(
-            get: { account.problem != nil },
-            set: { if !$0 { account.problem = nil } }
-        )) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text(account.problem?.message ?? "")
-        }
+        content.alert(account.problem?.title ?? "", isPresented: Binding { account.problem != nil } set: { if !$0 { account.cancelSignIn() } }) { Button("OK") {} } message: { Text(account.problem?.message ?? "") }
     }
 }
-
-/// A profile picture, or initials on the app's colour when there isn't one or it hasn't loaded.
-/// The sample account is a grey person, so it never passes for a real one.
-struct ProfilePicture: View {
-    let profile: Profile?
-    let size: CGFloat
-    @Environment(\.accent) private var accent
-    @Environment(\.onAccent) private var onAccent
-
-    var body: some View {
-        if profile?.isSample == true {
-            Image(systemName: "person.fill")
-                .font(.system(size: size * 0.45, weight: .semibold))
-                .foregroundStyle(.secondary)
-                .frame(width: size, height: size)
-                .background(Circle().fill(.quaternary))
-                .accessibilityHidden(true)
-        } else {
-            picture
+extension SignInProblem {
+    var title: String { self == .noAzaApp ? "Get the aza app" : "Couldn’t sign in" }
+    var message: String {
+        switch self {
+        case .noAzaApp: "Signing in needs the aza app on this device."
+        case .expired: "The code expired."
+        case .offline: "No connection."
+        case .server(let status): "The server answered \(status)."
+        case .keychain(let status): KeychainError(status: status).description
+        case .invalid(let reason): reason
         }
-    }
-
-    private var picture: some View {
-        AsyncImage(url: profile?.picture, transaction: Transaction(animation: .smooth)) { phase in
-            if let image = phase.image {
-                image.resizable().scaledToFill()
-            } else {
-                ZStack {
-                    Circle().fill(accent.gradient)
-                    if let initials = profile?.initials, !initials.isEmpty {
-                        Text(initials).font(.system(size: size * 0.4, weight: .semibold, design: .rounded))
-                    } else {
-                        Image(systemName: "person.fill").font(.system(size: size * 0.45, weight: .semibold))
-                    }
-                }
-                .foregroundStyle(onAccent)
-            }
-        }
-        .frame(width: size, height: size)
-        .clipShape(.circle)
-        .accessibilityHidden(true)
-    }
-}
-
-/// Top right of the app's main screen; opens the app's profile page. Signed in, your picture in a glass ring;
-/// signed out, a glass person button in the app's colour.
-public struct ProfileButton: View {
-    @Environment(Account.self) private var account
-    @Environment(\.accent) private var accent
-    let size: CGFloat
-    let action: () -> Void
-
-    public init(size: CGFloat = 48, action: @escaping () -> Void) {
-        self.size = size
-        self.action = action
-    }
-
-    public var body: some View {
-        Button(action: action) {
-            Group {
-                if let profile = account.profile {
-                    ProfilePicture(profile: profile, size: size - 6)
-                } else {
-                    Image(systemName: "person.crop.circle")
-                        .font(.system(size: size * 0.5, weight: .semibold))
-                        .foregroundStyle(accent)
-                }
-            }
-            .frame(width: size, height: size)
-            .contentShape(.circle)
-            .transition(.blurReplace)
-        }
-        .buttonStyle(.plain)
-        .glassEffect(.regular.interactive(), in: .circle)
-        .animation(.smooth, value: account.profile)
-        .accessibilityLabel("Profile")
-        .accessibilityIdentifier("profile")
     }
 }
