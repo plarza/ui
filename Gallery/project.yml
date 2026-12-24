@@ -1,0 +1,34 @@
+# The four design directions, side by side on the same invented content. `xcodegen` in this folder, then see shots.sh.
+name: Gallery
+options: { bundleIdPrefix: network.aza, deploymentTarget: { iOS: "27.0", macOS: "27.0" }, createIntermediateGroups: true }
+settings:
+  base: { SWIFT_VERSION: "5.0", CODE_SIGNING_ALLOWED: YES, CODE_SIGN_IDENTITY: "-", GENERATE_INFOPLIST_FILE: YES, MARKETING_VERSION: "1", CURRENT_PROJECT_VERSION: "1" }
+targets:
+  Gallery:
+    type: application
+    platform: iOS
+    sources: [Sources, Fonts, Images]
+    settings:
+      PRODUCT_BUNDLE_IDENTIFIER: network.aza.ui.gallery
+      TARGETED_DEVICE_FAMILY: "1"
+      INFOPLIST_KEY_UILaunchScreen_Generation: YES
+      INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
+      INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+      INFOPLIST_KEY_CADisableMinimumFrameDurationOnPhone: YES
+  GalleryMac:
+    type: application
+    platform: macOS
+    sources: [Sources, Fonts, Images]
+    settings: { PRODUCT_BUNDLE_IDENTIFIER: network.aza.ui.gallery.mac, INFOPLIST_KEY_LSUIElement: YES }
+  Shots:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [Shots]
+    dependencies: [{ target: Gallery }]
+    settings: { PRODUCT_BUNDLE_IDENTIFIER: network.aza.ui.gallery.shots, TEST_TARGET_NAME: Gallery }
+schemes:
+  Gallery:
+    build: { targets: { Gallery: all, Shots: [test] } }
+    test: { targets: [Shots] }
+  GalleryMac:
+    build: { targets: { GalleryMac: all } }
