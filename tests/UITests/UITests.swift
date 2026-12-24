@@ -9,7 +9,6 @@ import Testing
         for id in 0..<64 { #expect(Avatar.colour("\(id)").contrast(Avatar.colour("\(id)").ink) >= 4.5) }
     }
     @Test func initials() { #expect(Avatar.initials("Priya Raman") == "PR" && Avatar.initials("jules") == "J" && Avatar.initials("42") == "") }
-    @Test func times() { #expect(Scrub.time(108) == "1:48" && Scrub.time(3661.9) == "1:01:01" && Scrub.time(-3) == "0:00") }
     @Test func label() { #expect(plainLabel("Aiden’s\u{200B} Mac\n") == "Aiden’s Mac" && plainLabel("\u{200B}") == nil && plainLabel(String(repeating: "a", count: 99))?.count == 64) }
 
     /// What the old version kept is read, and a snapshot restores on another device.

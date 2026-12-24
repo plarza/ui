@@ -1,8 +1,20 @@
+diff --git a/Coach/App/CoachApp.swift b/Coach/App/CoachApp.swift
+index 3722cae..8b18ede 100644
+--- a/Coach/App/CoachApp.swift
++++ b/Coach/App/CoachApp.swift
+@@ -42,7 +42,6 @@ private struct Root: View {
+         Group {
+             if ready { CoachRoot() } else { Backdrop() }
+         }
+-        .statusBarHidden(screenshotting)
+         .task {
+             #if DEBUG
+             if Sample.requested {
 diff --git a/Coach/Model/Rack.swift b/Coach/Model/Rack.swift
-index a33e6c0..4b56fa8 100644
+index a33e6c0..8350271 100644
 --- a/Coach/Model/Rack.swift
 +++ b/Coach/Model/Rack.swift
-@@ -29,6 +29,32 @@ nonisolated enum Rack {
+@@ -29,8 +29,34 @@ nonisolated enum Rack {
          let low, high, rest: Int
          let unilateral: Bool
          let loads: [Double]
@@ -33,74 +45,475 @@ index a33e6c0..4b56fa8 100644
 +        /// The next weight up or down that can be loaded.
 +        func step(_ kg: Double, up: Bool) -> Double { (up ? loads.filter { $0 > kg + 0.01 }.min() : loads.filter { $0 < kg - 0.01 }.max()) ?? kg }
          @MainActor func label(_ kg: Double) -> String {
-             if gear == "Body" || (gear == "Belt" && kg == 0) { return "Bodyweight" }
+-            if gear == "Body" || (gear == "Belt" && kg == 0) { return "Bodyweight" }
++            if gear == "Body" || kg == 0 { return "Bodyweight" }
              return (gear == "Belt" ? "+" : "") + Units.text(kg) + (gear == "Hand" && !unilateral ? " each" : "")
+         }
+ 
+diff --git a/Coach/UI/ActivitiesView.swift b/Coach/UI/ActivitiesView.swift
+index 667f07b..97065f4 100644
+--- a/Coach/UI/ActivitiesView.swift
++++ b/Coach/UI/ActivitiesView.swift
+@@ -58,7 +58,7 @@ struct ActivitiesView: View {
+                     }
+                 }
+             }
+-            .padding(.horizontal, 20)
++            .scenePadding(.horizontal)
+             .padding(.bottom, 24)
+         }
+         .background(Backdrop())
+@@ -70,9 +70,11 @@ struct ActivitiesView: View {
+             }
+             .toolbar {
+                 ToolbarItem(placement: .topBarTrailing) {
+-                    Button("Delete", systemImage: "trash", role: .destructive) { deletingDetail = true }
+-                        .tint(.red)
+-                        .accessibilityIdentifier("deleteActivity")
++                    Menu("More", systemImage: "ellipsis") {
++                        Button(a.run == nil ? "Delete Session" : "Delete Run", systemImage: "trash", role: .destructive) { deletingDetail = true }
++                            .accessibilityIdentifier("deleteActivity")
++                    }
++                    .accessibilityIdentifier("more")
+                 }
+             }
+             .alert(a.run == nil ? "Delete this session?" : "Delete this run?", isPresented: $deletingDetail) {
+@@ -124,7 +126,7 @@ struct ActivitiesView: View {
+                         .foregroundStyle(.secondary)
+                 }
+                 Text(headline(a))
+-                    .font(.system(.title3, design: .rounded).weight(.bold))
++                    .font(.system(.title3).weight(.bold))
+                     .monospacedDigit()
+                 Text(detail(a, prs: prs))
+                     .font(.subheadline)
+@@ -234,7 +236,7 @@ private struct WorkoutDetail: View {
+                     }
+                 }
+             }
+-            .padding(.horizontal, 20)
++            .scenePadding(.horizontal)
+             .padding(.bottom, 24)
+         }
+         .background(Backdrop())
+diff --git a/Coach/UI/CoachRoot.swift b/Coach/UI/CoachRoot.swift
+index bf11f01..0f63bd7 100644
+--- a/Coach/UI/CoachRoot.swift
++++ b/Coach/UI/CoachRoot.swift
+@@ -24,12 +24,11 @@ final class Nav {
+ }
+ 
+ struct CoachRoot: View {
+-    @Environment(\.coachInk) private var ink
+     @State private var nav = Nav.shared
+     var body: some View {
+         HomeView()
+             .sheet(isPresented: $nav.showProfile) { ProfileView() }
+-            .tint(ink)
++            .tint(.primary)
+         #if DEBUG
+         .onOpenURL { url in
+             // UI tests share one launch; this goes back to today on Home.
 diff --git a/Coach/UI/Components.swift b/Coach/UI/Components.swift
-index 9945e8c..6a651f8 100644
+index 9945e8c..d1ca549 100644
 --- a/Coach/UI/Components.swift
 +++ b/Coach/UI/Components.swift
-@@ -28,6 +28,11 @@ struct RankBadge: View {
+@@ -2,14 +2,15 @@ import AzaUI
+ import SwiftUI
+ 
+ struct Backdrop: View {
+-    var body: some View { Color(.systemBackground).ignoresSafeArea() }
++    var body: some View { Color(.systemGroupedBackground).ignoresSafeArea() }
+ }
+ 
+ extension EnvironmentValues {
+     /// Keep the chosen colour on fills. Small symbols and text need more contrast on white.
+     var coachFill: Color { colorScheme == .light ? accent : accent.opacity(0.18) }
+     var coachFillText: Color { colorScheme == .light ? onAccent : accent }
+-    var coachInk: Color { colorScheme == .light ? .black : accent }
++    /// Figures, the countdown and a chart's line: black on white, the app's colour on black.
++    var coachInk: Color { colorScheme == .light ? .primary : accent }
+ }
+ 
+ struct RankBadge: View {
+@@ -37,53 +38,23 @@ extension LoggedSet {
+ /// Full-width button in the app's colour for a screen's main action.
+ struct PrimaryButton: View {
+     let title: String
+-    var large = false
+     let action: () -> Void
+     @Environment(\.onAccent) private var onAccent
+     @Environment(\.accent) private var accent
+ 
+-    init(_ title: String, large: Bool = false, action: @escaping () -> Void) {
++    init(_ title: String, action: @escaping () -> Void) {
+         self.title = title
+-        self.large = large
+         self.action = action
+     }
+ 
+     var body: some View {
+-        Button(action: action) {
+-            Text(title)
+-                .font(large ? .title2.weight(.semibold) : .title3.weight(.semibold))
+-                .frame(maxWidth: .infinity, minHeight: large ? 50 : 44)
+-        }
+-        .buttonStyle(.glassProminent)
+-        .tint(accent)
+-        .foregroundStyle(onAccent)
+-    }
+-}
+-
+-/// A glass circle with a symbol that keeps its shape when pressed. Tests find it by its symbol name.
+-struct CircleButton: View {
+-    let symbol: String
+-    let label: String
+-    var tint: Color = .primary
+-    var symbolSize: CGFloat = 17
+-    let action: () -> Void
+-
+-    var body: some View {
+-        Button(action: action) {
+-            Image(systemName: symbol)
+-                .font(.system(size: symbolSize, weight: .semibold))
+-                .foregroundStyle(tint)
+-                .frame(width: 48, height: 48)
+-                .contentShape(.circle)
+-        }
+-        .buttonStyle(.plain)
+-        .glassEffect(.regular.interactive(), in: .circle)
+-        .accessibilityLabel(label)
+-        .accessibilityIdentifier(symbol)
++        Button(action: action) { Text(title).fontWeight(.semibold).foregroundStyle(onAccent) }
++            .buttonStyle(.glassProminent).controlSize(.extraLarge).buttonSizing(.flexible)
++            .tint(accent)
      }
  }
  
-+extension Font {
-+    /// Coach's numbers: SF Pro, heavy and condensed, so they can be read from the floor.
-+    static func number(_ size: CGFloat) -> Font { .system(size: size, weight: .heavy).width(.condensed) }
+-/// Rows of a settings-like page on one glass card.
++/// Rows of a page on one solid card, as a grouped list draws them.
+ struct Card<Content: View>: View {
+     var padding: CGFloat = 0
+     @ViewBuilder let content: Content
+@@ -93,10 +64,15 @@ struct Card<Content: View>: View {
+             .padding(.horizontal, 16)
+             .padding(.vertical, padding)
+             .frame(maxWidth: .infinity, alignment: .leading)
+-            .glassEffect(.regular, in: .rect(cornerRadius: 24))
++            .cardGround()
+     }
+ }
+ 
++extension View {
++    /// Cards are content: solid, never glass.
++    func cardGround() -> some View { background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 24)) }
 +}
 +
- extension LoggedSet {
-     @MainActor var loadLabel: String {
-         Planner.movement(of: self)?.label(weight) ?? Units.text(weight)
-@@ -51,8 +56,8 @@ struct PrimaryButton: View {
+ /// Label on the left, control on the right, divider below.
+ struct FormRow<Content: View>: View {
+     let label: String
+@@ -146,7 +122,7 @@ struct TokenLabel<Content: View>: View {
+ 
      var body: some View {
-         Button(action: action) {
-             Text(title)
--                .font(large ? .title2.weight(.semibold) : .title3.weight(.semibold))
--                .frame(maxWidth: .infinity, minHeight: large ? 50 : 44)
-+                .font(large ? .title.weight(.bold) : .title2.weight(.bold))
-+                .frame(maxWidth: .infinity, minHeight: large ? 72 : 56)
-         }
-         .buttonStyle(.glassProminent)
-         .tint(accent)
+         content
+-            .font(.system(.body, design: .rounded).weight(.semibold))
++            .font(.body.weight(.semibold))
+             .padding(.horizontal, 12).padding(.vertical, 5)
+             .background(Capsule().fill(fill))
+             .foregroundStyle(accent)
+diff --git a/Coach/UI/Days.swift b/Coach/UI/Days.swift
+index 960cf06..19ea8fe 100644
+--- a/Coach/UI/Days.swift
++++ b/Coach/UI/Days.swift
+@@ -91,7 +91,12 @@ enum Days {
+     /// Goal days, in the app's fitness green.
+     static let goal = Color(hex: "A5F23C")
+     static func lift(_ name: String) -> Color { Color(hex: liftHex(name)) }
+-    static func run(_ type: String?) -> Color { Color(hex: runHex(type)) }
++    /// Bright on black, and dark enough for a thin line on white.
++    static func run(_ type: String?) -> Color {
++        let bright = runHex(type)
++        let deep = ["A5F23C": "4A7F00", "FFD60A": "7A6200", "FF453A": "C4160C", "64D2FF": "00708F", "FF375F": "C2093A", "8E8E93": "6C6C70"][bright] ?? bright
++        return Color(uiColor: UIColor { UIColor(Color(hex: $0.userInterfaceStyle == .dark ? bright : deep)) })
++    }
+ 
+     static func liftHex(_ name: String) -> String {
+         colors[[1, 5, 6, 7, 0, 2][abs(name.hashValueStable) % 6]]
 diff --git a/Coach/UI/HomeView.swift b/Coach/UI/HomeView.swift
-index e987f08..ece8e6d 100644
+index e987f08..f852572 100644
 --- a/Coach/UI/HomeView.swift
 +++ b/Coach/UI/HomeView.swift
-@@ -118,6 +118,7 @@ struct HomeView: View {
+@@ -5,14 +5,12 @@ import SwiftUI
+ /// The chosen day: a big title for each session and run on it, with the week and Profile above.
+ struct HomeView: View {
+     @Environment(\.modelContext) private var context
++    @Environment(\.dynamicTypeSize) private var textSize
+     @Query(sort: \Session.order) private var sessions: [Session]
+     @Query(filter: #Predicate<Workout> { $0.end == nil }) private var open: [Workout]
+     @Query(sort: \Workout.start) private var workouts: [Workout]
+-    @Environment(\.coachInk) private var accent
+     @State private var data = CoachData.shared
+     @State private var nav = Nav.shared
+-    /// The chosen session or run on the day.
+-    @State private var tab: String?
+     @State private var run: WorkoutRun?
+     @State private var showCalendar = false
+     @State private var startError: String?
+@@ -27,11 +25,6 @@ struct HomeView: View {
+         Days.items(on: date, sessions: sessions, workouts: workouts, data: data)
+     }
+ 
+-    /// Prefer the next lifting session when a watch workout shares its date.
+-    private func chosen(in items: [DayItem]) -> DayItem? {
+-        items.first { $0.id == tab } ?? items.first { $0.session != nil && !$0.done } ?? items.last { $0.workout != nil } ?? items.first { !$0.done } ?? items.last
+-    }
+-
+     private func start(_ session: Session, resume: Workout?) {
+         do { run = try WorkoutRun(session: session, context: context, resume: resume, alerts: !screenshotting) }
+         catch { startError = error.localizedDescription }
+@@ -53,77 +46,44 @@ struct HomeView: View {
+         let items = week[day - 1].filter { item in
+             !Calendar.current.isDateInToday(date) || item.session == nil || item.session == pending
          }
-         .toolbar(.hidden, for: .navigationBar)
-         .navigationDestination(for: Nav.Screen.self) { _ in ActivitiesView(path: $nav.path) }
-+        .navigationDestination(for: Lift.self) { LiftDetail(lift: $0) }
-         .navigationDestination(for: Run.self) { r in
-             RunDetail(run: r).navigationTransition(.zoom(sourceID: r.id, in: zoom))
-         }
-@@ -193,8 +194,9 @@ struct HomeView: View {
-                 // The day's run sits above the lift; tapping it opens it.
-                 ForEach(items.filter { $0.kind == .run }) { run in
-                     Button { tab = run.id } label: { RunLine(item: run) }.buttonStyle(.plain).accessibilityIdentifier("run")
--                    Divider().opacity(0.6).padding(.bottom, 16)
-+                    Divider().opacity(0.6)
+-        let item = chosen(in: items)
++        let lift = items.first { $0.kind == .lift && !$0.done } ?? items.first { $0.kind == .lift }
++        let title = lift?.title ?? (items.count > 1 ? "Runs" : items.first?.title) ?? "Rest"
+         NavigationStack(path: $nav.path) {
+-        ZStack {
+-            Backdrop()
+-            VStack(alignment: .leading, spacing: 0) {
+-                HStack(spacing: 8) {
+-                    Button { showCalendar = true } label: {
+-                        WeekStrip(day: day, rings: week)
+-                            .contentShape(.capsule)
+-                    }
+-                    .buttonStyle(.plain)
+-                    .accessibilityLabel("Calendar")
+-                    .accessibilityValue(date.formatted(date: .complete, time: .omitted))
+-                    .accessibilityIdentifier("calendar")
+-                    .matchedTransitionSource(id: "week", in: zoom)
+-                    .highPriorityGesture(DragGesture(minimumDistance: 32).onEnded { gesture in
+-                        let move = gesture.translation
+-                        guard abs(move.width) > abs(move.height) else { return }
+-                        nav.week += move.width < 0 ? 1 : -1
+-                    })
+-                    ProfileButton { nav.showProfile = true }
+-                }
+-                .padding(.top, 8)
+-
+-                ScrollView {
+-                    VStack(alignment: .leading, spacing: 0) {
+-                        if !Calendar.current.isDateInToday(date) {
+-                            Text(date.formatted(.dateTime.weekday(.wide).day().month(.wide)))
+-                                .font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+-                                .padding(.top, 20)
+-                        }
+-                        HStack(spacing: 12) {
+-                            if let item { tabs(items, chosen: item) } else {
+-                                Text("Rest").font(.system(size: 40, weight: .bold, design: .rounded)).tracking(-1)
+-                                Spacer()
+-                            }
+-                            CircleButton(symbol: "clock.arrow.circlepath", label: "Activities") { nav.path.append(Nav.Screen.activities) }
+-                                .accessibilityIdentifier("Activities")
+-                        }
+-                        .padding(.top, Calendar.current.isDateInToday(date) ? 24 : 4)
+-                        .padding(.bottom, 12)
+-                        if let item { content(item, beside: items) } else { rest }
+-                    }
++            List {
++                Section { strip(week) } header: { Text(date.formatted(.dateTime.weekday(.wide).day().month(.wide))) }
++                    .listRowBackground(Color.clear).listRowInsets(EdgeInsets()).listRowSeparator(.hidden)
++                if items.isEmpty { rest } else { content(items) }
++            }
++            .listStyle(.insetGrouped)
++            .listSectionSpacing(.compact)
++            .contentMargins(.top, 8, for: .scrollContent)
++            .scrollEdgeEffectStyle(.hard, for: .bottom)
++            .navigationTitle(title)
++            .toolbarTitleDisplayMode(.inlineLarge)
++            .toolbar {
++                ToolbarItemGroup(placement: .topBarTrailing) {
++                    Button("Calendar", systemImage: "calendar") { showCalendar = true }.accessibilityIdentifier("calendar").matchedTransitionSource(id: "week", in: zoom)
++                    Button("Activities", systemImage: "clock.arrow.circlepath") { nav.path.append(Nav.Screen.activities) }.accessibilityIdentifier("Activities")
                  }
-+                Color.clear.frame(height: 10)
-                 if let w = item.workout { done(w) } else if let s = item.session { plan(s) }
-             case .run:
-                 runView(item)
-@@ -245,28 +247,77 @@ struct HomeView: View {
-                 // Lifts that take turns are joined, with no line between them.
-                 let joined = ex.superset != nil && i + 1 < lifts.count && lifts[i + 1].superset == ex.superset
-                 if let first = sets.first {
+-                .scrollBounceBehavior(.basedOnSize)
+-                .id(date)
+-                .transition(.blurReplace.combined(with: .offset(y: 8)))
+-
+-                Spacer(minLength: 0)
+-
++                ToolbarSpacer(.fixed, placement: .topBarTrailing)
++                ToolbarItem(placement: .topBarTrailing) { ProfileButton { nav.showProfile = true } }.sharedBackgroundVisibility(.hidden)
++            }
++            .safeAreaBar(edge: .bottom) {
+                 Group {
+                     if self.week != 0 || (day != Weekday.today && sessions.contains { $0.programDay != nil }) {
+                         PrimaryButton(self.week == 0 ? "Today" : "Back to this week") { nav.day = Weekday.today; nav.week = 0 }
+-                    } else if let session = pending, item?.session == session {
++                    } else if let session = pending, items.contains(where: { $0.session == session }) {
+                         let active = open.first { $0.sessionName == session.name && $0.programDay == session.programDay }
+                         PrimaryButton(active == nil ? "Start" : "Resume") { start(session, resume: active) }
+                     }
+                 }
+-                .transition(.blurReplace.combined(with: .scale(0.9)))
++                .scenePadding(.horizontal).padding(.top, 16)
+             }
+-            .padding(.horizontal, 20)
+-            .padding(.bottom, 8)
+-        }
+-        .toolbar(.hidden, for: .navigationBar)
+-        .navigationDestination(for: Nav.Screen.self) { _ in ActivitiesView(path: $nav.path) }
+-        .navigationDestination(for: Run.self) { r in
+-            RunDetail(run: r).navigationTransition(.zoom(sourceID: r.id, in: zoom))
+-        }
++            .navigationDestination(for: Nav.Screen.self) { _ in ActivitiesView(path: $nav.path) }
++            .navigationDestination(for: Lift.self) { LiftDetail(lift: $0) }
++            .navigationDestination(for: Run.self) { RunDetail(run: $0) }
+         }
+         .animation(.spring(duration: 0.45, bounce: 0.18), value: date)
+-        .onChange(of: date) { tab = nil }
+         .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged).receive(on: RunLoop.main)) { _ in
+             // Past midnight, this week's chosen day is still yesterday's; move it on with the clock.
+             if self.week == 0 { nav.day = Weekday.today }
+@@ -135,7 +95,7 @@ struct HomeView: View {
+             }
+             .navigationTransition(.zoom(sourceID: "week", in: zoom))
+         }
+-        .fullScreenCover(item: $run, onDismiss: { tab = nil }) { WorkoutView(run: $0) }
++        .fullScreenCover(item: $run, onDismiss: {}) { WorkoutView(run: $0) }
+         .onAppear {
+             guard !resumed else { return }
+             resumed = true
+@@ -157,126 +117,124 @@ struct HomeView: View {
+         #endif
+     }
+ 
+-    /// A single heading keeps long names and multi-visit days inside the safe area.
+-    @ViewBuilder private func tabs(_ items: [DayItem], chosen item: DayItem) -> some View {
+-        let title = HStack(spacing: 8) {
+-            Text(item.title).font(.system(size: 40, weight: .bold, design: .rounded))
+-                .tracking(-1).multilineTextAlignment(.leading)
+-            if item.done { Image(systemName: "checkmark.circle.fill").font(.title2).foregroundStyle(item.color) }
+-            if items.count > 1 { Image(systemName: "chevron.down").font(.headline.bold()).foregroundStyle(.secondary) }
+-        }
+-        if items.count > 1 {
+-            Menu {
+-                ForEach(items) { choice in
+-                    Button {
+-                        tab = choice.id
+-                    } label: {
+-                        if choice.id == item.id { Label(choice.title, systemImage: "checkmark") }
+-                        else { Text(choice.title) }
+-                    }
+-                }
+-            } label: { title.contentShape(.rect) }
+-            .buttonStyle(.plain)
+-            .tint(.primary)
+-            .accessibilityIdentifier("tab.\(item.title)")
+-            .sensoryFeedback(.selection, trigger: item.id)
+-        } else {
+-            title
+-        }
+-        Spacer(minLength: 0)
++    /// The week, on the page: tap a day, swipe for another week.
++    private func strip(_ week: [[DayItem]]) -> some View {
++        WeekStrip(day: day, items: week) { nav.day = $0 }
++            .highPriorityGesture(DragGesture(minimumDistance: 32).onEnded { gesture in
++                let move = gesture.translation
++                guard abs(move.width) > abs(move.height) else { return }
++                nav.week += move.width < 0 ? 1 : -1
++            })
+     }
+ 
+-    @ViewBuilder private func content(_ item: DayItem, beside items: [DayItem]) -> some View {
+-        VStack(alignment: .leading, spacing: 0) {
+-            switch item.kind {
+-            case .lift:
+-                // The day's run sits above the lift; tapping it opens it.
+-                ForEach(items.filter { $0.kind == .run }) { run in
+-                    Button { tab = run.id } label: { RunLine(item: run) }.buttonStyle(.plain).accessibilityIdentifier("run")
+-                    Divider().opacity(0.6).padding(.bottom, 16)
++    /// Everything on the day: its runs, then its lifts.
++    @ViewBuilder private func content(_ items: [DayItem]) -> some View {
++        let runs = items.filter { $0.kind == .run }
++        if items.count == 1, let run = runs.first { runView(run) } else if !runs.isEmpty {
++            Section {
++                ForEach(runs) { run in
++                    Group {
++                        if let r = run.run { NavigationLink(value: r) { RunLine(item: run) } } else { RunLine(item: run) }
++                    }
++                    .accessibilityIdentifier("run")
+                 }
+-                if let w = item.workout { done(w) } else if let s = item.session { plan(s) }
+-            case .run:
+-                runView(item)
+             }
+         }
++        ForEach(items.filter { $0.kind == .lift }) { item in
++            if let w = item.workout { done(w) } else if let s = item.session { plan(s) }
++        }
+     }
+ 
+     @ViewBuilder private func runView(_ item: DayItem) -> some View {
+         if let r = item.run {
+-            // Tapping the run opens its page: map, charts, zones and laps.
+-            NavigationLink(value: r) {
+-                VStack(alignment: .leading, spacing: 14) {
+-                    HStack(spacing: 5) {
+-                        Text([r.start.formatted(date: .omitted, time: .shortened), item.planned.map { "planned \($0.title ?? "")" }].compactMap { $0 }.joined(separator: " · "))
+-                        Image(systemName: "chevron.right").font(.caption.weight(.bold)).foregroundStyle(.tertiary)
+-                    }
+-                    .font(.subheadline).foregroundStyle(.secondary)
+-                    RunHeadline(run: r, route: data.route(for: r))
+-                }
+-                .frame(maxWidth: .infinity, alignment: .leading)
+-                .contentShape(.rect)
++            Section {
++                NavigationLink(value: r) { RunHeadline(run: r, route: data.route(for: r)) }.accessibilityIdentifier("openRun")
++            } footer: {
++                Text([r.start.formatted(date: .omitted, time: .shortened), item.planned.map { "planned \($0.title ?? "")" }].compactMap { $0 }.joined(separator: " · "))
+             }
+-            .buttonStyle(.plain)
+-            .matchedTransitionSource(id: r.id, in: zoom)
+-            .accessibilityIdentifier("openRun")
+         } else if let p = item.planned {
+-            VStack(alignment: .leading, spacing: 6) {
+-                if let title = p.title { Text(title).font(.title3.weight(.semibold)) }
+-                if let detail = p.detail { Text(detail).font(.headline).foregroundStyle(.secondary) }
++            Section {
++                VStack(alignment: .leading, spacing: 4) {
++                    if let title = p.title { Text(title).font(.headline) }
++                    if let detail = p.detail { Text(detail).foregroundStyle(.secondary) }
++                }
+             }
+         }
+     }
+ 
+-    private func plan(_ session: Session) -> some View {
++    @ViewBuilder private func plan(_ session: Session) -> some View {
+         let active = open.first { $0.sessionName == session.name && $0.programDay == session.programDay }
+         let prep = active.map { Preparation($0, exercises: session.sortedExercises) }
+         let actions = (try? Planner.plan(session, in: context, active: active, preparation: prep,
+                                         at: max(.now, prep?.restEnd ?? date))) ?? []
+-        let work = actions.filter { !$0.warm }
+-        return VStack(alignment: .leading, spacing: 0) {
+-            let warm = actions.count - work.count
+-            Text("\(warm) \(warm == 1 ? "warm-up" : "warm-ups") · \(work.count) \(work.count == 1 ? "work set" : "work sets")")
+-                .font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
+-                .padding(.bottom, 8)
+-            let lifts = session.sortedExercises.filter { ex in work.contains { $0.block == ex.name } }
+-            ForEach(Array(lifts.enumerated()), id: \.element.uid) { i, ex in
+-                let sets = work.filter { $0.block == ex.name }
+-                // Lifts that take turns are joined, with no line between them.
+-                let joined = ex.superset != nil && i + 1 < lifts.count && lifts[i + 1].superset == ex.superset
+-                if let first = sets.first {
 -                    HStack(spacing: 14) {
 -                        LiftIcon(name: first.name, size: 36).foregroundStyle(accent)
 -                        VStack(alignment: .leading, spacing: 3) {
 -                            Text(first.name).font(.headline)
 -                            Text("\(sets.count) \(sets.count == 1 ? "set" : "sets") · \(first.label)")
 -                                .font(.subheadline).monospacedDigit().foregroundStyle(.secondary)
-+                    let history = history(of: first.name)
-+                    // A lift opens its history: from the plan, not three screens away.
-+                    Button { if let history { nav.path.append(history) } } label: {
-+                        Group {
-+                            if i == 0 { nextLift(first, sets.count) } else { liftLine(first, sets.count) }
-                         }
+-                        }
 -                    }
 -                    .padding(.vertical, 12)
 -                    .frame(maxWidth: .infinity, alignment: .leading)
@@ -108,19 +521,28 @@ index e987f08..ece8e6d 100644
 -                        if joined {
 -                            Capsule().fill(.tertiary).frame(width: 3, height: 20).offset(x: 16.5, y: 10)
 -                                .accessibilityLabel("Alternate with \(lifts[i + 1].name)")
-+                        .frame(maxWidth: .infinity, alignment: .leading)
-+                        .contentShape(.rect)
-+                        .overlay(alignment: .bottomLeading) {
-+                            if joined {
-+                                Capsule().fill(.tertiary).frame(width: 3, height: 20).offset(x: 18.5, y: 10)
-+                                    .accessibilityLabel("Alternate with \(lifts[i + 1].name)")
-+                            }
++        let work = actions.filter { !$0.warm }, warm = actions.count - work.count
++        let lifts = session.sortedExercises.filter { ex in work.contains { $0.block == ex.name } }
++        // Lifts that take turns share a section.
++        let groups = lifts.reduce(into: [[Exercise]]()) { groups, ex in
++            if let s = ex.superset, groups.last?.last?.superset == s { groups[groups.count - 1].append(ex) } else { groups.append([ex]) }
++        }
++        ForEach(Array(groups.enumerated()), id: \.element.first?.uid) { i, group in
++            Section {
++                ForEach(group, id: \.uid) { ex in
++                    let sets = work.filter { $0.block == ex.name }
++                    if let first = sets.first {
++                        Group {
++                            // A lift opens its history: from the plan, not three screens away.
++                            if let history = history(of: first.name) { NavigationLink(value: history) { liftLine(first, sets.count, next: ex.uid == lifts.first?.uid) } }
++                            else { liftLine(first, sets.count, next: ex.uid == lifts.first?.uid) }
                          }
++                        .accessibilityIdentifier("lift.\(first.name)")
                      }
-+                    .buttonStyle(.plain)
-+                    .accessibilityIdentifier("lift.\(first.name)")
-                     if !joined { Divider().opacity(0.6) }
+-                    if !joined { Divider().opacity(0.6) }
                  }
++            } header: {
++                if i == 0 { Text("\(warm) \(warm == 1 ? "warm-up" : "warm-ups") · \(work.count) \(work.count == 1 ? "work set" : "work sets")") }
              }
          }
      }
@@ -133,65 +555,109 @@ index e987f08..ece8e6d 100644
 +        return nil
 +    }
 +
-+    /// The lift you start with: the numbers to load, big.
-+    private func nextLift(_ a: Prescription, _ sets: Int) -> some View {
-+        let m = Rack.catalog[a.name], last = WorkoutRun.last(a.name, set: 0, in: context)
-+        return VStack(alignment: .leading, spacing: 2) {
-+            HStack(alignment: .top) {
-+                VStack(alignment: .leading, spacing: 0) {
-+                    Text(a.name).font(.title2.bold())
-+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
-+                        Text(m?.gear == "Body" ? "" : (m?.gear == "Belt" && a.kg > 0 ? "+" : "") + a.kg.formatted()).font(.number(80))
-+                        Text("× \(a.reps)").font(.number(44)).foregroundStyle(.secondary)
-+                    }
-+                    .monospacedDigit().lineLimit(1).minimumScaleFactor(0.6).padding(.vertical, -10)
++    /// A lift and what to load. The one you start with has the plates and last time's numbers too.
++    private func liftLine(_ a: Prescription, _ sets: Int, next: Bool) -> some View {
++        let m = Rack.catalog[a.name], last = next ? WorkoutRun.last(a.name, set: 0, in: context) : nil
++        let count = "\(sets) \(sets == 1 ? "set" : "sets")"
++        return HStack(spacing: 12) {
++            LiftIcon(name: a.name, size: next && !textSize.isAccessibilitySize ? 72 : 40)
++            if next {
++                VStack(alignment: .leading, spacing: 4) {
++                    Text(a.name).font(.headline)
++                    Text(a.label).font(.title.bold())
++                    Text([count, m?.platesText(a.kg)].compactMap { $0 }.joined(separator: " · ")).font(.subheadline).foregroundStyle(.secondary)
++                    if let last { Text("Last time \(last.loadLabel) × \(last.reps)").font(.subheadline).foregroundStyle(.secondary) }
 +                }
-+                Spacer(minLength: 0)
-+                LiftIcon(name: a.name, size: 96).foregroundStyle(.primary)
++            } else {
++                Beside {
++                    VStack(alignment: .leading, spacing: 2) {
++                        Text(a.name).font(.headline)
++                        Text(count).font(.subheadline).foregroundStyle(.secondary)
++                    }
++                } value: { Text(a.label).font(.headline).fixedSize() }
 +            }
-+            Text([("\(sets) \(sets == 1 ? "set" : "sets")"), m?.platesText(a.kg), last.map { "last \($0.loadLabel) × \($0.reps)" }].compactMap { $0 }.joined(separator: " · "))
-+                .font(.subheadline.weight(.medium)).monospacedDigit().foregroundStyle(.secondary)
 +        }
-+        .padding(.bottom, 10)
-+    }
-+
-+    private func liftLine(_ a: Prescription, _ sets: Int) -> some View {
-+        let m = Rack.catalog[a.name]
-+        return HStack(spacing: 14) {
-+            LiftIcon(name: a.name, size: 40).foregroundStyle(accent)
-+            VStack(alignment: .leading, spacing: 2) {
-+                Text(a.name).font(.headline).lineLimit(1).minimumScaleFactor(0.7)
-+                Text("\(sets) \(sets == 1 ? "set" : "sets")").font(.subheadline).foregroundStyle(.secondary)
-+            }
-+            Spacer(minLength: 4)
-+            HStack(alignment: .firstTextBaseline, spacing: 4) {
-+                Text(m?.gear == "Body" ? "" : (m?.gear == "Belt" && a.kg > 0 ? "+" : "") + a.kg.formatted()).font(.number(34))
-+                Text("× \(a.reps)").font(.number(24)).foregroundStyle(.secondary).frame(minWidth: 42, alignment: .leading)
-+            }
-+            .monospacedDigit().fixedSize()
-+        }
-+        .frame(minHeight: 56)
++        .monospacedDigit()
++        .padding(.vertical, 4)
 +    }
 +
      /// A session you lifted: each lift with its best set.
      private func done(_ workout: Workout) -> some View {
-         let lifts = workout.orderedLifts
-@@ -316,29 +367,26 @@ struct HomeView: View {
+-        let lifts = workout.orderedLifts
+-        return VStack(alignment: .leading, spacing: 0) {
+-            ForEach(Array(lifts.enumerated()), id: \.element.name) { i, lift in
++        Section {
++            ForEach(workout.orderedLifts, id: \.name) { lift in
+                 let count = lift.sets.filter(\.completedWork).count
+                 let best = lift.sets.filter { $0.reps > 0 }.max { $0.strength < $1.strength }
+-                HStack(spacing: 14) {
+-                    LiftIcon(name: lift.name, recorded: lift.sets.first?.slug, size: 36).foregroundStyle(accent)
+-                    VStack(alignment: .leading, spacing: 3) {
++                HStack(spacing: 12) {
++                    LiftIcon(name: lift.name, recorded: lift.sets.first?.slug, size: 40)
++                    VStack(alignment: .leading, spacing: 2) {
+                         Text(lift.name).font(.headline)
+                         if let best {
+                             Text("\(count) \(count == 1 ? "set" : "sets") · best \(best.loadLabel) × \(best.reps)")
+@@ -286,22 +244,14 @@ struct HomeView: View {
+                         }
+                     }
+                 }
+-                .padding(.vertical, 12)
+-                .frame(maxWidth: .infinity, alignment: .leading)
+-                .overlay(alignment: .bottom) {
+-                    if i < lifts.count - 1 { Divider().opacity(0.6) }
+-                }
++                .padding(.vertical, 4)
+             }
+         }
+     }
+ 
+-    private var rest: some View {
+-        VStack(alignment: .leading, spacing: 2) {
+-            if let next = nextSession, date >= Calendar.current.startOfDay(for: .now) {
+-                Text("Next · \(next.0.name) on \(Weekday.names[next.1 - 1])")
+-                    .font(.headline)
+-                    .foregroundStyle(.secondary)
+-            }
++    @ViewBuilder private var rest: some View {
++        if let next = nextSession, date >= Calendar.current.startOfDay(for: .now) {
++            Section { LabeledContent("Next", value: "\(next.0.name) on \(Weekday.names[next.1 - 1])") }
+         }
+     }
+ 
+@@ -316,59 +266,83 @@ struct HomeView: View {
      }
  }
  
 -/// One run on a day that also has a lift.
++/// What it is, and its number at the end of the row; under it once the text is too large for one line.
++private struct Beside<Name: View, Value: View>: View {
++    @ViewBuilder let name: Name
++    @ViewBuilder let value: Value
++    @Environment(\.dynamicTypeSize) private var size
++
++    var body: some View {
++        if size.isAccessibilitySize { VStack(alignment: .leading, spacing: 4) { name; value } }
++        else { HStack(spacing: 0) { name; Spacer(minLength: 8); value } }
++    }
++}
++
 +/// One run on a day that also has a lift, on one line.
  private struct RunLine: View {
      let item: DayItem
      @Environment(\.coachInk) private var ink
  
      var body: some View {
-         HStack(spacing: 14) {
+-        HStack(spacing: 14) {
 -            Image(systemName: "figure.run").font(.title2).foregroundStyle(ink).frame(width: 36, height: 36)
 -            VStack(alignment: .leading, spacing: 3) {
 -                HStack(spacing: 6) {
--                    Text(item.title).font(.headline)
++        HStack(spacing: 12) {
++            Image(systemName: "figure.run").font(.title2).foregroundStyle(ink).frame(width: 40)
++            Beside {
++                VStack(alignment: .leading, spacing: 2) {
+                     Text(item.title).font(.headline)
 -                    if item.done { Image(systemName: "checkmark.circle.fill").foregroundStyle(item.color) }
 -                }
 -                if let km = item.run?.distanceKm {
@@ -199,127 +665,465 @@ index e987f08..ece8e6d 100644
 -                } else if let p = item.planned {
 -                    Text([p.title, p.detail].compactMap { $0 }.joined(separator: " · ")).font(.subheadline).monospacedDigit().foregroundStyle(.secondary)
 -                        .fixedSize(horizontal: false, vertical: true)
--                }
--            }
-+            Image(systemName: "figure.run").font(.title2).foregroundStyle(ink).frame(width: 40)
-+            Text(item.title).font(.headline)
-+            if item.done { Image(systemName: "checkmark.circle.fill").foregroundStyle(item.color) }
-             Spacer(minLength: 0)
-+            if let km = item.run?.distanceKm {
-+                Text(km.formatted(.number.precision(.fractionLength(0...1)))).font(.number(26)) + Text(" km").font(.number(18)).foregroundStyle(.secondary)
-+            } else if let p = item.planned {
-+                Text([p.title, p.detail].compactMap { $0 }.joined(separator: " · ")).font(.subheadline).foregroundStyle(.secondary)
-+                    .fixedSize(horizontal: false, vertical: true)
-+            }
++                    if item.done { Text("Done").font(.subheadline).foregroundStyle(.secondary) }
++                    else if let p = item.planned { Text([p.title, p.detail].compactMap { $0 }.joined(separator: " · ")).font(.subheadline).foregroundStyle(.secondary) }
+                 }
++            } value: {
++                if let km = item.run?.distanceKm { Text("\(km.formatted(.number.precision(.fractionLength(0...1)))) km").font(.headline).monospacedDigit() }
+             }
+-            Spacer(minLength: 0)
          }
 -        .padding(.bottom, 12)
-+        .monospacedDigit()
-+        .frame(minHeight: 44)
-         .contentShape(.rect)
+-        .contentShape(.rect)
++        .padding(.vertical, 4)
+     }
+ }
+ 
++/// Seven days to choose from. Under each letter, what the day holds: a run, a lift, or both; solid once done.
+ struct WeekStrip: View {
+     let day: Int
+     /// What each day, Monday to Sunday, holds.
+-    let rings: [[DayItem]]
++    let items: [[DayItem]]
++    let pick: (Int) -> Void
+ 
+     var body: some View {
+         HStack(spacing: 0) {
+             ForEach(1...7, id: \.self) { d in
+                 let on = d == day
+-                Text(Weekday.letters[d - 1])
+-                    .font(.subheadline.weight(d == Weekday.today || on ? .bold : .medium))
+-                    .foregroundStyle(on ? AnyShapeStyle(Color(.systemBackground)) : AnyShapeStyle(d == Weekday.today ? .primary : .secondary))
+-                    .frame(width: 38, height: 38)
+-                    .background {
+-                        // Out to the middle of the ring, so the ring sits on the disc's edge.
+-                        // A solid colour: `.primary` on glass is drawn vibrant, and shows through.
+-                        if on { Circle().fill(Color(.label)).padding(1.3) }
++                Button { pick(d) } label: {
++                    VStack(spacing: 4) {
++                        Text(Weekday.letters[d - 1])
++                            .fontWeight(on || d == Weekday.today ? .bold : .regular)
++                            .foregroundStyle(on ? AnyShapeStyle(Color(.systemBackground)) : AnyShapeStyle(.primary))
++                            .frame(width: 36, height: 36)
++                            .background { if on { Circle().fill(Color(.label)) } }
++                        HStack(spacing: 2) {
++                            ForEach(kinds(items[d - 1]), id: \.symbol) { kind in
++                                Image(systemName: kind.symbol).foregroundStyle(kind.done ? .primary : .secondary)
++                            }
++                        }
++                        .font(.caption2).frame(height: 16)
+                     }
+-                    // Solid, and drawn over the chosen day's disc.
+-                    .overlay { DayRing(items: rings[d - 1], lineWidth: 2.6, fadesPlanned: false) }
+-                    .frame(maxWidth: .infinity, minHeight: 40)
++                    .frame(maxWidth: .infinity).contentShape(.rect)
++                }
++                .buttonStyle(.plain)
++                .accessibilityLabel(Weekday.names[d - 1])
++                .accessibilityValue(items[d - 1].isEmpty ? "Rest" : items[d - 1].map { $0.title + ($0.done ? ", done" : "") }.joined(separator: ", "))
++                .accessibilityAddTraits(on ? .isSelected : [])
++                .accessibilityIdentifier("day.\(d)")
+             }
+         }
+-        .padding(4)
+-        .glassEffect(.regular, in: .capsule)
++        // Seven across: it grows as far as the largest standard size.
++        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+         .sensoryFeedback(.selection, trigger: day)
+-        .animation(.spring(duration: 0.35, bounce: 0.2), value: day)
++    }
++
++    private func kinds(_ items: [DayItem]) -> [(symbol: String, done: Bool)] {
++        [(DayItem.Kind.run, "figure.run"), (.lift, "dumbbell.fill")].compactMap { kind, symbol in
++            let same = items.filter { $0.kind == kind }
++            return same.isEmpty ? nil : (symbol, same.allSatisfy(\.done))
++        }
      }
  }
 diff --git a/Coach/UI/LiftDetail.swift b/Coach/UI/LiftDetail.swift
-index 78a11d0..ba32a2c 100644
+index 78a11d0..a781da3 100644
 --- a/Coach/UI/LiftDetail.swift
 +++ b/Coach/UI/LiftDetail.swift
-@@ -84,20 +84,25 @@ struct LiftDetail: View {
-         ScrollView {
-             VStack(alignment: .leading, spacing: 16) {
-                 HStack(spacing: 12) {
+@@ -66,6 +66,7 @@ struct LiftDetail: View {
+     @Environment(\.coachInk) private var accent
+     @AppStorage("bodyweight") private var bodyweight = 0.0
+     @State private var selection: Date?
++    @ScaledMetric(relativeTo: .largeTitle) private var size = 64.0
+ 
+     init(lift: Lift) {
+         self.lift = lift
+@@ -81,59 +82,45 @@ struct LiftDetail: View {
+     }
+ 
+     var body: some View {
+-        ScrollView {
+-            VStack(alignment: .leading, spacing: 16) {
+-                HStack(spacing: 12) {
 -                    LiftIcon(name: lift.name, recorded: lift.slug, size: 44).foregroundStyle(accent)
 -                    Text(lift.name)
 -                        .font(.system(size: 30, weight: .bold, design: .rounded))
-+                    LiftIcon(name: lift.name, recorded: lift.slug, size: 52)
-+                    Text(lift.name).font(.title.bold())
-                 }
- 
+-                }
+-
++        List {
++            Section {
                  if let f = focused {
-                     HStack(alignment: .firstTextBaseline, spacing: 10) {
+-                    HStack(alignment: .firstTextBaseline, spacing: 10) {
++                    VStack(alignment: .leading, spacing: 4) {
++                        Text(selection == nil ? "Estimated 1RM" : "Estimated 1RM, \(f.date.formatted(.dateTime.day().month(.wide)))").font(.headline).foregroundStyle(.secondary)
                          Text("\(added)\(Units.weight(Units.shown(f.oneRM).rounded())) \(Units.label())")
 -                            .font(.system(size: 44, weight: .bold, design: .rounded))
 -                            .monospacedDigit()
-+                            .font(.number(88))
-+                            .monospacedDigit().lineLimit(1).minimumScaleFactor(0.6)
++                            .font(.system(size: size, weight: .heavy).width(.condensed)).lineLimit(1).minimumScaleFactor(0.5)
                              .contentTransition(.numericText(value: f.oneRM))
 -                        Text("Estimated 1RM")
 -                            .font(.subheadline)
 -                            .foregroundStyle(.secondary)
-+                        Spacer(minLength: 0)
-+                        VStack(alignment: .trailing, spacing: 0) {
-+                            if let first = days.first, first.date != f.date {
-+                                let gain = (Units.shown(f.oneRM) - Units.shown(first.oneRM)).rounded()
-+                                Label("\(Units.weight(abs(gain)))", systemImage: gain < 0 ? "arrow.down" : "arrow.up").font(.title2.bold()).labelIconToTitleSpacing(2)
-+                                Text("since \(first.date.formatted(.dateTime.month(.wide)))").font(.subheadline).foregroundStyle(.secondary)
-+                            }
-+                            Text("Estimated 1RM").font(.subheadline).foregroundStyle(.secondary)
-+                        }
++                        Text(gain(f)).foregroundStyle(.secondary)
                      }
                      .animation(.snappy, value: f.date)
                  }
-@@ -105,8 +110,6 @@ struct LiftDetail: View {
-                 chart
-                     .accessibilityIdentifier("chart")
-                     .frame(height: 260)
+-
+-                chart
+-                    .accessibilityIdentifier("chart")
+-                    .frame(height: 260)
 -                    .padding(16)
 -                    .glassEffect(.regular, in: .rect(cornerRadius: 24))
- 
-                 VStack(spacing: 0) {
-                     ForEach(Array(days.reversed().enumerated()), id: \.element.id) { i, day in
-@@ -115,7 +118,7 @@ struct LiftDetail: View {
-                                 .foregroundStyle(.secondary)
-                             Spacer()
-                             Text(daySets(day.date))
+-
+-                VStack(spacing: 0) {
+-                    ForEach(Array(days.reversed().enumerated()), id: \.element.id) { i, day in
+-                        HStack {
+-                            Text(day.date.formatted(.dateTime.day().month(.abbreviated).year()))
+-                                .foregroundStyle(.secondary)
+-                            Spacer()
+-                            Text(daySets(day.date))
 -                                .font(.system(.body, design: .rounded).weight(.medium))
-+                                .font(.title3.weight(.semibold))
-                                 .monospacedDigit()
-                                 .multilineTextAlignment(.trailing)
-                         }
-@@ -123,8 +126,6 @@ struct LiftDetail: View {
-                         if i < days.count - 1 { Divider().opacity(0.5) }
+-                                .monospacedDigit()
+-                                .multilineTextAlignment(.trailing)
+-                        }
+-                        .padding(.vertical, 12)
+-                        if i < days.count - 1 { Divider().opacity(0.5) }
++                chart.frame(height: 256).padding(.vertical, 8).accessibilityIdentifier("chart")
++            }
++            .listRowSeparator(.hidden)
++            Section("History") {
++                ForEach(days.reversed()) { day in
++                    LabeledContent(day.date.formatted(.dateTime.day().month(.abbreviated).year())) {
++                        Text(daySets(day.date)).monospacedDigit().foregroundStyle(.primary)
                      }
                  }
 -                .padding(.horizontal, 16)
 -                .glassEffect(.regular, in: .rect(cornerRadius: 24))
              }
-             .padding(.horizontal, 20)
-             .padding(.bottom, 30)
+-            .padding(.horizontal, 20)
+-            .padding(.bottom, 30)
+         }
+-        .background(Backdrop())
+-        .navigationBarTitleDisplayMode(.inline)
++        .listStyle(.insetGrouped)
++        .navigationTitle(name)
++        .toolbarTitleDisplayMode(.large)
+         .sensoryFeedback(.selection, trigger: focused?.date)
+     }
+ 
++    /// "Up 23 kg since June".
++    private func gain(_ day: LiftDay) -> String {
++        guard let first = days.first, first.date != day.date else { return "First time" }
++        let gain = (Units.shown(day.oneRM) - Units.shown(first.oneRM)).rounded()
++        return "\(gain < 0 ? "Down" : "Up") \(Units.weight(abs(gain))) \(Units.label()) since \(first.date.formatted(.dateTime.month(.wide)))"
++    }
++
++    /// The library's own name, whatever an old log called it.
++    private var name: String { Rack.movement(name: lift.name, slug: lift.slug)?.name ?? lift.name }
++
+     private var added: String { Catalog.isBodyweight(lift.slug) && bodyweight > 0 ? "+" : "" }
+ 
+     private var chart: some View {
+@@ -150,16 +137,16 @@ struct LiftDetail: View {
+                 .interpolationMethod(.monotone)
+                 .lineStyle(StrokeStyle(lineWidth: 3, lineCap: .round))
+                 .foregroundStyle(accent)
+-            PointMark(x: .value("Date", day.date), y: .value("1RM", y))
+-                .symbolSize(focused?.date == day.date ? 140 : 36)
+-                .foregroundStyle(focused?.date == day.date ? .primary : accent)
++            if focused?.date == day.date {
++                PointMark(x: .value("Date", day.date), y: .value("1RM", y)).symbolSize(128).foregroundStyle(accent)
++            }
+         }
+         .chartYScale(domain: floor...max(top, floor + 5))
+         .chartXSelection(value: $selection)
+         .chartYAxis {
+-            AxisMarks(position: .leading) { value in
++            AxisMarks(position: .trailing) { value in
+                 AxisGridLine().foregroundStyle(.primary.opacity(0.08))
+-                AxisValueLabel { if let v = value.as(Double.self) { Text("\(Units.weight(v)) \(Units.label())") } }
++                AxisValueLabel { if let v = value.as(Double.self) { Text(Units.weight(v)) } }
+             }
+         }
+         .chartXAxis {
+diff --git a/Coach/UI/LiftIcon.swift b/Coach/UI/LiftIcon.swift
+index 8f61c76..01789ac 100644
+--- a/Coach/UI/LiftIcon.swift
++++ b/Coach/UI/LiftIcon.swift
+@@ -5,6 +5,7 @@ import UIKit
+ struct LiftIcon: View {
+     let slug: String
+     let size: CGFloat
++    @Environment(\.coachInk) private var ink
+ 
+     init(slug: String, size: CGFloat = 32) {
+         self.slug = slug
+@@ -34,6 +35,7 @@ struct LiftIcon: View {
+             Image(uiImage: image)
+                 .resizable().renderingMode(.template).scaledToFit()
+                 .frame(width: size, height: size)
++                .foregroundStyle(ink)
+                 .accessibilityHidden(true)
+         }
+     }
 diff --git a/Coach/UI/RunDetail.swift b/Coach/UI/RunDetail.swift
-index ee1ecc4..7d91e7c 100644
+index ee1ecc4..4831566 100644
 --- a/Coach/UI/RunDetail.swift
 +++ b/Coach/UI/RunDetail.swift
-@@ -727,8 +727,7 @@ struct RunHeadline: View {
-         VStack(alignment: .leading, spacing: 6) {
-             HStack(alignment: .firstTextBaseline, spacing: 6) {
-                 Text(run.distanceKm.map { $0.formatted(.number.precision(.fractionLength(2))) } ?? "–")
--                    .font(.system(size: 52, weight: .bold, design: .rounded))
--                    .tracking(-0.5)
-+                    .font(.number(104))
-                 Text("km").font(.title2.weight(.semibold)).foregroundStyle(.secondary)
+@@ -22,7 +22,7 @@ struct RunDetail: View {
+                         .frame(height: 280)
+                         .clipShape(.rect(cornerRadius: 24))
+                 }
+-                if let title = run.title { Text(title).font(.title3.weight(.semibold)) }
++                if let title = run.title { Text(title).font(.headline) }
+                 RunHeadline(run: run, route: route)
+                 if let route, let samples = route.samples, samples.t.count > 1 {
+                     let series = RunSeries(samples, run: run, route: route)
+@@ -41,10 +41,10 @@ struct RunDetail: View {
+                 if let zones = route?.zones?.hr, zones.contains(where: { $0.seconds > 0 }) {
+                     ZoneRows(title: "Heart rate zones", zones: zones, pace: false)
+                 }
+-                if let laps = route?.laps, laps.count > 1 { LapBars(laps: laps, color: color) }
++                if let laps = route?.laps, laps.count > 1 { LapBars(laps: laps, color: Color(hex: Palette.runHex(run.type))) }
              }
-             HStack(alignment: .firstTextBaseline, spacing: 14) {
-@@ -738,7 +737,7 @@ struct RunHeadline: View {
-                     Text("/km").font(.title3.weight(.semibold)).foregroundStyle(.secondary)
+             .frame(maxWidth: .infinity, alignment: .leading)
+-            .padding(.horizontal, 20)
++            .scenePadding(.horizontal)
+             .padding(.bottom, 30)
+         }
+         .background(Backdrop())
+@@ -314,7 +314,7 @@ struct RunChart: View {
+             }
+         }
+         .chartYAxis {
+-            AxisMarks(position: .leading, values: .automatic(desiredCount: 3)) { value in
++            AxisMarks(position: .trailing, values: .automatic(desiredCount: 3)) { value in
+                 AxisGridLine().foregroundStyle(Color(.label).opacity(0.08))
+                 AxisValueLabel { if let v = value.as(Double.self) { Text(metric.text(metric.flipped ? -v : v)) } }
+             }
+@@ -394,7 +394,7 @@ private struct MetricCard: View {
+                 ForEach(summary, id: \.0) { label, value in
+                     HStack(alignment: .firstTextBaseline, spacing: 4) {
+                         Text(label).font(.caption).foregroundStyle(.secondary)
+-                        Text(value).font(.system(.headline, design: .rounded))
++                        Text(value).font(.headline)
+                     }
+                     .padding(.leading, 4)
+                 }
+@@ -405,7 +405,7 @@ private struct MetricCard: View {
+         }
+         .padding(16)
+         .contentShape(.rect(cornerRadius: 24))
+-        .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 24))
++        .cardGround()
+     }
+ 
+     private var summary: [(String, String)] {
+@@ -440,12 +440,12 @@ struct RunMetricPage: View {
+                 RunChart(series: series, metric: metric, color: metric.color(color), zones: route.zones?.hr, selection: $selection)
+                     .frame(height: 300)
+                     .padding(16)
+-                    .glassEffect(.regular, in: .rect(cornerRadius: 24))
++                    .cardGround()
+                 StatGrid(items: stats)
+                     .padding(.vertical, 4)
+                 extras
+             }
+-            .padding(.horizontal, 20)
++            .scenePadding(.horizontal)
+             .padding(.bottom, 30)
+         }
+         .scrollDisabled(selection != nil)
+@@ -463,7 +463,7 @@ struct RunMetricPage: View {
+                 let value = series.value(metric, at: selection)
+                 // Between samples with nothing to read, you were standing still.
+                 Text(value.map(metric.text) ?? (selection == nil ? "–" : "Stopped"))
+-                    .font(.system(size: 52, weight: .bold, design: .rounded))
++                    .font(.system(size: 52, weight: .bold))
+                     .contentTransition(.numericText())
+                 if value != nil { Text(metric.unit).font(.title2.weight(.semibold)).foregroundStyle(.secondary) }
+             }
+@@ -519,7 +519,7 @@ struct RunMetricPage: View {
+             if let zones = route.zones?.pace, zones.contains(where: { $0.seconds > 0 }) {
+                 ZoneRows(title: "Pace zones", zones: zones, pace: true)
+             }
+-            if let laps = route.laps, laps.count > 1 { LapBars(laps: laps, color: color) }
++            if let laps = route.laps, laps.count > 1 { LapBars(laps: laps, color: Color(hex: Palette.runHex(run.type))) }
+         case .heartRate:
+             if let zones = route.zones?.hr, zones.contains(where: { $0.seconds > 0 }) {
+                 ZoneRows(title: "Heart rate zones", zones: zones, pace: false)
+@@ -534,7 +534,7 @@ struct RunMetricPage: View {
+                             Text(m.title).font(.headline)
+                             Spacer()
+                             Text(series.value(m, at: selection).map(m.text) ?? "–")
+-                                .font(.system(.headline, design: .rounded))
++                                .font(.headline)
+                                 .contentTransition(.numericText())
+                             Text(m.unit).font(.caption).foregroundStyle(.secondary)
+                         }
+@@ -543,7 +543,7 @@ struct RunMetricPage: View {
+                             .frame(height: 110)
+                     }
+                     .padding(16)
+-                    .glassEffect(.regular, in: .rect(cornerRadius: 24))
++                    .cardGround()
                  }
              }
+         case .elevation:
+@@ -567,7 +567,7 @@ private struct StatGrid: View {
+                 GridRow {
+                     ForEach(shown[(row * 3)..<min(shown.count, row * 3 + 3)], id: \.1) { value, label in
+                         VStack(alignment: .leading, spacing: 2) {
+-                            Text(value ?? "–").font(.system(.title2, design: .rounded).weight(.bold)).monospacedDigit()
++                            Text(value ?? "–").font(.system(.title2).weight(.bold)).monospacedDigit()
+                             Text(label).font(.caption).foregroundStyle(.secondary)
+                         }
+                     }
+@@ -597,7 +597,7 @@ struct ZoneRows: View {
+                         Text(z.name).font(.subheadline.weight(.medium))
+                         Text(range(z)).font(.caption).foregroundStyle(.secondary)
+                         Spacer(minLength: 8)
+-                        Text(clock(z.seconds)).font(.system(.subheadline, design: .rounded).weight(.semibold))
++                        Text(clock(z.seconds)).font(.system(.subheadline).weight(.semibold))
+                         Text("\(Int((z.seconds / total * 100).rounded()))%").font(.subheadline).foregroundStyle(.secondary)
+                             .frame(width: 40, alignment: .trailing)
+                     }
+@@ -613,7 +613,7 @@ struct ZoneRows: View {
+             }
+         }
+         .padding(16)
+-        .glassEffect(.regular, in: .rect(cornerRadius: 24))
++        .cardGround()
+     }
+ 
+     /// "136–153", "<136", ">180"; pace "4:43–5:40", ">5:40", "<3:38".
+@@ -655,21 +655,21 @@ struct LapBars: View {
+                             .frame(width: geo.size.width * (0.45 + 0.55 * f))
+                             .overlay(alignment: .leading) {
+                                 Text(RunMetric.pace.text(paces[i]))
+-                                    .font(.system(.subheadline, design: .rounded).weight(.bold))
++                                    .font(.system(.subheadline).weight(.bold))
+                                     .foregroundStyle(.black)
+                                     .padding(.leading, 10)
+                             }
+                     }
+                     .frame(height: 28)
+                     Text(lap.hr.map { "\(Int($0))" } ?? "–")
+-                        .font(.system(.subheadline, design: .rounded).weight(.semibold))
++                        .font(.system(.subheadline).weight(.semibold))
+                         .frame(width: 34, alignment: .trailing)
+                 }
+                 .monospacedDigit()
+             }
+         }
+         .padding(16)
+-        .glassEffect(.regular, in: .rect(cornerRadius: 24))
++        .cardGround()
+     }
+ }
+ 
+@@ -693,14 +693,14 @@ private struct LapClimb: View {
+                     }
+                     .frame(height: 8)
+                     Text("\(Int(up)) m")
+-                        .font(.system(.subheadline, design: .rounded).weight(.semibold))
++                        .font(.system(.subheadline).weight(.semibold))
+                         .frame(width: 50, alignment: .trailing)
+                 }
+                 .monospacedDigit()
+             }
+         }
+         .padding(16)
+-        .glassEffect(.regular, in: .rect(cornerRadius: 24))
++        .cardGround()
+     }
+ }
+ 
+@@ -722,32 +722,33 @@ private struct LapLabel: View {
+ struct RunHeadline: View {
+     let run: Run
+     var route: Route?
++    @ScaledMetric(relativeTo: .largeTitle) private var size = 52.0
+ 
+     var body: some View {
+-        VStack(alignment: .leading, spacing: 6) {
++        VStack(alignment: .leading, spacing: 8) {
+             HStack(alignment: .firstTextBaseline, spacing: 6) {
+-                Text(run.distanceKm.map { $0.formatted(.number.precision(.fractionLength(2))) } ?? "–")
+-                    .font(.system(size: 52, weight: .bold, design: .rounded))
+-                    .tracking(-0.5)
++                Text(run.distanceKm.map { $0.formatted(.number.precision(.fractionLength(2))) } ?? "–").font(.system(size: size, weight: .bold))
+                 Text("km").font(.title2.weight(.semibold)).foregroundStyle(.secondary)
+             }
+-            HStack(alignment: .firstTextBaseline, spacing: 14) {
+-                Text(run.durationText ?? "–")
+-                HStack(alignment: .firstTextBaseline, spacing: 3) {
+-                    Text(run.paceText ?? "–")
+-                    Text("/km").font(.title3.weight(.semibold)).foregroundStyle(.secondary)
+-                }
++            HStack(spacing: 32) {
++                labelled("Time", run.durationText ?? "–", "")
++                labelled("Pace", run.paceText ?? "–", "/km")
+             }
 -            .font(.system(.title, design: .rounded).weight(.semibold))
-+            .font(.number(44))
              HStack(spacing: 16) {
                  if let hr = run.avgHr { item("heart.fill", "\(hr) avg · \(run.maxHr.map(String.init) ?? "–") max", .red) }
                  if let up = route?.ascentM { item("arrow.up.right", "\(Int(up)) m", .secondary) }
+                 if let kcal = route?.calories { item("flame.fill", "\(Int(kcal)) kcal", .orange) }
+             }
+-            .font(.subheadline.weight(.medium))
+-            .padding(.top, 6)
++            .font(.subheadline)
+         }
+-        .monospacedDigit()
++    }
++
++    private func labelled(_ label: String, _ value: String, _ unit: String) -> some View {
++        VStack(alignment: .leading, spacing: 0) {
++            Text(label).font(.subheadline).foregroundStyle(.secondary)
++            HStack(alignment: .firstTextBaseline, spacing: 2) { Text(value).font(.title.weight(.semibold)); Text(unit).foregroundStyle(.secondary) }
++        }
++        .accessibilityElement(children: .combine)
+     }
+ 
+     private func item(_ symbol: String, _ text: String, _ tint: some ShapeStyle) -> some View {
 diff --git a/Coach/UI/WorkoutView.swift b/Coach/UI/WorkoutView.swift
-index 7e6ef79..7042e01 100644
+index 7e6ef79..f7d2a31 100644
 --- a/Coach/UI/WorkoutView.swift
 +++ b/Coach/UI/WorkoutView.swift
-@@ -5,62 +5,19 @@ struct WorkoutView: View {
+@@ -1,69 +1,40 @@
+ import AzaUI
+ import SwiftUI
+ 
++/// One set at a time: the weight and the reps as big as the screen allows, then Done. After it, the rest.
+ struct WorkoutView: View {
      @Bindable var run: WorkoutRun
      @Environment(\.dismiss) private var dismiss
      @Environment(\.scenePhase) private var phase
--    @Environment(\.coachInk) private var ink
-+    @Environment(\.accent) private var accent
-     @State private var pad: PadRequest?
+     @Environment(\.coachInk) private var ink
+-    @State private var pad: PadRequest?
++    @Environment(\.dynamicTypeSize) private var textSize
++    @FocusState private var typing: Field?
++    @State private var leaving = false
++
++    enum Field { case weight, reps }
  
      var body: some View {
-         ZStack {
+-        ZStack {
 -            Backdrop()
 -            VStack(spacing: 16) {
 -                HStack {
@@ -363,178 +1167,267 @@ index 7e6ef79..7042e01 100644
 -                        Token("\(run.actualReps) reps") { edit(1) }.accessibilityIdentifier("reps.value")
 -                    }
 -                    PrimaryButton("Done", large: true) { run.done() }.accessibilityIdentifier("log")
--                }
++        NavigationStack {
++            Group {
++                if run.resting { rest } else if let a = run.current { set(a) } else { Color.clear }
++            }
++            .navigationBarTitleDisplayMode(.inline)
++            .toolbar {
++                ToolbarItem(placement: .cancellationAction) {
++                    Button(role: .close) { leaving = true }.accessibilityIdentifier("close")
++                        .confirmationDialog("Leave this workout?", isPresented: $leaving) {
++                            Button("Keep It Open") { dismiss() }.accessibilityIdentifier("keepOpen")
++                            Button("End Workout", role: .destructive) { run.end() }.accessibilityIdentifier("end")
++                        } message: { Text("An open workout waits on Home until you resume it.") }
+                 }
 -                if let error = run.error { Text(error).foregroundStyle(.red) }
--            }
+             }
 -            .padding(.horizontal, 20).padding(.bottom, 8)
-+            if run.resting { rest } else if let a = run.current { set(a) } else { Backdrop() }
          }
-+        .animation(.smooth(duration: 0.3), value: run.resting)
-         .sheet(item: $pad) { NumberPad(request: $0) }
-         .statusBarHidden(screenshotting)
+-        .sheet(item: $pad) { NumberPad(request: $0) }
+-        .statusBarHidden(screenshotting)
          .sensoryFeedback(.impact(weight: .heavy), trigger: run.resting)
 +        .sensoryFeedback(.selection, trigger: run.actualKg)
 +        .sensoryFeedback(.selection, trigger: run.actualReps)
          .onChange(of: phase) { _, phase in if phase == .active { run.checkRest() } }
          .onChange(of: run.finished, initial: true) { _, done in if done { dismiss() } }
-         .task(id: run.resting) {
-@@ -75,6 +32,151 @@ struct WorkoutView: View {
+-        .task(id: run.resting) {
++        .task(id: run.resting ? run.restEnd : nil) {
+             while run.resting && !Task.isCancelled {
+                 do { try await Task.sleep(for: .seconds(max(0, run.restEnd.timeIntervalSinceNow))) }
+                 catch { return }
+@@ -75,10 +46,213 @@ struct WorkoutView: View {
          .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
      }
  
-+    private func header(_ a: Prescription?, title: String? = nil) -> some View {
-+        HStack(spacing: 12) {
-+            if let a, title == nil { LiftIcon(name: a.name, size: 48) }
-+            VStack(alignment: .leading, spacing: 0) {
-+                Text(title ?? a?.name ?? "").font(.title2.bold()).lineLimit(1).minimumScaleFactor(0.7)
-+                if title == nil { Text(position(a)).font(.headline).foregroundStyle(.secondary) }
-+            }
-+            Spacer(minLength: 8)
-+            CircleButton(symbol: "xmark", label: "Close") { dismiss() }
-+        }
-+        .frame(minHeight: 52)
-+    }
-+
-+    private func position(_ a: Prescription?) -> String {
-+        run.position + (a.flatMap { Rack.catalog[$0.name]?.unilateral } == true ? " · Per side" : "")
+-    private func edit(_ field: Int) {
+-        pad = PadRequest(fields: [.weight(run.actualKg), .count("reps", run.actualReps)], active: field) {
+-            run.actualKg = $0[0].kg
+-            run.actualReps = $0[1].integer
++    private func position(_ a: Prescription) -> String {
++        run.position + (Rack.catalog[a.name]?.unilateral == true ? " · Per side" : "")
 +    }
 +
 +    // MARK: The set
 +
 +    private func set(_ a: Prescription) -> some View {
-+        let movement = Rack.catalog[a.name], last = run.last
-+        let changed = run.actualKg != a.kg || run.actualReps != a.reps
-+        return ZStack {
-+            Backdrop()
-+            VStack(spacing: 0) {
-+                header(a)
-+                Spacer(minLength: 8)
-+                if movement?.gear != "Body" {
-+                    dial(weight(run.actualKg, movement), "kg", movement?.platesText(run.actualKg), id: "kg", edit: 0,
-+                         down: { run.actualKg = movement?.step(run.actualKg, up: false) ?? run.actualKg },
-+                         up: { run.actualKg = movement?.step(run.actualKg, up: true) ?? run.actualKg })
-+                    Spacer(minLength: 8)
++        let movement = Rack.catalog[a.name]
++        let weighed = movement?.gear != "Body"
++        let sign = movement?.gear == "Belt" && run.actualKg > 0 ? "+" : ""
++        let shown = (weighed ? [sign + run.actualKg.formatted()] : []) + [run.actualReps.formatted()]
++        return ScrollView {
++            VStack(spacing: 32) {
++                // At the accessibility sizes the numbers need the picture's room, and typing needs the other number's.
++                let large = textSize.isAccessibilitySize
++                if typing == nil, !large { LiftIcon(name: a.name, size: 72) }
++                if weighed, typing != .reps || !large {
++                    NumberControl(value: $run.actualKg, sign: sign, beside: shown, unit: "kg", note: movement?.platesText(run.actualKg),
++                                  field: .weight, typing: $typing) { up in
++                        run.actualKg = movement?.step(run.actualKg, up: up) ?? run.actualKg
++                    }
 +                }
-+                dial("\(run.actualReps)", "reps", nil, id: "reps", edit: 1,
-+                     down: { run.actualReps = max(0, run.actualReps - 1) }, up: { run.actualReps += 1 })
-+                Spacer(minLength: 8)
-+                HStack {
-+                    if let last { Text("Last time \(last.loadLabel) × \(last.reps)").accessibilityIdentifier("last") }
-+                    Spacer()
-+                    if changed { Text("Target \(a.label)").foregroundStyle(.secondary) }
++                if typing != .weight || !large {
++                    NumberControl(value: Binding(get: { Double(run.actualReps) }, set: { run.actualReps = Int($0) }), beside: shown, unit: "reps",
++                                  field: .reps, typing: $typing) { up in
++                        run.actualReps = max(0, run.actualReps + (up ? 1 : -1))
++                    }
 +                }
-+                .font(.title3.weight(.semibold)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.7)
-+                .padding(.bottom, 16)
-+                PrimaryButton("Done", large: true) { run.done() }.accessibilityIdentifier("log")
-+                if let error = run.error { Text(error).foregroundStyle(.red) }
 +            }
-+            .padding(.horizontal, 20).padding(.bottom, 8)
++            .scenePadding(.horizontal)
++        }
++        .defaultScrollAnchor(.center, for: .alignment)
++        .scrollBounceBehavior(.basedOnSize)
++        .navigationTitle(a.name)
++        .navigationSubtitle(position(a))
++        .safeAreaBar(edge: .bottom) {
++            if typing == nil {
++                VStack(spacing: 16) {
++                    Text(footnote(a)).font(.subheadline).foregroundStyle(run.error == nil ? AnyShapeStyle(.primary.opacity(0.7)) : AnyShapeStyle(.red))
++                        .monospacedDigit().multilineTextAlignment(.center).accessibilityIdentifier("last")
++                    PrimaryButton("Done") { run.done() }.accessibilityIdentifier("log")
++                }
++                .scenePadding(.horizontal)
++            }
 +        }
 +    }
 +
-+    private func weight(_ kg: Double, _ m: Rack.Movement?) -> String { (m?.gear == "Belt" && kg > 0 ? "+" : "") + kg.formatted() }
-+
-+    /// One number, as big as it fits, with a step either way under the right thumb. Tap the number to type it.
-+    private func dial(_ value: String, _ unit: String, _ note: String?, id: String, edit field: Int,
-+                      down: @escaping () -> Void, up: @escaping () -> Void) -> some View {
-+        HStack(spacing: 16) {
-+            Button { edit(field) } label: {
-+                VStack(alignment: .leading, spacing: 0) {
-+                    Text(value).font(.number(204)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.4)
-+                        .contentTransition(.numericText()).fixedSize(horizontal: false, vertical: true)
-+                        .frame(maxWidth: .infinity, alignment: .leading).frame(height: 156)
-+                    HStack(spacing: 8) { Text(unit).bold(); if let note { Text(note).foregroundStyle(.secondary) } }.font(.title3).lineLimit(1)
-+                }
-+                .contentShape(.rect)
-+            }
-+            .buttonStyle(.plain)
-+            .accessibilityLabel("\(value) \(unit)").accessibilityIdentifier(id + ".value")
-+            GlassEffectContainer(spacing: 10) {
-+                VStack(spacing: 10) {
-+                    step("plus", "More \(unit)", id + ".up", up)
-+                    step("minus", "Less \(unit)", id + ".down", down)
-+                }
-+            }
-+        }
-+        .animation(.snappy(duration: 0.2), value: value)
-+    }
-+
-+    private func step(_ symbol: String, _ label: String, _ id: String, _ action: @escaping () -> Void) -> some View {
-+        Button(action: action) {
-+            Image(systemName: symbol).font(.title.bold()).frame(width: 88, height: 80).contentShape(.rect)
-+        }
-+        .buttonStyle(.plain).buttonRepeatBehavior(.enabled)
-+        .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 26))
-+        .accessibilityLabel(label).accessibilityIdentifier(id)
++    /// Always one line, so nothing above it moves from set to set.
++    private func footnote(_ a: Prescription) -> String {
++        if let error = run.error { return error }
++        let last = a.warm ? "Warm-up" : run.last.map { "Last time \($0.loadLabel) × \($0.reps)" } ?? "No previous set"
++        return run.actualKg == a.kg && run.actualReps == a.reps ? last : last + " · Target " + a.label
 +    }
 +
 +    // MARK: Rest
 +
-+    /// The whole screen is the timer: the colour drains as the rest does.
 +    private var rest: some View {
-+        ZStack(alignment: .bottom) {
-+            accent.mix(with: .white, by: 0.45).ignoresSafeArea()
-+            TimelineView(.periodic(from: run.restStart, by: 1)) { t in
-+                let whole = max(1, run.restEnd.timeIntervalSince(run.restStart)), left = max(0, run.restEnd.timeIntervalSince(t.date))
-+                GeometryReader { g in accent.frame(height: g.size.height * left / whole).frame(maxHeight: .infinity, alignment: .bottom).animation(.linear(duration: 1), value: left) }
-+            }
-+            .ignoresSafeArea()
-+            VStack(alignment: .leading, spacing: 0) {
-+                header(nil, title: "Rest")
-+                Text(timerInterval: run.restStart...max(run.restStart, run.restEnd), countsDown: true)
-+                    .font(.number(196)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.5)
-+                    .frame(maxWidth: .infinity, alignment: .leading)
-+                    .accessibilityIdentifier("countdown")
-+                Spacer(minLength: 8)
-+                if let a = run.current {
-+                    HStack(alignment: .bottom) {
-+                        VStack(alignment: .leading, spacing: 2) {
-+                            Text(a.name).font(.title.bold()).lineLimit(1).minimumScaleFactor(0.6)
-+                            Text(position(a)).font(.title3.weight(.semibold))
-+                        }
-+                        Spacer()
-+                        LiftIcon(name: a.name, size: 96)
-+                    }
-+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-+                        Text(Rack.catalog[a.name]?.gear == "Body" ? "" : weight(a.kg, Rack.catalog[a.name])).font(.number(104))
-+                        Text("× \(a.reps)\(a.open ? "+" : "")").font(.number(64))
-+                    }
-+                    .monospacedDigit().lineLimit(1).minimumScaleFactor(0.5)
-+                    .accessibilityElement(children: .combine).accessibilityIdentifier("next")
-+                    VStack(alignment: .leading, spacing: 2) {
-+                        if let plates = Rack.catalog[a.name]?.platesText(a.kg) { Text(plates).bold() }
-+                        if let last = run.last { Text("Last time \(last.loadLabel) × \(last.reps)") }
-+                    }
-+                    .font(.title3)
++        ScrollView {
++            VStack(spacing: 48) {
++                VStack(spacing: 16) {
++                    BigNumber(fitting: [run.restEnd.timeIntervalSince(run.restStart) >= 600 ? "00:00" : "0:00"]) { Text(timerInterval: run.restStart...max(run.restStart, run.restEnd), countsDown: true).monospacedDigit().foregroundStyle(ink).accessibilityIdentifier("countdown") }
++                    ProgressView(timerInterval: run.restStart...max(run.restStart, run.restEnd), countsDown: true) { EmptyView() } currentValueLabel: { EmptyView() }
++                        .tint(ink)
++                        .accessibilityHidden(true)
 +                }
-+                GlassEffectContainer(spacing: 10) {
-+                    HStack(spacing: 10) {
-+                        restButton("+30 s", "rest.more") { run.rest(until: run.restEnd.addingTimeInterval(30)) }
-+                        restButton("Skip", "rest.skip") { run.rest(until: .now) }
-+                    }
-+                }
-+                .padding(.top, 18)
-+                if let error = run.error { Text(error) }
++                if let a = run.current { next(a) }
 +            }
-+            .foregroundStyle(.black)
-+            .padding(.horizontal, 20).padding(.bottom, 8)
++            .scenePadding(.horizontal)
 +        }
-+        .environment(\.colorScheme, .light)
++        .defaultScrollAnchor(.center, for: .alignment)
++        .scrollBounceBehavior(.basedOnSize)
++        .navigationTitle("Rest")
++        .safeAreaBar(edge: .bottom) {
++            VStack(spacing: 16) {
++                if let error = run.error { Text(error).foregroundStyle(.red) }
++                HStack(spacing: 12) {
++                    Button("+30 sec") { run.rest(until: run.restEnd.addingTimeInterval(30)) }.accessibilityIdentifier("rest.more")
++                    Button("Skip") { run.rest(until: .now) }.accessibilityIdentifier("rest.skip")
++                }
++                .buttonStyle(.glass).controlSize(.extraLarge).buttonSizing(.flexible)
++            }
++            .scenePadding(.horizontal)
++        }
 +    }
 +
-+    private func restButton(_ title: String, _ id: String, _ action: @escaping () -> Void) -> some View {
-+        Button(action: action) { Text(title).font(.title2.bold()).frame(maxWidth: .infinity, minHeight: 72).contentShape(.capsule) }
-+            .buttonStyle(.plain).glassEffect(.regular.interactive(), in: .capsule).accessibilityIdentifier(id)
++    /// What to load while you rest.
++    private func next(_ a: Prescription) -> some View {
++        let movement = Rack.catalog[a.name]
++        return VStack(spacing: 8) {
++            Text("Next").font(.headline).foregroundStyle(.primary.opacity(0.7))
++            LiftIcon(name: a.name, size: 72)
++            VStack(spacing: 4) {
++                Text(a.name).font(.title2.bold())
++                Text(position(a)).foregroundStyle(.primary.opacity(0.7))
++            }
++            Text(a.label).font(.largeTitle.bold()).monospacedDigit().accessibilityIdentifier("next")
++            if let plates = movement?.platesText(a.kg) { Text(plates).font(.title3) }
++            if let last = run.last { Text("Last time \(last.loadLabel) × \(last.reps)").foregroundStyle(.primary.opacity(0.7)) }
++        }
++        .monospacedDigit()
++        .multilineTextAlignment(.center)
++    }
++}
++
++/// The largest text in the app: no text style is this big. It follows the text size setting, up to the room there is.
++private struct BigNumber<Content: View>: View {
++    /// Everything that must fit at the same size, so the weight never looks smaller than the reps.
++    var fitting: [String]
++    @ViewBuilder let content: Content
++    @ScaledMetric(relativeTo: .largeTitle) private var wanted = 176.0
++    @State private var width = 0.0
++
++    /// The widest one's width at a size of 1 pt.
++    private var unit: Double {
++        let font = UIFont.systemFont(ofSize: 100, weight: .heavy, width: .condensed)
++        return fitting.map { ($0 as NSString).size(withAttributes: [.font: font]).width / 100 }.max() ?? 1
 +    }
 +
-     private func edit(_ field: Int) {
-         pad = PadRequest(fields: [.weight(run.actualKg), .count("reps", run.actualReps)], active: field) {
-             run.actualKg = $0[0].kg
++    var body: some View {
++        let size = max(16, min(wanted, width / (unit * 1.03)))
++        content.font(.system(size: size, weight: .heavy).width(.condensed)).lineLimit(1).multilineTextAlignment(.center)
++            // The digits' own height; the font's line leaves a fifth of it empty above and below.
++            .frame(maxWidth: .infinity).frame(height: size * 0.76)
++            .onGeometryChange(for: Double.self) { $0.size.width } action: { width = $0 }
++    }
++}
++
++/// A number between a minus and a plus, as Fitness sets a goal. Tap the number to type it.
++private struct NumberControl: View {
++    @Binding var value: Double
++    var sign = ""
++    let beside: [String]
++    let unit: String
++    var note: String?
++    let field: WorkoutView.Field
++    var typing: FocusState<WorkoutView.Field?>.Binding
++    let step: (_ up: Bool) -> Void
++    /// What has been typed so far; the old number stays, dimmed, until there is something.
++    @State private var text = ""
++    @State private var before = 0.0
++    /// The row is as tall as the largest digits whatever they are now, so the buttons never move.
++    @ScaledMetric(relativeTo: .largeTitle) private var tallest = 134.0
++
++    private var editing: Bool { typing.wrappedValue == field }
++
++    var body: some View {
++        VStack(spacing: 8) {
++            HStack(spacing: 8) {
++                stepButton("minus", up: false)
++                BigNumber(fitting: beside) {
++                    ZStack {
++                        TextField(unit, text: $text, prompt: Text(before.formatted()))
++                            .keyboardType(field == .weight ? .decimalPad : .numberPad)
++                            .focused(typing, equals: field)
++                            .opacity(editing ? 1 : 0)
++                            .accessibilityHidden(!editing)
++                            .accessibilityIdentifier(unit + ".field")
++                            .toolbar {
++                                if editing {
++                                    ToolbarItemGroup(placement: .keyboard) {
++                                        Button(role: .cancel) { value = before; typing.wrappedValue = nil }.accessibilityIdentifier("typing.cancel")
++                                        Spacer()
++                                        Button(role: .confirm) { typing.wrappedValue = nil }.accessibilityIdentifier("typing.confirm")
++                                    }
++                                }
++                            }
++                        if !editing {
++                            Button { before = value; text = ""; typing.wrappedValue = field } label: {
++                                Text(sign + value.formatted()).contentTransition(.numericText(value: value))
++                                    .fixedSize().frame(maxWidth: .infinity, maxHeight: .infinity).contentShape(.rect)
++                            }
++                            .buttonStyle(.plain)
++                            .accessibilityLabel("\(value.formatted()) \(unit)")
++                            .accessibilityHint("Type a number")
++                            .accessibilityIdentifier(unit + ".value")
++                        }
++                    }
++                }
++                // Right under the digits, however tall they are.
++                .overlay(alignment: .bottom) { caption.alignmentGuide(.bottom) { $0[.top] - 8 } }
++                .frame(height: tallest)
++                stepButton("plus", up: true)
++            }
++            caption.hidden()
++        }
++        .animation(.snappy, value: value)
++        .onChange(of: text) {
++            let typed = text.replacing(Locale.current.decimalSeparator ?? ".", with: ".")
++            if let number = Double(typed), number.isFinite, number >= 0, number < 10_000 { value = number }
++        }
++    }
++
++    private var caption: some View {
++        HStack(spacing: 8) {
++            Text(unit).fontWeight(.semibold)
++            if let note { Text(note).foregroundStyle(.primary.opacity(0.7)) }
++        }
++        .font(.title3).fixedSize()
++    }
++
++    private func stepButton(_ symbol: String, up: Bool) -> some View {
++        Button { typing.wrappedValue = nil; step(up) } label: {
++            // One box for both symbols: the minus is flatter, and would get a smaller circle.
++            Image(systemName: symbol).font(.title2.weight(.semibold)).frame(width: 32, height: 32).accessibilityLabel(up ? "More \(unit)" : "Less \(unit)")
+         }
++            .buttonStyle(.bordered).buttonBorderShape(.circle).controlSize(.extraLarge).tint(.primary)
++            .buttonRepeatBehavior(.enabled)
++            .accessibilityIdentifier(unit + (up ? ".up" : ".down"))
+     }
+ }
 diff --git a/Coach/Workout/WorkoutRun.swift b/Coach/Workout/WorkoutRun.swift
-index d1a0c29..a1f8d85 100644
+index d1a0c29..94fe78f 100644
 --- a/Coach/Workout/WorkoutRun.swift
 +++ b/Coach/Workout/WorkoutRun.swift
-@@ -126,6 +126,33 @@ import SwiftUI
+@@ -21,7 +21,7 @@ import SwiftUI
+         if current.warm { return "Warm-up" }
+         let n = Planner.completed(workout.sets, in: current.block)
+         let count = session.exercises.first { $0.name == current.block }?.sets ?? n + 1
+-        return "Set \(n + 1) of \(count)" + (current.open ? " · Max reps" : "") + (current.open ? " · All you can" : "")
++        return "Set \(n + 1) of \(count)" + (current.open ? " · Max reps" : "")
+     }
+ 
+     init(session: Session, context: ModelContext, resume: Workout? = nil, alerts: Bool = true, now: Date = .now) throws {
+@@ -126,6 +126,53 @@ import SwiftUI
          }
      }
  
@@ -548,6 +1441,26 @@ index d1a0c29..a1f8d85 100644
 +            guard alerts, let state = live else { return }
 +            LiveRest.update(state)
 +            if resting { RestAlert.schedule(at: restEnd, body: state.exercise + " · " + state.setLabel()) } else { RestAlert.cancel() }
++        } catch { self.error = error.localizedDescription }
++    }
++
++    /// Stops here: what's logged counts, and a workout with nothing in it is thrown away.
++    func end(now: Date = .now) {
++        do {
++            if workout.sets.isEmpty { context.delete(workout) }
++            workout.end = now
++            resting = false
++            preparation.restStart = nil
++            preparation.restEnd = nil
++            current = nil
++            try context.save()
++            guard alerts else { return }
++            LiveRest.end()
++            RestAlert.cancel()
++            Task {
++                await Sync.run(context)
++                try? await Seed.replan(context, changed: true)
++            }
 +        } catch { self.error = error.localizedDescription }
 +    }
 +
@@ -568,3 +1481,81 @@ index d1a0c29..a1f8d85 100644
      func checkRest(now: Date = .now) {
          guard resting, now >= restEnd else { return }
          do {
+diff --git a/core/src/tests.rs b/core/src/tests.rs
+index d5736da..97d83ad 100644
+--- a/core/src/tests.rs
++++ b/core/src/tests.rs
+@@ -147,3 +147,28 @@ fn coros_password_hash() {
+     assert!(hash.starts_with("$2a$10$") && hash.len() == 60, "{hash}");
+     assert!(bcrypt::verify("5f4dcc3b5aa765d61d8327deb882cf99", &hash).unwrap());
+ }
++/// Doing exactly what Home forecast, on time, gives those numbers until the first work set is in.
++/// After that, meeting a target teaches that you're at least that strong: never fewer than forecast.
++#[test]
++fn a_visit_done_as_planned_keeps_its_plan() {
++    let mut log = format!("{KNOWN}1000|Flat bench|65|10|0|67||\n1200|EZ curl|25|12|0|67||\n");
++    let (mut now, mut left) = (900_000i64, vec![("Flat bench", 3u32, 1u32), ("EZ curl", 3, 1)]);
++    let plan: Vec<_> = visit(&left, &format!("{log}now|{now}")).iter().map(|a| (a.block, a.kg, a.reps, a.warm)).collect();
++    for step in 0..plan.len() {
++        let next = visit(&left, &format!("{log}now|{now}"));
++        let got: Vec<_> = next.iter().map(|a| (a.block, a.kg, a.reps, a.warm)).collect();
++        if left.iter().all(|b| b.1 == 3) { assert_eq!(got[0], plan[step], "action {step}") }
++        assert!(got[0].0 == plan[step].0 && (got[0].1, got[0].2) >= (plan[step].1, plan[step].2), "action {step}: {:?} after {:?}", got[0], plan[step]);
++        let (a, name) = (&next[0], lifts()[next[0].block].name);
++        now += 45;
++        log += &format!("{now}|{name}|{}|{}|{}|67|{}|{}\n", a.kg, a.reps, a.warm as u8, a.kg, a.reps);
++        now += a.rest as i64;
++        if !a.warm { left.iter_mut().find(|b| b.0 == name).unwrap().1 -= 1; left.retain(|b| b.1 > 0) }
++    }
++}
++/// 62.5 kg can't be made from these plates, but someone else's gym has it: its partner still gets a weight.
++#[test]
++fn a_weight_typed_by_hand_leaves_its_partner_a_plan() {
++    let a = visit(&[("Flat bench", 2, 1), ("EZ curl", 3, 1)], &format!("{KNOWN}900000|Flat bench|62.5|10|0|67|60|10\nnow|900040"));
++    assert!(a.iter().filter(|x| !x.warm).all(|x| x.kg > 0.), "{:?}", a.iter().map(|x| (x.block, x.kg)).collect::<Vec<_>>());
++}
+diff --git a/core/src/visit.rs b/core/src/visit.rs
+index 5d36170..1b0543e 100644
+--- a/core/src/visit.rs
++++ b/core/src/visit.rs
+@@ -143,6 +143,8 @@ impl Athlete {
+             if sets > 0 { cost += if (kg - used).abs() < 0.01 { 0. } else { 1.5 } }
+             if cost < best.0 { best = (cost, kg, reps.clamp(1., 30.) as u32) }
+         }
++        // The partner's bar holds a weight typed by hand that no plates here make: plan this lift by itself.
++        if best.0 == f32::MAX && beside.is_some() { return self.work(i, open, None) }
+         (best.1, best.2)
+     }
+     fn warmup(&self, i: usize, work: f32) -> Option<(f32, u32)> {
+@@ -194,9 +196,11 @@ impl Athlete {
+             if let Some((w, r)) = self.warmup(i, kg) {
+                 let percent = (w + body) / self.strength.max(i);
+                 out.push(Action { block: i, kg: w, reps: r, rest: if percent > 0.6 { 64 } else { 32 }, warm: true, open: false, percent });
+-                let at = self.now + (REACH + out.last().unwrap().rest as f32) as f64;
++                let rest = out.last().unwrap().rest;
++                // The set first, then its rest: a set is logged when it ends.
++                self.advance(self.now + REACH as f64);
+                 self.set(i, w + body, r as f32, true, None);
+-                self.advance(at);
++                self.advance(self.now + rest as f64);
+                 if out.len() > 128 { break }
+                 continue
+             }
+@@ -211,7 +215,7 @@ impl Athlete {
+                 None => l.rest.min(96),
+             };
+             out.push(Action { block: i, kg, reps, rest, warm: false, open, percent: (kg + body) / self.strength.max(i) });
+-            let at = self.now + (REACH + rest as f32) as f64;
++            self.advance(self.now + REACH as f64);
+             // Playing forward assumes the target is met and teaches nothing about strength.
+             self.today[i] = (self.today[i].0 + 1, kg);
+             for r in 0..R {
+@@ -219,7 +223,7 @@ impl Athlete {
+                 self.fast[r] += if open { DROP } else { DROP_SHORT } * e * (1. - self.fast[r]);
+                 if e > 0.3 { self.ready[r] = self.ready[r].max(out.last().unwrap().percent.min(1.)) }
+             }
+-            self.advance(at);
++            self.advance(self.now + rest as f64);
+         }
+         out
+     }

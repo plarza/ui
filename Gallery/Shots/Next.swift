@@ -5,7 +5,7 @@ import XCTest
 final class Next: XCTestCase {
     private var env: [String: String] { ProcessInfo.processInfo.environment }
     private var look: String { env["LIST"]! }
-    private func shot(_ name: String, after: Double = 0.8) { RunLoop.current.run(until: .now + after); try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(filePath: env["SHOTS"]!).appending(path: "\(name)-\(look).png")) }
+    private func shot(_ name: String, after: Double = 0.8) { RunLoop.current.run(until: .now + after); try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(filePath: env["SHOTS"]!).appending(path: "\(name)-\(look)\(env["TEXT"] == nil ? "" : "-large").png")) }
     private func say(_ action: String, _ ok: Bool, _ note: String = "") { print("USE | \(action) | \(ok ? "works" : "FAILED") | \(note)"); XCTAssertTrue(ok, action) }
     private func size(_ e: XCUIElement) -> String { "\(Int(e.frame.width))×\(Int(e.frame.height)) pt at y \(Int(e.frame.midY))" }
     override func setUp() { continueAfterFailure = true }
@@ -15,26 +15,33 @@ final class Next: XCTestCase {
     func testCoach() {
         let app = XCUIApplication(bundleIdentifier: "network.aza.coach")
         app.launchEnvironment["COACH_SAMPLE"] = "advanced"
-        app.launchArguments = ["-signInAnswered", "YES", "-appearance", look]
+        app.launchArguments = ["-signInAnswered", "YES", "-appearance", look] + (env["TEXT"].map { ["-UIPreferredContentSizeCategoryName", $0] } ?? [])
+        XCUIDevice.shared.press(.home); RunLoop.current.run(until: .now + 1.5)
         app.launch()
         XCTAssertTrue(app.buttons["Start"].waitForExistence(timeout: 32))
         shot("coachnext-home", after: 2)
+        app.buttons["day.6"].firstMatch.tap(); RunLoop.current.run(until: .now + 1)
+        say("Choose a day, 1 tap", app.buttons["Today"].waitForExistence(timeout: 4), size(app.buttons["day.6"].firstMatch)); shot("coachnext-day")
+        app.buttons["Today"].tap(); RunLoop.current.run(until: .now + 1)
         let lift = app.buttons["lift.Pull-up"]
+        for _ in 0..<8 where !lift.exists || lift.frame.maxY > 760 { app.swipeUp(velocity: .slow); RunLoop.current.run(until: .now + 0.5) }
         let target = size(lift)
         lift.tap(); shot("coachnext-lift", after: 2)
         say("Open a lift's history from Home, 1 tap", app.descendants(matching: .any)["chart"].firstMatch.exists, target)
-        app.navigationBars.buttons.firstMatch.tap(); RunLoop.current.run(until: .now + 1)
+        app.navigationBars.buttons["BackButton"].firstMatch.tap(); RunLoop.current.run(until: .now + 1)
         app.buttons["Activities"].tap(); RunLoop.current.run(until: .now + 2)
         app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'activity.Easy'")).firstMatch.tap()
         shot("coachnext-run", after: 6)
+        app.swipeUp(velocity: .fast); app.swipeUp(velocity: .fast); shot("coachnext-runend", after: 2)
         app.terminate(); app.launch()
         _ = app.buttons["Start"].waitForExistence(timeout: 32)
         app.buttons["Start"].tap()
+        var warmed = false
         for _ in 0..<8 {
             guard app.buttons["log"].waitForExistence(timeout: 512) else { break }
             RunLoop.current.run(until: .now + 1)
             let work = app.staticTexts["Set 1 of 5"].exists
-            if !work { app.buttons["log"].tap(); let skip = app.buttons["rest.skip"]; if skip.waitForExistence(timeout: 8) { skip.tap() }; continue }
+            if !work { if !warmed { warmed = true; shot("coachnext-warm") }; app.buttons["log"].tap(); let skip = app.buttons["rest.skip"]; if skip.waitForExistence(timeout: 8) { skip.tap(); say("Skip the rest, 1 tap", app.buttons["log"].waitForExistence(timeout: 4)) }; continue }
             shot("coachnext-set")
             let kg = app.buttons["kg.value"], reps = app.buttons["reps.value"]
             let before = kg.label, up = app.buttons["kg.up"]
@@ -47,16 +54,29 @@ final class Next: XCTestCase {
             say("One rep fewer, 1 tap", reps.label != r, "\(r) to \(reps.label), \(size(app.buttons["reps.down"]))")
             app.buttons["reps.up"].tap()
             kg.tap(); RunLoop.current.run(until: .now + 1)
-            say("Type a weight: tap the number", app.buttons["pad.done"].exists); shot("coachnext-pad", after: 0.3)
-            app.buttons["pad.done"].tap(); RunLoop.current.run(until: .now + 1)
+            let field = app.textFields["kg.field"]; let typing = field.exists && app.keyboards.firstMatch.exists
+            field.typeText("62.5"); shot("coachnext-typing", after: 0.6)
+            app.buttons["typing.confirm"].firstMatch.tap(); RunLoop.current.run(until: .now + 1)
+            kg.tap(); RunLoop.current.run(until: .now + 1); field.typeText("99"); app.buttons["typing.cancel"].firstMatch.tap(); RunLoop.current.run(until: .now + 1)
+            say("Cancel typing keeps the number", kg.label.hasPrefix("62.5"), kg.label)
+            let typed = kg.label
+            kg.tap(); RunLoop.current.run(until: .now + 1); field.typeText("112.5"); app.buttons["typing.confirm"].firstMatch.tap(); shot("coachnext-heavy", after: 1)
+            kg.tap(); RunLoop.current.run(until: .now + 1); field.typeText("60"); app.buttons["typing.confirm"].firstMatch.tap(); RunLoop.current.run(until: .now + 1)
+            say("Type a weight: tap the number, type, tick", typing && typed.hasPrefix("62.5"), typed)
+            shot("coachnext-typed")
             say("Done is under the thumb", app.buttons["log"].frame.height >= 44, size(app.buttons["log"]))
+            let places = ["kg.up", "kg.down", "reps.up", "log"].map { app.buttons[$0].frame }
             app.buttons["log"].tap(); shot("coachnext-rest", after: 3)
             let count = app.staticTexts["countdown"], was = count.label
             app.buttons["rest.more"].tap(); RunLoop.current.run(until: .now + 0.8)
             say("Thirty more seconds, 1 tap", count.label != was, "\(was) to \(count.label), \(size(app.buttons["rest.more"]))")
-            app.buttons["rest.skip"].tap()
-            say("Skip the rest, 1 tap", app.buttons["log"].waitForExistence(timeout: 4))
+            say("The rest ends by itself", app.buttons["log"].waitForExistence(timeout: 128))
             shot("coachnext-set2")
+            say("Buttons stay put from set to set", places == ["kg.up", "kg.down", "reps.up", "log"].map { app.buttons[$0].frame }, "\(places.map { "\(Int($0.midX)),\(Int($0.midY))" })")
+            app.buttons["close"].firstMatch.tap(); shot("coachnext-leave", after: 1)
+            app.buttons["keepOpen"].firstMatch.tap(); RunLoop.current.run(until: .now + 1)
+            say("Leave it open, 2 taps", app.buttons["Resume"].waitForExistence(timeout: 4))
+            app.swipeUp(); shot("coachnext-homeend", after: 1)
             return
         }
         XCTFail("never reached a work set")
@@ -71,32 +91,50 @@ final class Next: XCTestCase {
             + ["Open Mic", "Barre", "Cradle", "Blue Bay", "Small Hours"].map { "play?id=" + id($0) } + ["play?id=\(id("Night Ferry"))&track=Low%20Tide"]
         let app = XCUIApplication(bundleIdentifier: "network.aza.stream")
         app.launchEnvironment["SAMPLE_ACCOUNT"] = "1"
-        app.launchArguments = ["-musicFolder", env["LIBRARY"]! + "/Music", "-uiTesting", "YES", "-signInAnswered", "YES", "-appearance", look] + links.flatMap { ["-url", "network-aza-stream://" + $0] }
+        app.launchArguments = (env["TEXT"].map { ["-UIPreferredContentSizeCategoryName", $0] } ?? []) + ["-musicFolder", env["LIBRARY"]! + "/Music", "-uiTesting", "YES", "-signInAnswered", "YES", "-appearance", look] + links.flatMap { ["-url", "network-aza-stream://" + $0] }
         XCUIDevice.shared.press(.home); RunLoop.current.run(until: .now + 1.5)
         app.launch(); RunLoop.current.run(until: .now + 9)
         shot("streamnext-home")
         say("Change tab from the list, 1 tap", app.buttons["Library"].isHittable)
-        app.buttons["recent.Night Ferry"].firstMatch.tap(); shot("streamnext-album", after: 2)
+        let album = app.buttons["recent.Night Ferry"].firstMatch
+        for _ in 0..<8 where !album.exists || album.frame.maxY > 700 { app.swipeUp(velocity: .slow); RunLoop.current.run(until: .now + 0.5) }
+        album.tap(); shot("streamnext-album", after: 2)
+        app.swipeUp(velocity: .slow); shot("streamnext-albumend", after: 1); app.swipeDown(velocity: .slow); RunLoop.current.run(until: .now + 1)
         for b in ["collection.shuffle", "collection.pin", "sort"] { let e = app.buttons[b]; say("\(b), 1 tap", e.frame.width >= 44 && e.frame.height >= 44, size(e)) }
         let row = app.buttons["track.Salt Road"]; say("A song's row", row.frame.height >= 43.5, size(row))
         app.otherElements["miniPlayer"].firstMatch.tap(); RunLoop.current.run(until: .now + 1.5)
         // The line: press on it, pull right, let go.
         let play = app.buttons["nowPlaying.playPause"]
-        let line = app.otherElements["nowPlaying.scrubber"].firstMatch
+        let line = app.sliders["nowPlaying.scrubber"].firstMatch
         let from = line.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.5)), to = line.coordinate(withNormalizedOffset: CGVector(dx: 0.44, dy: 0.5))
         let before = line.value as? String ?? ""
         from.press(forDuration: 0.1, thenDragTo: to); RunLoop.current.run(until: .now + 0.6)
         say("Drag the line", (line.value as? String ?? "") != before, "\(before) to \(line.value ?? ""), \(size(line))")
         shot("streamnext-player")
         play.tap(); RunLoop.current.run(until: .now + 0.4); say("Pause, 1 tap", play.label == "Play", size(play)); play.tap()
-        for b in ["nowPlaying.lyrics", "nowPlaying.visualizer", "nowPlaying.queue", "nowPlaying.shuffle", "nowPlaying.addToPlaylist"] { let e = app.buttons[b]; say("\(b)", e.exists && e.frame.height >= 43.5, size(e)) }
-        app.buttons["nowPlaying.lyrics"].tap(); RunLoop.current.run(until: .now + 1)
+        for b in ["nowPlaying.lyrics", "nowPlaying.queue", "nowPlaying.shuffle", "nowPlaying.more", "nowPlaying.addToPlaylist"] { let e = app.descendants(matching: .any)[b].firstMatch; say("\(b)", e.exists && e.frame.height >= 43.5, size(e)) }
+        let mode = { (b: String) in app.descendants(matching: .any)["nowPlaying." + b].firstMatch }
+        // Tapping the line, not only dragging it.
+        let was = line.value as? String ?? ""
+        line.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5)).tap(); RunLoop.current.run(until: .now + 0.6)
+        print("USE | tap far along the line | \(was) to \(line.value ?? "")")
+        from.press(forDuration: 0.1, thenDragTo: to); RunLoop.current.run(until: .now + 0.6)
+        mode("more").tap(); RunLoop.current.run(until: .now + 1); shot("streamnext-more", after: 0.3)
+        say("Visualizer, 2 taps", mode("visualizer").exists || app.buttons["Visualizer"].exists)
+        (app.buttons["Visualizer"].exists ? app.buttons["Visualizer"] : mode("visualizer")).tap(); RunLoop.current.run(until: .now + 1)
+        mode("more").tap(); RunLoop.current.run(until: .now + 1); (app.buttons["Visualizer"].exists ? app.buttons["Visualizer"] : mode("visualizer")).tap(); RunLoop.current.run(until: .now + 1)
+        let places = [line.frame, play.frame, mode("lyrics").frame, mode("queue").frame]
+        let still = { places == [line.frame, play.frame, mode("lyrics").frame, mode("queue").frame] }
+        mode("lyrics").tap(); RunLoop.current.run(until: .now + 1)
+        say("Nothing below moves when lyrics open", still(), "\(places) to \([line.frame, play.frame, mode("lyrics").frame, mode("queue").frame])")
         app.staticTexts["Low tide, low tide"].firstMatch.tap(); shot("streamnext-lyrics", after: 1.2)
         say("Pause from the words, 1 tap", play.isHittable, size(play))
-        app.buttons["nowPlaying.queue"].tap(); RunLoop.current.run(until: .now + 1.2)
+        mode("queue").tap(); RunLoop.current.run(until: .now + 1.2)
+        say("Nothing below moves when the queue opens", still())
         shot("streamnext-queue")
         let a = app.buttons["queue.Lanterns"], b = app.buttons["queue.Harbour Light"], y = (a.frame.midY, b.frame.midY)
-        a.press(forDuration: 1, thenDragTo: b, withVelocity: .slow, thenHoldForDuration: 0.6); RunLoop.current.run(until: .now + 1.2)
+        let grip = { (e: XCUIElement) in e.coordinate(withNormalizedOffset: CGVector(dx: 0.96, dy: 0.5)) }
+        grip(a).press(forDuration: 0.6, thenDragTo: grip(b), withVelocity: .slow, thenHoldForDuration: 0.6); RunLoop.current.run(until: .now + 1.2)
         say("Reorder the queue: hold and drag", a.frame.midY > y.0 + 20, "Lanterns from y \(Int(y.0)) to \(Int(a.frame.midY))")
         shot("streamnext-reordered", after: 0.3)
     }

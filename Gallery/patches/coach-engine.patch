@@ -1,0 +1,78 @@
+diff --git a/core/src/tests.rs b/core/src/tests.rs
+index d5736da..97d83ad 100644
+--- a/core/src/tests.rs
++++ b/core/src/tests.rs
+@@ -147,3 +147,28 @@ fn coros_password_hash() {
+     assert!(hash.starts_with("$2a$10$") && hash.len() == 60, "{hash}");
+     assert!(bcrypt::verify("5f4dcc3b5aa765d61d8327deb882cf99", &hash).unwrap());
+ }
++/// Doing exactly what Home forecast, on time, gives those numbers until the first work set is in.
++/// After that, meeting a target teaches that you're at least that strong: never fewer than forecast.
++#[test]
++fn a_visit_done_as_planned_keeps_its_plan() {
++    let mut log = format!("{KNOWN}1000|Flat bench|65|10|0|67||\n1200|EZ curl|25|12|0|67||\n");
++    let (mut now, mut left) = (900_000i64, vec![("Flat bench", 3u32, 1u32), ("EZ curl", 3, 1)]);
++    let plan: Vec<_> = visit(&left, &format!("{log}now|{now}")).iter().map(|a| (a.block, a.kg, a.reps, a.warm)).collect();
++    for step in 0..plan.len() {
++        let next = visit(&left, &format!("{log}now|{now}"));
++        let got: Vec<_> = next.iter().map(|a| (a.block, a.kg, a.reps, a.warm)).collect();
++        if left.iter().all(|b| b.1 == 3) { assert_eq!(got[0], plan[step], "action {step}") }
++        assert!(got[0].0 == plan[step].0 && (got[0].1, got[0].2) >= (plan[step].1, plan[step].2), "action {step}: {:?} after {:?}", got[0], plan[step]);
++        let (a, name) = (&next[0], lifts()[next[0].block].name);
++        now += 45;
++        log += &format!("{now}|{name}|{}|{}|{}|67|{}|{}\n", a.kg, a.reps, a.warm as u8, a.kg, a.reps);
++        now += a.rest as i64;
++        if !a.warm { left.iter_mut().find(|b| b.0 == name).unwrap().1 -= 1; left.retain(|b| b.1 > 0) }
++    }
++}
++/// 62.5 kg can't be made from these plates, but someone else's gym has it: its partner still gets a weight.
++#[test]
++fn a_weight_typed_by_hand_leaves_its_partner_a_plan() {
++    let a = visit(&[("Flat bench", 2, 1), ("EZ curl", 3, 1)], &format!("{KNOWN}900000|Flat bench|62.5|10|0|67|60|10\nnow|900040"));
++    assert!(a.iter().filter(|x| !x.warm).all(|x| x.kg > 0.), "{:?}", a.iter().map(|x| (x.block, x.kg)).collect::<Vec<_>>());
++}
+diff --git a/core/src/visit.rs b/core/src/visit.rs
+index 5d36170..1b0543e 100644
+--- a/core/src/visit.rs
++++ b/core/src/visit.rs
+@@ -143,6 +143,8 @@ impl Athlete {
+             if sets > 0 { cost += if (kg - used).abs() < 0.01 { 0. } else { 1.5 } }
+             if cost < best.0 { best = (cost, kg, reps.clamp(1., 30.) as u32) }
+         }
++        // The partner's bar holds a weight typed by hand that no plates here make: plan this lift by itself.
++        if best.0 == f32::MAX && beside.is_some() { return self.work(i, open, None) }
+         (best.1, best.2)
+     }
+     fn warmup(&self, i: usize, work: f32) -> Option<(f32, u32)> {
+@@ -194,9 +196,11 @@ impl Athlete {
+             if let Some((w, r)) = self.warmup(i, kg) {
+                 let percent = (w + body) / self.strength.max(i);
+                 out.push(Action { block: i, kg: w, reps: r, rest: if percent > 0.6 { 64 } else { 32 }, warm: true, open: false, percent });
+-                let at = self.now + (REACH + out.last().unwrap().rest as f32) as f64;
++                let rest = out.last().unwrap().rest;
++                // The set first, then its rest: a set is logged when it ends.
++                self.advance(self.now + REACH as f64);
+                 self.set(i, w + body, r as f32, true, None);
+-                self.advance(at);
++                self.advance(self.now + rest as f64);
+                 if out.len() > 128 { break }
+                 continue
+             }
+@@ -211,7 +215,7 @@ impl Athlete {
+                 None => l.rest.min(96),
+             };
+             out.push(Action { block: i, kg, reps, rest, warm: false, open, percent: (kg + body) / self.strength.max(i) });
+-            let at = self.now + (REACH + rest as f32) as f64;
++            self.advance(self.now + REACH as f64);
+             // Playing forward assumes the target is met and teaches nothing about strength.
+             self.today[i] = (self.today[i].0 + 1, kg);
+             for r in 0..R {
+@@ -219,7 +223,7 @@ impl Athlete {
+                 self.fast[r] += if open { DROP } else { DROP_SHORT } * e * (1. - self.fast[r]);
+                 if e > 0.3 { self.ready[r] = self.ready[r].max(out.last().unwrap().percent.min(1.)) }
+             }
+-            self.advance(at);
++            self.advance(self.now + rest as f64);
+         }
+         out
+     }

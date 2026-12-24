@@ -32,7 +32,7 @@ public struct SignInScreen: View {
         Text(app.name).font(.largeTitle.bold())
         Spacer(); Spacer()
         SignInButton()
-        Button("Not now") { account.skip() }.font(.title3).frame(maxWidth: .infinity, minHeight: 48).contentShape(.rect).buttonStyle(.plain).accessibilityIdentifier("skip")
+        Button("Not now") { account.skip() }.buttonStyle(.glass).controlSize(.extraLarge).buttonSizing(.flexible).accessibilityIdentifier("skip")
     }
 }
 
@@ -43,9 +43,9 @@ struct SignInButton: View {
         AsksAza { ask in
             Button(action: ask) {
                 Label { Text(account.asking ? "Waiting for aza" : "Sign in with aza") } icon: { if account.asking { ProgressView() } else { AzaLogo().fill(.foreground, style: FillStyle(eoFill: true)).frame(width: 24, height: 24) } }
-                    .font(.title3.weight(.semibold)).frame(maxWidth: .infinity, minHeight: 40)
+                    .fontWeight(.semibold)
             }
-            .buttonStyle(.glassProminent).controlSize(.large).foregroundStyle(appearance.onTint).accessibilityIdentifier("signIn")
+            .buttonStyle(.glassProminent).controlSize(.extraLarge).buttonSizing(.flexible).foregroundStyle(appearance.onTint).accessibilityIdentifier("signIn")
         }
     }
 }
