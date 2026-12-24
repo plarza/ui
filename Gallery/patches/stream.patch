@@ -1,0 +1,559 @@
+diff --git a/Shared/Core/Support.swift b/Shared/Core/Support.swift
+index fb21146..ccb267e 100644
+--- a/Shared/Core/Support.swift
++++ b/Shared/Core/Support.swift
+@@ -268,3 +268,14 @@ struct MarqueeSchedule: TimelineSchedule {
+         }
+     }
+ }
++
++extension View {
++    /// A symbol's whole target: 44 points on a phone, a pointer's 32 on the Mac.
++    func cell() -> some View {
++        #if os(iOS)
++        frame(width: 44, height: 44).contentShape(.rect)
++        #else
++        frame(width: 32, height: 32).contentShape(.rect)
++        #endif
++    }
++}
+diff --git a/Shared/Views/CollectionView.swift b/Shared/Views/CollectionView.swift
+index cfbfe60..1ab7f1d 100644
+--- a/Shared/Views/CollectionView.swift
++++ b/Shared/Views/CollectionView.swift
+@@ -27,6 +27,13 @@ struct CollectionView: View {
+     @State private var selection = SongSelection()
+     #endif
+ 
++    /// On a phone the header gives its spare room to the songs: ten show, each a full 44 points.
++    #if os(iOS)
++    private static let cover: CGFloat = 124, top: CGFloat = 0, around: CGFloat = 8
++    #else
++    private static let cover: CGFloat = 148, top: CGFloat = 12, around: CGFloat = 16
++    #endif
++
+     init(item: Item) {
+         self.item = item
+         let kind = switch item.kind {
+@@ -49,10 +56,10 @@ struct CollectionView: View {
+             VStack(alignment: .leading, spacing: 0) {
+                 header
+                     .padding(.horizontal, Metrics.page)
+-                    .padding(.top, 12)
++                    .padding(.top, Self.top)
+                 actions
+                     .padding(.horizontal, Metrics.page)
+-                    .padding(.vertical, 16)
++                    .padding(.vertical, Self.around)
+                 if let page, item.kind != .artist, item.kind != .show {
+                     let dl = DownloadProgress(page.tracks, model: model)
+                     if dl.active {
+@@ -141,7 +148,7 @@ struct CollectionView: View {
+     private var header: some View {
+         HStack(alignment: .bottom, spacing: 16) {
+             Button { showCover = true } label: {
+-                ArtworkView(url: shown.art, size: 132, circle: item.kind == .artist)
++                ArtworkView(url: shown.art, size: Self.cover, circle: item.kind == .artist)
+             }
+             .buttonStyle(.pressable)
+             #if os(iOS)
+@@ -165,7 +172,7 @@ struct CollectionView: View {
+                     }
+                 }
+                 if let page {
+-                    Text(page.detail).font(.caption).foregroundStyle(.tertiary)
++                    Text(page.detail).font(.subheadline).foregroundStyle(.secondary)
+                     if item.isOwnPlaylist {
+                         PlaylistCopiesRow(id: item.id).padding(.top, 4)
+                     }
+@@ -186,7 +193,7 @@ struct CollectionView: View {
+     }
+ 
+     private var actions: some View {
+-        HStack(spacing: 18) {
++        HStack(spacing: 4) {
+             // This page is what's playing: the button pauses and resumes it, as Spotify's does.
+             let isContext = model.player.contextId == item.id && model.player.track != nil
+             let playing = isContext && model.player.status == .playing
+@@ -201,12 +208,13 @@ struct CollectionView: View {
+                     .background(accent, in: .circle)
+             }
+             .buttonStyle(.pressable)
++            .padding(.trailing, 8)
+             .accessibilityLabel(playing ? "Pause" : "Play")
+             .accessibilityIdentifier("collection.play")
+             if item.kind != .show {
+                 Button {
+                     if let page { model.play(ordered(page), from: page.item, shuffle: true) }
+-                } label: { Image(systemName: "shuffle").font(.title3) }
++                } label: { Image(systemName: "shuffle").font(.title3).cell() }
+                     .buttonStyle(.pressable)
+                     .accessibilityLabel("Shuffle")
+                     .accessibilityIdentifier("collection.shuffle")
+@@ -214,7 +222,7 @@ struct CollectionView: View {
+             if item.kind == .album, item.source == .spotify {
+                 Button { toggleSaved() } label: {
+                     Image(systemName: saved ? "checkmark.circle.fill" : "plus.circle").font(.title3)
+-                        .contentTransition(.symbolEffect(.replace))
++                        .contentTransition(.symbolEffect(.replace)).cell()
+                 }
+                 .buttonStyle(.pressable)
+                 .accessibilityLabel(saved ? "Remove from Library" : "Add to Library")
+@@ -225,7 +233,7 @@ struct CollectionView: View {
+                 withAnimation(.snappy) { pinned.toggle() }
+             } label: {
+                 Image(systemName: pinned ? "pin.fill" : "pin").font(.title3)
+-                    .contentTransition(.symbolEffect(.replace))
++                    .contentTransition(.symbolEffect(.replace)).cell()
+             }
+             .buttonStyle(.pressable)
+             .accessibilityLabel(pinned ? "Unpin" : "Pin")
+@@ -276,6 +284,7 @@ struct CollectionView: View {
+                 }
+             }
+             .frame(width: 24, height: 24)
++            .cell()
+         }
+         .buttonStyle(.pressable)
+         .accessibilityLabel(dl.active ? "Stop downloading" : all ? "Remove download" : "Download")
+@@ -322,7 +331,12 @@ struct CollectionView: View {
+                 let label = TrackRow(track: t, showArt: item.kind != .album, number: item.kind == .album ? Int(t.trackNumber == 0 ? UInt32(i + 1) : t.trackNumber) : nil, showArtist: item.kind != .album || t.artist != page.item.subtitle)
+                     .padding(.leading, Metrics.page)
+                     .padding(.trailing, Metrics.pageTrailing)
++                    #if os(iOS)
++                    .frame(minHeight: 44)
++                    .contentShape(.rect)
++                    #else
+                     .padding(.vertical, 8)
++                    #endif
+                 #if os(macOS)
+                 label
+                     .pickable(row.0, in: selection, order: order) { model.play(tracks, at: i, from: page.item) }
+diff --git a/Shared/Views/HomeView.swift b/Shared/Views/HomeView.swift
+index 84c07f6..03c1c50 100644
+--- a/Shared/Views/HomeView.swift
++++ b/Shared/Views/HomeView.swift
+@@ -15,7 +15,7 @@ struct HomeView: View {
+                     empty
+                 }
+                 if !model.home.pins.isEmpty {
+-                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: columns), spacing: 14) {
++                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: columns), spacing: 10) {
+                         ForEach(model.home.pins) { item in
+                             pinTile(item)
+                                 .accessibilityIdentifier("pin.\(item.title)")
+@@ -31,10 +31,10 @@ struct HomeView: View {
+                 if !model.home.recents.isEmpty {
+                     Text("Recents")
+                         .font(.title3.weight(.bold))
+-                        .padding(.top, 20)
++                        .padding(.top, 10)
+                     LazyVStack(spacing: 0) {
+                         ForEach(model.home.recents) { item in
+-                            link(item) { ItemRow(item: item).padding(.vertical, 6) }
++                            link(item) { ItemRow(item: item).padding(.vertical, 4) }
+                                 .accessibilityIdentifier("recent.\(item.title)")
+                                 .scrollPolish()
+                         }
+@@ -105,19 +105,28 @@ struct HomeView: View {
+ 
+     private func pinTile(_ item: Item) -> some View {
+         link(item) {
+-            GeometryReader { geo in
+-                ArtworkView(url: item.art, size: geo.size.width, circle: item.kind == .artist)
+-            }
+-            .aspectRatio(1, contentMode: .fit)
+-            .overlay(alignment: .bottomTrailing) {
+-                if item.kind == .track {
+-                    Image(systemName: "play.fill")
+-                        .font(.caption2)
+-                        .padding(6)
+-                        .glassEffect(.regular, in: .circle)
+-                        .padding(4)
++            VStack(spacing: 4) {
++                GeometryReader { geo in
++                    ArtworkView(url: item.art, size: geo.size.width, circle: item.kind == .artist)
++                }
++                .aspectRatio(1, contentMode: .fit)
++                .overlay(alignment: .bottomTrailing) {
++                    if item.kind == .track {
++                        Image(systemName: "play.fill")
++                            .font(.caption2)
++                            .padding(6)
++                            .glassEffect(.regular, in: .circle)
++                            .padding(4)
++                    }
+                 }
++                Text(item.title)
++                    .font(.caption.weight(.medium))
++                    .foregroundStyle(.primary)
++                    .lineLimit(1)
++                    .frame(maxWidth: .infinity)
+             }
++            .contentShape(.rect)
++            .accessibilityElement(children: .ignore)
+             .accessibilityLabel(item.title)
+         }
+     }
+diff --git a/Shared/Views/LyricsView.swift b/Shared/Views/LyricsView.swift
+index d47a077..0de99eb 100644
+--- a/Shared/Views/LyricsView.swift
++++ b/Shared/Views/LyricsView.swift
+@@ -65,8 +65,8 @@ struct LyricsView: View {
+             let active = activeIndex(lyrics, at: ms)
+             ScrollViewReader { proxy in
+                 ScrollView {
+-                    LazyVStack(alignment: .leading, spacing: 26) {
+-                        Color.clear.frame(height: 40)
++                    LazyVStack(alignment: .leading, spacing: 22) {
++                        Color.clear.frame(height: 24)
+                         ForEach(Array(lyrics.lines.enumerated()), id: \.offset) { i, line in
+                             LyricLineView(line: line, next: i + 1 < lyrics.lines.count ? lyrics.lines[i + 1].startMs : nil,
+                                           state: i == active ? .active : .inactive(distance: abs(i - (active ?? -1))),
+@@ -120,7 +120,10 @@ struct LyricsView: View {
+     }
+ }
+ 
++extension EnvironmentValues { @Entry var lyricSize: CGFloat = 30 }
++
+ private struct LyricLineView: View {
++    @Environment(\.lyricSize) private var size
+     enum LineState: Equatable { case active, inactive(distance: Int) }
+     let line: LyricLine
+     let next: UInt32?
+@@ -139,24 +142,18 @@ private struct LyricLineView: View {
+                     text.foregroundStyle(fill(position()))
+                 }
+             } else {
+-                text.foregroundStyle(isActive ? AnyShapeStyle(Color.white) : AnyShapeStyle(.white.opacity(0.32)))
++                text.foregroundStyle(isActive ? AnyShapeStyle(Color.white) : AnyShapeStyle(.white.opacity(0.5)))
+             }
+         }
+-            .blur(radius: blur)
+             .scaleEffect(isActive ? 1 : 0.97, anchor: .leading)
+             .animation(.spring(response: 0.45, dampingFraction: 0.85), value: isActive)
+             .frame(maxWidth: .infinity, alignment: .leading)
+             .contentShape(Rectangle())
+     }
+ 
+-    private var blur: CGFloat {
+-        if case let .inactive(d) = state { return min(2.4, CGFloat(max(0, d - 1)) * 0.8) }
+-        return 0
+-    }
+-
+     private var text: some View {
+         Text(line.text.isEmpty ? "♪" : line.text)
+-            .font(.system(size: 30, weight: .bold, design: .default))
++            .font(.system(size: size, weight: .bold, design: .default))
+             .tracking(-0.4)
+     }
+ 
+diff --git a/Shared/Views/NowPlayingView.swift b/Shared/Views/NowPlayingView.swift
+index ced9d20..0abcce3 100644
+--- a/Shared/Views/NowPlayingView.swift
++++ b/Shared/Views/NowPlayingView.swift
+@@ -15,7 +15,7 @@ struct NowPlayingView: View {
+ 
+     private var track: Track? { model.player.track }
+     private var playing: Bool { model.player.status == .playing }
+-    private let smallArt: CGFloat = 60
++    private let smallArt: CGFloat = 52
+ 
+     var body: some View {
+         GeometryReader { geo in
+@@ -55,7 +55,7 @@ struct NowPlayingView: View {
+                     .transition(.opacity)
+             } else {
+                 compactHeader
+-                    .padding(.top, 18)
++                    .padding(.top, 10)
+                     .transition(.opacity)
+                 Group {
+                     if mode == .lyrics {
+@@ -65,13 +65,13 @@ struct NowPlayingView: View {
+                     }
+                 }
+                 .transition(.asymmetric(insertion: .opacity.combined(with: .move(edge: .bottom)), removal: .opacity))
+-                .mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.06), .init(color: .black, location: 0.88), .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom))
++                .mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.04), .init(color: .black, location: 0.93), .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom))
+             }
+             Scrubber()
+-                .padding(.top, 22)
+-            Transport()
+-                .padding(.top, 14)
+-                .padding(.bottom, 18)
++                .padding(.top, mode == .artwork ? 10 : 0)
++            Transport(size: mode == .artwork ? 1 : 0.8)
++                .padding(.top, mode == .artwork ? 10 : 0)
++                .padding(.bottom, mode == .artwork ? 18 : 8)
+             bottomBar
+         }
+         // One cover, flying between the big slot and the header's: it morphs
+@@ -119,14 +119,13 @@ struct NowPlayingView: View {
+             VStack(alignment: .leading, spacing: 2) {
+                 MarqueeText(text: track?.title ?? "Not Playing").font(.headline)
+                 artistLink.font(.subheadline)
+-                quality.padding(.top, 2)
+             }
+             .id(track?.id)
+             .transition(.blurReplace)
+             Spacer()
+             addButton
+         }
+-        .padding(.bottom, 8)
++        .padding(.bottom, 4)
+         .animation(.smooth, value: track?.id)
+     }
+ 
+@@ -152,8 +151,8 @@ struct NowPlayingView: View {
+     private var artistLink: some View {
+         if let track {
+             ArtistLinks(track: track)
+-                .tint(.white.opacity(0.65))
+-                .foregroundStyle(.white.opacity(0.65))
++                .tint(.white.opacity(0.8))
++                .foregroundStyle(.white.opacity(0.8))
+                 .lineLimit(1)
+                 .accessibilityIdentifier("nowPlaying.artist")
+         }
+@@ -197,8 +196,10 @@ struct NowPlayingView: View {
+             modeButton(.queue, symbol: "list.bullet").accessibilityLabel("Queue").accessibilityIdentifier("nowPlaying.queue")
+         }
+         .font(.system(size: NowPlayingMetrics.glyph, weight: .medium))
+-        .foregroundStyle(.white.opacity(0.7))
+-        .padding(.horizontal, 28)
++        .foregroundStyle(.white)
++        .frame(maxWidth: .infinity)
++        .padding(.horizontal, 8)
++        .glassEffect(.clear.interactive(), in: .capsule)
+     }
+ 
+     /// Aurora on and off, right where you see it.
+@@ -209,10 +210,11 @@ struct NowPlayingView: View {
+         } label: {
+             Image(systemName: visualizer ? "waveform" : "waveform.slash")
+                 .font(.system(size: NowPlayingMetrics.glyph, weight: .medium))
+-                .foregroundStyle(visualizer ? AnyShapeStyle(accent) : AnyShapeStyle(.white.opacity(0.7)))
++                .foregroundStyle(visualizer ? AnyShapeStyle(.white) : AnyShapeStyle(.white.opacity(0.85)))
+                 .contentTransition(.symbolEffect(.replace))
+                 // The whole cell answers, not just the glyph.
+                 .frame(width: 64, height: 48)
++                .background { if visualizer { Capsule().fill(.white.opacity(0.22)).padding(.vertical, 5) } }
+                 .contentShape(Rectangle())
+         }
+         .buttonStyle(.pressable)
+@@ -228,10 +230,11 @@ struct NowPlayingView: View {
+             withAnimation(.player) { model.nowPlayingMode = on ? .artwork : mode }
+         } label: {
+             Image(systemName: on && symbol == "quote.bubble" ? "quote.bubble.fill" : symbol)
+-                .foregroundStyle(on ? AnyShapeStyle(accent) : AnyShapeStyle(.white.opacity(0.7)))
++                .foregroundStyle(on ? AnyShapeStyle(.white) : AnyShapeStyle(.white.opacity(0.85)))
+                 .contentTransition(.symbolEffect(.replace))
+                 // The whole cell answers, not just the glyph.
+                 .frame(width: 64, height: 48)
++                .background { if on { Capsule().fill(.white.opacity(0.22)).padding(.vertical, 5) } }
+                 .contentShape(Rectangle())
+         }
+         .buttonStyle(.pressable)
+@@ -240,7 +243,7 @@ struct NowPlayingView: View {
+ 
+ enum NowPlayingMetrics {
+     /// Every secondary control (shuffle, repeat, lyrics, AirPlay, visualizer, queue) draws at this size.
+-    static let glyph: CGFloat = 18
++    static let glyph: CGFloat = 20
+ }
+ 
+ /// The current cover, blurred to fill the screen, crossfading between songs.
+@@ -299,14 +302,20 @@ struct Scrubber: View {
+                             }
+                     )
+                 }
+-                .frame(height: 20)
++                .frame(height: 44)
++                .accessibilityElement()
++                .accessibilityLabel("Position")
++                .accessibilityValue("\(Int(pos)) seconds")
++                .accessibilityAdjustableAction { d in model.seek(to: UInt32(max(0, min(duration, pos + (d == .increment ? 15 : -15))) * 1000)) }
++                .accessibilityIdentifier("nowPlaying.scrubber")
++                .padding(.vertical, -10)
+                 HStack {
+                     Text(Format.time(pos))
+                     Spacer()
+                     Text("-" + Format.time(duration - pos))
+                 }
+                 .font(.caption.monospacedDigit())
+-                .foregroundStyle(.white.opacity(dragging == nil ? 0.55 : 0.9))
++                .foregroundStyle(.white.opacity(dragging == nil ? 0.8 : 1))
+             }
+             .scaleEffect(x: dragging == nil ? 1 : 1.03, y: 1)
+         }
+@@ -370,8 +379,9 @@ struct Transport: View {
+         Button(action: action) {
+             Image(systemName: symbol)
+                 .font(.system(size: NowPlayingMetrics.glyph * size, weight: on ? .semibold : .medium))
+-                .foregroundStyle(on ? accent : .white.opacity(0.7))
+-                .frame(width: 48 * size, height: 64 * size)
++                .foregroundStyle(on ? .white : .white.opacity(0.75))
++                .frame(width: 48, height: 48)
++                .background { if on { Circle().fill(.white.opacity(0.22)) } }
+                 .contentShape(Rectangle())
+         }
+         .buttonStyle(PressableStyle(scale: 0.82))
+diff --git a/Shared/Views/QueueView.swift b/Shared/Views/QueueView.swift
+index a683848..0f578b9 100644
+--- a/Shared/Views/QueueView.swift
++++ b/Shared/Views/QueueView.swift
+@@ -19,8 +19,10 @@ struct QueueView: View {
+                         for e in snapshot.upNext { model.core.queueRemove(key: e.key) }
+                     }
+                     .buttonStyle(.plain)
+-                    .font(.subheadline)
+-                    .foregroundStyle(.white.opacity(0.7))
++                    .font(.subheadline.weight(.semibold))
++                    .foregroundStyle(.white)
++                    .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
++                    .contentShape(.rect)
+                     .accessibilityIdentifier("queue.clear")
+                 }
+                 .sectionHeader()
+@@ -62,9 +64,10 @@ struct QueueView: View {
+                 ArtworkView(url: e.track.art, size: 48)
+                 VStack(alignment: .leading, spacing: 2) {
+                     Text(e.track.title).lineLimit(1)
+-                    Text(e.track.artist).font(.subheadline).foregroundStyle(.white.opacity(0.6)).lineLimit(1)
++                    Text(e.track.artist).font(.subheadline).foregroundStyle(.white.opacity(0.8)).lineLimit(1)
+                 }
+                 Spacer()
++                Text(Format.time(Double(e.track.durationMs) / 1000)).font(.subheadline.monospacedDigit()).foregroundStyle(.white.opacity(0.7))
+             }
+             .contentShape(Rectangle())
+         }
+diff --git a/Shared/Views/Rows.swift b/Shared/Views/Rows.swift
+index d8eb8e2..a2bb8e7 100644
+--- a/Shared/Views/Rows.swift
++++ b/Shared/Views/Rows.swift
+@@ -34,7 +34,7 @@ struct TrackRow: View {
+             if !showArtist && track.downloadable { DownloadMark(id: track.id, downloaded: track.downloaded) }
+             Text(Format.time(Double(track.durationMs) / 1000))
+                 .font(.subheadline.monospacedDigit())
+-                .foregroundStyle(.tertiary)
++                .foregroundStyle(.secondary)
+         }
+         .contentShape(Rectangle())
+     }
+@@ -108,7 +108,7 @@ struct ItemRow: View {
+             if let t = song, t.durationMs > 0 {
+                 Text(Format.time(Double(t.durationMs) / 1000))
+                     .font(.subheadline.monospacedDigit())
+-                    .foregroundStyle(.tertiary)
++                    .foregroundStyle(.secondary)
+             }
+         }
+         .contentShape(Rectangle())
+diff --git a/macOS/MacRootView.swift b/macOS/MacRootView.swift
+index df360a0..56f8a10 100644
+--- a/macOS/MacRootView.swift
++++ b/macOS/MacRootView.swift
+@@ -24,6 +24,10 @@ struct MacRootView: View {
+     @FocusState private var searchFocused: Bool
+     @AppStorage(Zoom.key) private var zoom = Zoom.standard
+     @AppStorage(Appearance.key) private var appearance = Appearance.system
++    /// What sits beside the page: the queue, the words, or nothing.
++    @AppStorage(SidePanel.key) private var side = SidePanel.queue
++    private let sideWidth: CGFloat = 320
++    private var pageTrailing: CGFloat { side == .none ? 0 : sideWidth + inset * 2 }
+ 
+     private let sidebarWidth: CGFloat = 220
+     /// The sidebar's margin from the window edge: macOS's own 8pt at any zoom, so the
+@@ -67,9 +71,11 @@ struct MacRootView: View {
+             .contentMargins(.bottom, 96, for: .scrollContent)
+             // Inset rather than padded, so page backgrounds run on under the sidebar.
+             .safeAreaPadding(.leading, pageLeading)
++            .safeAreaPadding(.trailing, pageTrailing)
+             .overlay(alignment: .top) {
+                 topRow
+                     .padding(.leading, pageLeading)
++                    .padding(.trailing, pageTrailing)
+                     .ignoresSafeArea(.container, edges: .top)
+             }
+             .overlay(alignment: .bottom) {
+@@ -87,6 +93,16 @@ struct MacRootView: View {
+             .padding(inset)
+             .ignoresSafeArea()
+ 
++            if side != .none {
++                SidePanelView(side: $side)
++                    .frame(width: sideWidth)
++                    .padding(.bottom, 96)
++                    .padding(inset)
++                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
++                    .ignoresSafeArea()
++                    .transition(.move(edge: .trailing).combined(with: .opacity))
++            }
++
+             if model.showNowPlaying {
+                 NowPlayingView()
+                     .overlay(alignment: .top) {
+@@ -381,6 +397,7 @@ private struct SidebarRow<Label: View>: View {
+ /// corners clear the capsule's curve.
+ struct PlayerBar: View {
+     @Environment(\.accent) private var accent
++    @AppStorage(SidePanel.key) private var side = SidePanel.queue
+     @Environment(AppModel.self) private var model
+     private let height: CGFloat = 64
+     private let art: CGFloat = 44
+@@ -530,17 +547,11 @@ struct PlayerBar: View {
+         .fixedSize()
+     }
+ 
+-    private func modeButton(_ m: AppModel.NowPlayingMode, _ symbol: String, _ label: String) -> some View {
+-        let on = model.showNowPlaying && model.nowPlayingMode == m
++    /// Beside the page, not over it: the album you're looking at stays where it is.
++    private func modeButton(_ m: SidePanel, _ symbol: String, _ label: String) -> some View {
++        let on = side == m
+         return Button {
+-            withAnimation(.player) {
+-                if on {
+-                    model.showNowPlaying = false
+-                } else {
+-                    model.nowPlayingMode = m
+-                    model.showNowPlaying = true
+-                }
+-            }
++            withAnimation(.player) { side = on ? .none : m }
+         } label: {
+             Image(systemName: symbol)
+                 .foregroundStyle(on ? accent : .primary)
+@@ -745,3 +756,32 @@ private struct SettingsOpener: View {
+             }
+     }
+ }
++
++enum SidePanel: String { case none, lyrics, queue; static let key = "sidePanel" }
++
++/// The queue or the words, on the playing cover's colours, beside whatever page is open.
++private struct SidePanelView: View {
++    @Binding var side: SidePanel
++    @Environment(AppModel.self) private var model
++
++    var body: some View {
++        VStack(spacing: 0) {
++            Picker("Beside the page", selection: $side) {
++                Text("Queue").tag(SidePanel.queue)
++                Text("Lyrics").tag(SidePanel.lyrics)
++            }
++            .pickerStyle(.segmented).labelsHidden().controlSize(.large)
++            .padding(.horizontal, 16).padding(.top, 14).padding(.bottom, 6)
++            Group {
++                if side == .lyrics { LyricsView(track: model.player.track).environment(\.lyricSize, 22).padding(.leading, 20) } else { QueueView().padding(.horizontal, 6) }
++            }
++            .frame(maxHeight: .infinity)
++        }
++        .foregroundStyle(.white)
++        .background { ImmersiveBackground(url: model.player.track?.art, palette: model.accent) }
++        .environment(\.colorScheme, .dark)
++        .clipShape(.rect(cornerRadius: 18, style: .continuous))
++        .overlay { RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(.primary.opacity(0.1), lineWidth: 0.5) }
++        .accessibilityIdentifier("sidePanel")
++    }
++}

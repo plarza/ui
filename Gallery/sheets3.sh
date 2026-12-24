@@ -4,7 +4,7 @@ set -euo pipefail
 S=~/aza/rebuild/.scratch/ui; O=~/aza/rebuild/design/round3; T=$S/sheet3; F="SF-Pro-Display-Semibold"; mkdir -p "$O" "$T"; H=1311
 F=/System/Library/Fonts/SFNS.ttf
 fit() { magick "$1" -resize x$H "$T/a.png" 2>/dev/null; read -r w h < <(identify -format '%w %h\n' "$T/a.png" 2>/dev/null); magick "$T/a.png" \( -size ${w}x$h xc:none -fill white -draw "roundrectangle 0,0,$((w-1)),$((h-1)),$3,$3" \) -alpha set -compose DstIn -composite \( -size ${w}x$h xc:none -fill none -stroke '#80808066' -strokewidth 2 -draw "roundrectangle 1,1,$((w-2)),$((h-2)),$3,$3" \) -compose Over -composite +repage "$2"; }
-for look in light dark; do
+for look in ${LOOKS:-light dark}; do
   bg='#E9E9EC' fg='#1D1D1F'; [ $look = dark ] && { bg='#2A2A2E'; fg='#F2F2F7'; }
   l=()
   for s in $3; do

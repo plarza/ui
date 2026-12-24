@@ -1,0 +1,570 @@
+diff --git a/Coach/Model/Rack.swift b/Coach/Model/Rack.swift
+index a33e6c0..4b56fa8 100644
+--- a/Coach/Model/Rack.swift
++++ b/Coach/Model/Rack.swift
+@@ -29,6 +29,32 @@ nonisolated enum Rack {
+         let low, high, rest: Int
+         let unilateral: Bool
+         let loads: [Double]
++        /// The plates to put on, biggest first: a side for a bar, in all for a belt. From one pair each of 20, 15, 10, 5 and 2.5 kg.
++        func plates(_ kg: Double) -> [Double]? {
++            let sizes = [20, 15, 10, 5, 2.5], each: Int, want: Double
++            switch gear {
++            case "Bar": (each, want) = (1, (kg - 20) / 2)
++            case "Ez": (each, want) = (1, (kg - 6.6) / 2)
++            case "Belt": (each, want) = (2, kg)
++            default: return nil
++            }
++            guard want > 0.01 else { return [] }
++            var best: [Double]?
++            func fill(_ left: Double, _ from: Int, _ on: [Double]) {
++                if abs(left) < 0.06 { if on.count < best?.count ?? .max { best = on }; return }
++                guard left > 0, from < sizes.count else { return }
++                for n in stride(from: each, through: 0, by: -1) { fill(left - Double(n) * sizes[from], from + 1, on + Array(repeating: sizes[from], count: n)) }
++            }
++            fill(want, 0, [])
++            return best
++        }
++        func platesText(_ kg: Double) -> String? {
++            guard let p = plates(kg) else { return nil }
++            if p.isEmpty { return gear == "Belt" ? nil : "Empty bar" }
++            return p.map { $0.formatted() }.joined(separator: " + ") + (gear == "Belt" ? "" : " a side")
++        }
++        /// The next weight up or down that can be loaded.
++        func step(_ kg: Double, up: Bool) -> Double { (up ? loads.filter { $0 > kg + 0.01 }.min() : loads.filter { $0 < kg - 0.01 }.max()) ?? kg }
+         @MainActor func label(_ kg: Double) -> String {
+             if gear == "Body" || (gear == "Belt" && kg == 0) { return "Bodyweight" }
+             return (gear == "Belt" ? "+" : "") + Units.text(kg) + (gear == "Hand" && !unilateral ? " each" : "")
+diff --git a/Coach/UI/Components.swift b/Coach/UI/Components.swift
+index 9945e8c..6a651f8 100644
+--- a/Coach/UI/Components.swift
++++ b/Coach/UI/Components.swift
+@@ -28,6 +28,11 @@ struct RankBadge: View {
+     }
+ }
+ 
++extension Font {
++    /// Coach's numbers: SF Pro, heavy and condensed, so they can be read from the floor.
++    static func number(_ size: CGFloat) -> Font { .system(size: size, weight: .heavy).width(.condensed) }
++}
++
+ extension LoggedSet {
+     @MainActor var loadLabel: String {
+         Planner.movement(of: self)?.label(weight) ?? Units.text(weight)
+@@ -51,8 +56,8 @@ struct PrimaryButton: View {
+     var body: some View {
+         Button(action: action) {
+             Text(title)
+-                .font(large ? .title2.weight(.semibold) : .title3.weight(.semibold))
+-                .frame(maxWidth: .infinity, minHeight: large ? 50 : 44)
++                .font(large ? .title.weight(.bold) : .title2.weight(.bold))
++                .frame(maxWidth: .infinity, minHeight: large ? 72 : 56)
+         }
+         .buttonStyle(.glassProminent)
+         .tint(accent)
+diff --git a/Coach/UI/HomeView.swift b/Coach/UI/HomeView.swift
+index e987f08..ece8e6d 100644
+--- a/Coach/UI/HomeView.swift
++++ b/Coach/UI/HomeView.swift
+@@ -118,6 +118,7 @@ struct HomeView: View {
+         }
+         .toolbar(.hidden, for: .navigationBar)
+         .navigationDestination(for: Nav.Screen.self) { _ in ActivitiesView(path: $nav.path) }
++        .navigationDestination(for: Lift.self) { LiftDetail(lift: $0) }
+         .navigationDestination(for: Run.self) { r in
+             RunDetail(run: r).navigationTransition(.zoom(sourceID: r.id, in: zoom))
+         }
+@@ -193,8 +194,9 @@ struct HomeView: View {
+                 // The day's run sits above the lift; tapping it opens it.
+                 ForEach(items.filter { $0.kind == .run }) { run in
+                     Button { tab = run.id } label: { RunLine(item: run) }.buttonStyle(.plain).accessibilityIdentifier("run")
+-                    Divider().opacity(0.6).padding(.bottom, 16)
++                    Divider().opacity(0.6)
+                 }
++                Color.clear.frame(height: 10)
+                 if let w = item.workout { done(w) } else if let s = item.session { plan(s) }
+             case .run:
+                 runView(item)
+@@ -245,28 +247,77 @@ struct HomeView: View {
+                 // Lifts that take turns are joined, with no line between them.
+                 let joined = ex.superset != nil && i + 1 < lifts.count && lifts[i + 1].superset == ex.superset
+                 if let first = sets.first {
+-                    HStack(spacing: 14) {
+-                        LiftIcon(name: first.name, size: 36).foregroundStyle(accent)
+-                        VStack(alignment: .leading, spacing: 3) {
+-                            Text(first.name).font(.headline)
+-                            Text("\(sets.count) \(sets.count == 1 ? "set" : "sets") · \(first.label)")
+-                                .font(.subheadline).monospacedDigit().foregroundStyle(.secondary)
++                    let history = history(of: first.name)
++                    // A lift opens its history: from the plan, not three screens away.
++                    Button { if let history { nav.path.append(history) } } label: {
++                        Group {
++                            if i == 0 { nextLift(first, sets.count) } else { liftLine(first, sets.count) }
+                         }
+-                    }
+-                    .padding(.vertical, 12)
+-                    .frame(maxWidth: .infinity, alignment: .leading)
+-                    .overlay(alignment: .bottomLeading) {
+-                        if joined {
+-                            Capsule().fill(.tertiary).frame(width: 3, height: 20).offset(x: 16.5, y: 10)
+-                                .accessibilityLabel("Alternate with \(lifts[i + 1].name)")
++                        .frame(maxWidth: .infinity, alignment: .leading)
++                        .contentShape(.rect)
++                        .overlay(alignment: .bottomLeading) {
++                            if joined {
++                                Capsule().fill(.tertiary).frame(width: 3, height: 20).offset(x: 18.5, y: 10)
++                                    .accessibilityLabel("Alternate with \(lifts[i + 1].name)")
++                            }
+                         }
+                     }
++                    .buttonStyle(.plain)
++                    .accessibilityIdentifier("lift.\(first.name)")
+                     if !joined { Divider().opacity(0.6) }
+                 }
+             }
+         }
+     }
+ 
++    private func history(of name: String) -> Lift? {
++        let slug = Rack.catalog[name]?.slug
++        for w in workouts.reversed() where w.end != nil {
++            if let s = w.sets.first(where: { $0.exerciseName == name || ($0.slug != nil && $0.slug == slug) }) { return Lift(id: s.exerciseID, name: s.exerciseName, slug: s.slug) }
++        }
++        return nil
++    }
++
++    /// The lift you start with: the numbers to load, big.
++    private func nextLift(_ a: Prescription, _ sets: Int) -> some View {
++        let m = Rack.catalog[a.name], last = WorkoutRun.last(a.name, set: 0, in: context)
++        return VStack(alignment: .leading, spacing: 2) {
++            HStack(alignment: .top) {
++                VStack(alignment: .leading, spacing: 0) {
++                    Text(a.name).font(.title2.bold())
++                    HStack(alignment: .firstTextBaseline, spacing: 6) {
++                        Text(m?.gear == "Body" ? "" : (m?.gear == "Belt" && a.kg > 0 ? "+" : "") + a.kg.formatted()).font(.number(80))
++                        Text("× \(a.reps)").font(.number(44)).foregroundStyle(.secondary)
++                    }
++                    .monospacedDigit().lineLimit(1).minimumScaleFactor(0.6).padding(.vertical, -10)
++                }
++                Spacer(minLength: 0)
++                LiftIcon(name: a.name, size: 96).foregroundStyle(.primary)
++            }
++            Text([("\(sets) \(sets == 1 ? "set" : "sets")"), m?.platesText(a.kg), last.map { "last \($0.loadLabel) × \($0.reps)" }].compactMap { $0 }.joined(separator: " · "))
++                .font(.subheadline.weight(.medium)).monospacedDigit().foregroundStyle(.secondary)
++        }
++        .padding(.bottom, 10)
++    }
++
++    private func liftLine(_ a: Prescription, _ sets: Int) -> some View {
++        let m = Rack.catalog[a.name]
++        return HStack(spacing: 14) {
++            LiftIcon(name: a.name, size: 40).foregroundStyle(accent)
++            VStack(alignment: .leading, spacing: 2) {
++                Text(a.name).font(.headline).lineLimit(1).minimumScaleFactor(0.7)
++                Text("\(sets) \(sets == 1 ? "set" : "sets")").font(.subheadline).foregroundStyle(.secondary)
++            }
++            Spacer(minLength: 4)
++            HStack(alignment: .firstTextBaseline, spacing: 4) {
++                Text(m?.gear == "Body" ? "" : (m?.gear == "Belt" && a.kg > 0 ? "+" : "") + a.kg.formatted()).font(.number(34))
++                Text("× \(a.reps)").font(.number(24)).foregroundStyle(.secondary).frame(minWidth: 42, alignment: .leading)
++            }
++            .monospacedDigit().fixedSize()
++        }
++        .frame(minHeight: 56)
++    }
++
+     /// A session you lifted: each lift with its best set.
+     private func done(_ workout: Workout) -> some View {
+         let lifts = workout.orderedLifts
+@@ -316,29 +367,26 @@ struct HomeView: View {
+     }
+ }
+ 
+-/// One run on a day that also has a lift.
++/// One run on a day that also has a lift, on one line.
+ private struct RunLine: View {
+     let item: DayItem
+     @Environment(\.coachInk) private var ink
+ 
+     var body: some View {
+         HStack(spacing: 14) {
+-            Image(systemName: "figure.run").font(.title2).foregroundStyle(ink).frame(width: 36, height: 36)
+-            VStack(alignment: .leading, spacing: 3) {
+-                HStack(spacing: 6) {
+-                    Text(item.title).font(.headline)
+-                    if item.done { Image(systemName: "checkmark.circle.fill").foregroundStyle(item.color) }
+-                }
+-                if let km = item.run?.distanceKm {
+-                    Text("\(km.formatted(.number.precision(.fractionLength(0...1)))) km").monospacedDigit().font(.subheadline).foregroundStyle(.secondary)
+-                } else if let p = item.planned {
+-                    Text([p.title, p.detail].compactMap { $0 }.joined(separator: " · ")).font(.subheadline).monospacedDigit().foregroundStyle(.secondary)
+-                        .fixedSize(horizontal: false, vertical: true)
+-                }
+-            }
++            Image(systemName: "figure.run").font(.title2).foregroundStyle(ink).frame(width: 40)
++            Text(item.title).font(.headline)
++            if item.done { Image(systemName: "checkmark.circle.fill").foregroundStyle(item.color) }
+             Spacer(minLength: 0)
++            if let km = item.run?.distanceKm {
++                Text(km.formatted(.number.precision(.fractionLength(0...1)))).font(.number(26)) + Text(" km").font(.number(18)).foregroundStyle(.secondary)
++            } else if let p = item.planned {
++                Text([p.title, p.detail].compactMap { $0 }.joined(separator: " · ")).font(.subheadline).foregroundStyle(.secondary)
++                    .fixedSize(horizontal: false, vertical: true)
++            }
+         }
+-        .padding(.bottom, 12)
++        .monospacedDigit()
++        .frame(minHeight: 44)
+         .contentShape(.rect)
+     }
+ }
+diff --git a/Coach/UI/LiftDetail.swift b/Coach/UI/LiftDetail.swift
+index 78a11d0..ba32a2c 100644
+--- a/Coach/UI/LiftDetail.swift
++++ b/Coach/UI/LiftDetail.swift
+@@ -84,20 +84,25 @@ struct LiftDetail: View {
+         ScrollView {
+             VStack(alignment: .leading, spacing: 16) {
+                 HStack(spacing: 12) {
+-                    LiftIcon(name: lift.name, recorded: lift.slug, size: 44).foregroundStyle(accent)
+-                    Text(lift.name)
+-                        .font(.system(size: 30, weight: .bold, design: .rounded))
++                    LiftIcon(name: lift.name, recorded: lift.slug, size: 52)
++                    Text(lift.name).font(.title.bold())
+                 }
+ 
+                 if let f = focused {
+                     HStack(alignment: .firstTextBaseline, spacing: 10) {
+                         Text("\(added)\(Units.weight(Units.shown(f.oneRM).rounded())) \(Units.label())")
+-                            .font(.system(size: 44, weight: .bold, design: .rounded))
+-                            .monospacedDigit()
++                            .font(.number(88))
++                            .monospacedDigit().lineLimit(1).minimumScaleFactor(0.6)
+                             .contentTransition(.numericText(value: f.oneRM))
+-                        Text("Estimated 1RM")
+-                            .font(.subheadline)
+-                            .foregroundStyle(.secondary)
++                        Spacer(minLength: 0)
++                        VStack(alignment: .trailing, spacing: 0) {
++                            if let first = days.first, first.date != f.date {
++                                let gain = (Units.shown(f.oneRM) - Units.shown(first.oneRM)).rounded()
++                                Label("\(Units.weight(abs(gain)))", systemImage: gain < 0 ? "arrow.down" : "arrow.up").font(.title2.bold()).labelIconToTitleSpacing(2)
++                                Text("since \(first.date.formatted(.dateTime.month(.wide)))").font(.subheadline).foregroundStyle(.secondary)
++                            }
++                            Text("Estimated 1RM").font(.subheadline).foregroundStyle(.secondary)
++                        }
+                     }
+                     .animation(.snappy, value: f.date)
+                 }
+@@ -105,8 +110,6 @@ struct LiftDetail: View {
+                 chart
+                     .accessibilityIdentifier("chart")
+                     .frame(height: 260)
+-                    .padding(16)
+-                    .glassEffect(.regular, in: .rect(cornerRadius: 24))
+ 
+                 VStack(spacing: 0) {
+                     ForEach(Array(days.reversed().enumerated()), id: \.element.id) { i, day in
+@@ -115,7 +118,7 @@ struct LiftDetail: View {
+                                 .foregroundStyle(.secondary)
+                             Spacer()
+                             Text(daySets(day.date))
+-                                .font(.system(.body, design: .rounded).weight(.medium))
++                                .font(.title3.weight(.semibold))
+                                 .monospacedDigit()
+                                 .multilineTextAlignment(.trailing)
+                         }
+@@ -123,8 +126,6 @@ struct LiftDetail: View {
+                         if i < days.count - 1 { Divider().opacity(0.5) }
+                     }
+                 }
+-                .padding(.horizontal, 16)
+-                .glassEffect(.regular, in: .rect(cornerRadius: 24))
+             }
+             .padding(.horizontal, 20)
+             .padding(.bottom, 30)
+diff --git a/Coach/UI/RunDetail.swift b/Coach/UI/RunDetail.swift
+index ee1ecc4..7d91e7c 100644
+--- a/Coach/UI/RunDetail.swift
++++ b/Coach/UI/RunDetail.swift
+@@ -727,8 +727,7 @@ struct RunHeadline: View {
+         VStack(alignment: .leading, spacing: 6) {
+             HStack(alignment: .firstTextBaseline, spacing: 6) {
+                 Text(run.distanceKm.map { $0.formatted(.number.precision(.fractionLength(2))) } ?? "–")
+-                    .font(.system(size: 52, weight: .bold, design: .rounded))
+-                    .tracking(-0.5)
++                    .font(.number(104))
+                 Text("km").font(.title2.weight(.semibold)).foregroundStyle(.secondary)
+             }
+             HStack(alignment: .firstTextBaseline, spacing: 14) {
+@@ -738,7 +737,7 @@ struct RunHeadline: View {
+                     Text("/km").font(.title3.weight(.semibold)).foregroundStyle(.secondary)
+                 }
+             }
+-            .font(.system(.title, design: .rounded).weight(.semibold))
++            .font(.number(44))
+             HStack(spacing: 16) {
+                 if let hr = run.avgHr { item("heart.fill", "\(hr) avg · \(run.maxHr.map(String.init) ?? "–") max", .red) }
+                 if let up = route?.ascentM { item("arrow.up.right", "\(Int(up)) m", .secondary) }
+diff --git a/Coach/UI/WorkoutView.swift b/Coach/UI/WorkoutView.swift
+index 7e6ef79..7042e01 100644
+--- a/Coach/UI/WorkoutView.swift
++++ b/Coach/UI/WorkoutView.swift
+@@ -5,62 +5,19 @@ struct WorkoutView: View {
+     @Bindable var run: WorkoutRun
+     @Environment(\.dismiss) private var dismiss
+     @Environment(\.scenePhase) private var phase
+-    @Environment(\.coachInk) private var ink
++    @Environment(\.accent) private var accent
+     @State private var pad: PadRequest?
+ 
+     var body: some View {
+         ZStack {
+-            Backdrop()
+-            VStack(spacing: 16) {
+-                HStack {
+-                    Text(run.workout.sessionName).font(.headline).foregroundStyle(.secondary)
+-                    Spacer()
+-                    CircleButton(symbol: "xmark", label: "Close") { dismiss() }
+-                }
+-                Spacer()
+-                if run.resting {
+-                    Text("Rest").font(.title2.bold())
+-                    Text(timerInterval: run.restStart...run.restEnd, countsDown: true)
+-                        .font(.system(size: 96, weight: .bold, design: .rounded))
+-                        .monospacedDigit().foregroundStyle(ink).multilineTextAlignment(.center)
+-                        .accessibilityIdentifier("countdown")
+-                    if let a = run.current {
+-                        VStack(spacing: 6) {
+-                            LiftIcon(name: a.name, size: 96).foregroundStyle(ink)
+-                            Text(a.name).font(.title3.bold()).multilineTextAlignment(.center)
+-                            Text(run.position).font(.subheadline).foregroundStyle(.secondary)
+-                            Text(a.label).font(.system(size: 28, weight: .bold, design: .rounded)).monospacedDigit()
+-                        }
+-                        .padding(.top, 32)
+-                        .accessibilityElement(children: .combine)
+-                        .accessibilityIdentifier("next")
+-                    }
+-                    Spacer()
+-                } else if let a = run.current {
+-                    LiftIcon(name: a.name, size: 192).foregroundStyle(ink)
+-                    Text(a.name).font(.system(size: 32, weight: .bold, design: .rounded))
+-                        .multilineTextAlignment(.center)
+-                    Text(run.position + (Rack.catalog[a.name]?.unilateral == true ? " · Per side" : ""))
+-                        .font(.headline).foregroundStyle(.secondary)
+-                    Text(a.label).font(.system(size: 40, weight: .bold, design: .rounded))
+-                        .monospacedDigit().lineLimit(1).minimumScaleFactor(0.5)
+-                        .accessibilityIdentifier("prescription")
+-                    Spacer()
+-                    HStack(spacing: 12) {
+-                        Text("Actual").font(.headline).foregroundStyle(.secondary)
+-                        Spacer()
+-                        Token(Units.text(run.actualKg)) { edit(0) }.accessibilityIdentifier("kg.value")
+-                        Token("\(run.actualReps) reps") { edit(1) }.accessibilityIdentifier("reps.value")
+-                    }
+-                    PrimaryButton("Done", large: true) { run.done() }.accessibilityIdentifier("log")
+-                }
+-                if let error = run.error { Text(error).foregroundStyle(.red) }
+-            }
+-            .padding(.horizontal, 20).padding(.bottom, 8)
++            if run.resting { rest } else if let a = run.current { set(a) } else { Backdrop() }
+         }
++        .animation(.smooth(duration: 0.3), value: run.resting)
+         .sheet(item: $pad) { NumberPad(request: $0) }
+         .statusBarHidden(screenshotting)
+         .sensoryFeedback(.impact(weight: .heavy), trigger: run.resting)
++        .sensoryFeedback(.selection, trigger: run.actualKg)
++        .sensoryFeedback(.selection, trigger: run.actualReps)
+         .onChange(of: phase) { _, phase in if phase == .active { run.checkRest() } }
+         .onChange(of: run.finished, initial: true) { _, done in if done { dismiss() } }
+         .task(id: run.resting) {
+@@ -75,6 +32,151 @@ struct WorkoutView: View {
+         .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
+     }
+ 
++    private func header(_ a: Prescription?, title: String? = nil) -> some View {
++        HStack(spacing: 12) {
++            if let a, title == nil { LiftIcon(name: a.name, size: 48) }
++            VStack(alignment: .leading, spacing: 0) {
++                Text(title ?? a?.name ?? "").font(.title2.bold()).lineLimit(1).minimumScaleFactor(0.7)
++                if title == nil { Text(position(a)).font(.headline).foregroundStyle(.secondary) }
++            }
++            Spacer(minLength: 8)
++            CircleButton(symbol: "xmark", label: "Close") { dismiss() }
++        }
++        .frame(minHeight: 52)
++    }
++
++    private func position(_ a: Prescription?) -> String {
++        run.position + (a.flatMap { Rack.catalog[$0.name]?.unilateral } == true ? " · Per side" : "")
++    }
++
++    // MARK: The set
++
++    private func set(_ a: Prescription) -> some View {
++        let movement = Rack.catalog[a.name], last = run.last
++        let changed = run.actualKg != a.kg || run.actualReps != a.reps
++        return ZStack {
++            Backdrop()
++            VStack(spacing: 0) {
++                header(a)
++                Spacer(minLength: 8)
++                if movement?.gear != "Body" {
++                    dial(weight(run.actualKg, movement), "kg", movement?.platesText(run.actualKg), id: "kg", edit: 0,
++                         down: { run.actualKg = movement?.step(run.actualKg, up: false) ?? run.actualKg },
++                         up: { run.actualKg = movement?.step(run.actualKg, up: true) ?? run.actualKg })
++                    Spacer(minLength: 8)
++                }
++                dial("\(run.actualReps)", "reps", nil, id: "reps", edit: 1,
++                     down: { run.actualReps = max(0, run.actualReps - 1) }, up: { run.actualReps += 1 })
++                Spacer(minLength: 8)
++                HStack {
++                    if let last { Text("Last time \(last.loadLabel) × \(last.reps)").accessibilityIdentifier("last") }
++                    Spacer()
++                    if changed { Text("Target \(a.label)").foregroundStyle(.secondary) }
++                }
++                .font(.title3.weight(.semibold)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.7)
++                .padding(.bottom, 16)
++                PrimaryButton("Done", large: true) { run.done() }.accessibilityIdentifier("log")
++                if let error = run.error { Text(error).foregroundStyle(.red) }
++            }
++            .padding(.horizontal, 20).padding(.bottom, 8)
++        }
++    }
++
++    private func weight(_ kg: Double, _ m: Rack.Movement?) -> String { (m?.gear == "Belt" && kg > 0 ? "+" : "") + kg.formatted() }
++
++    /// One number, as big as it fits, with a step either way under the right thumb. Tap the number to type it.
++    private func dial(_ value: String, _ unit: String, _ note: String?, id: String, edit field: Int,
++                      down: @escaping () -> Void, up: @escaping () -> Void) -> some View {
++        HStack(spacing: 16) {
++            Button { edit(field) } label: {
++                VStack(alignment: .leading, spacing: 0) {
++                    Text(value).font(.number(204)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.4)
++                        .contentTransition(.numericText()).fixedSize(horizontal: false, vertical: true)
++                        .frame(maxWidth: .infinity, alignment: .leading).frame(height: 156)
++                    HStack(spacing: 8) { Text(unit).bold(); if let note { Text(note).foregroundStyle(.secondary) } }.font(.title3).lineLimit(1)
++                }
++                .contentShape(.rect)
++            }
++            .buttonStyle(.plain)
++            .accessibilityLabel("\(value) \(unit)").accessibilityIdentifier(id + ".value")
++            GlassEffectContainer(spacing: 10) {
++                VStack(spacing: 10) {
++                    step("plus", "More \(unit)", id + ".up", up)
++                    step("minus", "Less \(unit)", id + ".down", down)
++                }
++            }
++        }
++        .animation(.snappy(duration: 0.2), value: value)
++    }
++
++    private func step(_ symbol: String, _ label: String, _ id: String, _ action: @escaping () -> Void) -> some View {
++        Button(action: action) {
++            Image(systemName: symbol).font(.title.bold()).frame(width: 88, height: 80).contentShape(.rect)
++        }
++        .buttonStyle(.plain).buttonRepeatBehavior(.enabled)
++        .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 26))
++        .accessibilityLabel(label).accessibilityIdentifier(id)
++    }
++
++    // MARK: Rest
++
++    /// The whole screen is the timer: the colour drains as the rest does.
++    private var rest: some View {
++        ZStack(alignment: .bottom) {
++            accent.mix(with: .white, by: 0.45).ignoresSafeArea()
++            TimelineView(.periodic(from: run.restStart, by: 1)) { t in
++                let whole = max(1, run.restEnd.timeIntervalSince(run.restStart)), left = max(0, run.restEnd.timeIntervalSince(t.date))
++                GeometryReader { g in accent.frame(height: g.size.height * left / whole).frame(maxHeight: .infinity, alignment: .bottom).animation(.linear(duration: 1), value: left) }
++            }
++            .ignoresSafeArea()
++            VStack(alignment: .leading, spacing: 0) {
++                header(nil, title: "Rest")
++                Text(timerInterval: run.restStart...max(run.restStart, run.restEnd), countsDown: true)
++                    .font(.number(196)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.5)
++                    .frame(maxWidth: .infinity, alignment: .leading)
++                    .accessibilityIdentifier("countdown")
++                Spacer(minLength: 8)
++                if let a = run.current {
++                    HStack(alignment: .bottom) {
++                        VStack(alignment: .leading, spacing: 2) {
++                            Text(a.name).font(.title.bold()).lineLimit(1).minimumScaleFactor(0.6)
++                            Text(position(a)).font(.title3.weight(.semibold))
++                        }
++                        Spacer()
++                        LiftIcon(name: a.name, size: 96)
++                    }
++                    HStack(alignment: .firstTextBaseline, spacing: 8) {
++                        Text(Rack.catalog[a.name]?.gear == "Body" ? "" : weight(a.kg, Rack.catalog[a.name])).font(.number(104))
++                        Text("× \(a.reps)\(a.open ? "+" : "")").font(.number(64))
++                    }
++                    .monospacedDigit().lineLimit(1).minimumScaleFactor(0.5)
++                    .accessibilityElement(children: .combine).accessibilityIdentifier("next")
++                    VStack(alignment: .leading, spacing: 2) {
++                        if let plates = Rack.catalog[a.name]?.platesText(a.kg) { Text(plates).bold() }
++                        if let last = run.last { Text("Last time \(last.loadLabel) × \(last.reps)") }
++                    }
++                    .font(.title3)
++                }
++                GlassEffectContainer(spacing: 10) {
++                    HStack(spacing: 10) {
++                        restButton("+30 s", "rest.more") { run.rest(until: run.restEnd.addingTimeInterval(30)) }
++                        restButton("Skip", "rest.skip") { run.rest(until: .now) }
++                    }
++                }
++                .padding(.top, 18)
++                if let error = run.error { Text(error) }
++            }
++            .foregroundStyle(.black)
++            .padding(.horizontal, 20).padding(.bottom, 8)
++        }
++        .environment(\.colorScheme, .light)
++    }
++
++    private func restButton(_ title: String, _ id: String, _ action: @escaping () -> Void) -> some View {
++        Button(action: action) { Text(title).font(.title2.bold()).frame(maxWidth: .infinity, minHeight: 72).contentShape(.capsule) }
++            .buttonStyle(.plain).glassEffect(.regular.interactive(), in: .capsule).accessibilityIdentifier(id)
++    }
++
+     private func edit(_ field: Int) {
+         pad = PadRequest(fields: [.weight(run.actualKg), .count("reps", run.actualReps)], active: field) {
+             run.actualKg = $0[0].kg
+diff --git a/Coach/Workout/WorkoutRun.swift b/Coach/Workout/WorkoutRun.swift
+index d1a0c29..a1f8d85 100644
+--- a/Coach/Workout/WorkoutRun.swift
++++ b/Coach/Workout/WorkoutRun.swift
+@@ -126,6 +126,33 @@ import SwiftUI
+         }
+     }
+ 
++    /// More rest, or none: the rest ends at a new time and everything that shows it follows.
++    func rest(until end: Date, now: Date = .now) {
++        guard resting else { return }
++        preparation.restEnd = max(now, end)
++        do {
++            try replan(now)
++            try context.save()
++            guard alerts, let state = live else { return }
++            LiveRest.update(state)
++            if resting { RestAlert.schedule(at: restEnd, body: state.exercise + " · " + state.setLabel()) } else { RestAlert.cancel() }
++        } catch { self.error = error.localizedDescription }
++    }
++
++    /// The same set the last time you did this lift.
++    var last: LoggedSet? { current.flatMap { a in a.warm ? nil : Self.last(a.name, set: Planner.completed(workout.sets, in: a.block), in: context) } }
++
++    static func last(_ name: String, set n: Int, in context: ModelContext) -> LoggedSet? {
++        var recent = FetchDescriptor<Workout>(predicate: #Predicate { $0.end != nil }, sortBy: [SortDescriptor(\.start, order: .reverse)])
++        recent.fetchLimit = 32
++        let slug = Rack.catalog[name]?.slug
++        for w in (try? context.fetch(recent)) ?? [] {
++            let sets = w.sets.filter { $0.reps > 0 && ($0.exerciseName == name || Planner.movement(of: $0)?.slug == slug) }.sorted { $0.index < $1.index }
++            if !sets.isEmpty { return sets[min(n, sets.count - 1)] }
++        }
++        return nil
++    }
++
+     func checkRest(now: Date = .now) {
+         guard resting, now >= restEnd else { return }
+         do {
