@@ -16,6 +16,13 @@ look "its own settings" "SettingsPage and Setting" 'struct (Settings|Profile|Pre
 look "its own swipe or dialog" "Row(swipes:), .asks" '\.swipeActions|\.confirmationDialog\(|\.alert\('
 look "a wait without need" "show what's here; Working() for what he started" 'ProgressView\(\)'
 look "text in a colour too faint to read" "Color.quiet" 'Text\(.*foregroundStyle\((Color\.faint|\.tertiary|\.quaternary)'
-# Words: one name for one thing.
-while IFS='	' read -r no yes; do [ -z "$no" ] || look "“$no”" "“$yes”" "\"[^\"]*\\b$no\\b[^\"]*\""; done < "$words"
+# Words: one name for one thing. Only in what's between quotes, not in the code between two of them.
+said=$(files | WORDS="$words" xargs -0 perl -ne '
+  BEGIN { open W, "<", $ENV{WORDS}; while (<W>) { chomp; ($n, $y) = split /\t/; push @w, [$n, $y] if $n } }
+  next if m{^\s*//} || m{// aza: .{4}};
+  for $q (/"((?:[^"\\]|\\.)*)"/g) { for (@w) { print "$_->[0]\t$_->[1]\t$ARGV:$.: \"$q\"\n" if $q =~ /\b\Q$_->[0]\E\b/ && $q =~ / |^\Q$_->[0]\E$/ } }
+  close ARGV if eof' 2>/dev/null)
+if [ -n "$said" ]; then
+  while IFS='	' read -r n no yes; do bad=$((bad + n)); echo "$n × “${no}” → “${yes}”"; [ "$MODE" = --count ] || awk -F'\t' -v w="$no" '$1 == w { print "    " $3 }' <<<"$said" | cut -c1-170; done < <(cut -f1,2 <<<"$said" | sort | uniq -c | sed -E 's/^ *([0-9]+) /\1	/')
+fi
 [ $bad = 0 ] && echo "$root: nothing of its own" || { echo "$bad places"; exit 1; }

@@ -1,4 +1,5 @@
 import AzaKit
+import CoreGraphics
 import Foundation
 import Observation
 
@@ -84,6 +85,18 @@ public enum SignInProblem: Error, Equatable, Sendable {
         return folder.appending(path: name)
     }
 
+    // MARK: The aza app itself
+
+    /// Whether this app has the account itself: the aza app. Nothing is asked of a client then.
+    public private(set) var held = false
+    /// The picture as that app has it.
+    public private(set) var picture: CGImage?
+    /// The aza app says who it is, at launch and at every change; nil when there's nobody.
+    public func holds(_ profile: Profile?, picture: CGImage? = nil) {
+        held = true; answered = true; self.picture = picture
+        state = profile.map { .signedIn($0) } ?? .signedOut
+    }
+
     // MARK: Launch
 
     private nonisolated static let invented: Profile? = ProcessInfo.processInfo.environment["SAMPLE_ACCOUNT"].map {
@@ -95,7 +108,7 @@ public enum SignInProblem: Error, Equatable, Sendable {
     /// Call again once the device is unlocked if the state is still `unknown`.
     public func configure(_ app: AzaApp) async {
         self.app = app
-        if Self.invented != nil { return }
+        if Self.invented != nil || held { return }
         #if DEBUG
         // For pictures of the two pages between scanning and signing in.
         switch ProcessInfo.processInfo.environment["SAMPLE_STATE"] {

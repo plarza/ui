@@ -1,14 +1,20 @@
+import PhotosUI
 import SwiftUI
 
 /// A row: a symbol or picture, a name, a line under it, and what stands at the end. Every list, card and menu page is made
 /// of these. At the largest text sizes a wide end (`wide`: a value, a menu) goes under the name, so neither is cut.
 public struct Row<End: View>: View {
     let title: String, detail: String?, symbol: String?, picture: Image?, colour: Color, wide: Bool, end: End
+    var over: String?
     @Environment(\.dynamicTypeSize) private var text
     @Environment(\.sought) private var sought
 
     public init(_ title: String, detail: String? = nil, symbol: String? = nil, picture: Image? = nil, red: Bool = false, wide: Bool = false, @ViewBuilder end: () -> End = { EmptyView() }) {
         self.init(title, detail: detail, symbol: symbol, picture: picture, colour: red ? .bad : .ink, wide: wide, end: end)
+    }
+    /// `over`: what the title is, small above it, as over a field.
+    public init(over: String, _ title: String, detail: String? = nil, symbol: String? = nil, picture: Image? = nil, @ViewBuilder end: () -> End = { EmptyView() }) {
+        self.init(title, detail: detail, symbol: symbol, picture: picture, colour: .ink, end: end); self.over = over
     }
     init(_ title: String, detail: String?, symbol: String?, picture: Image?, colour: Color, wide: Bool = false, @ViewBuilder end: () -> End) {
         self.title = title; self.detail = detail; self.symbol = symbol; self.picture = picture; self.colour = colour; self.wide = wide; self.end = end()
@@ -20,8 +26,9 @@ public struct Row<End: View>: View {
             icon
             layout {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(Marked.text(title, sought)).type(.body).foregroundStyle(colour)
-                    if let detail { Text(Marked.text(detail, sought)).type(.detail).foregroundStyle(Color.quiet) }
+                    if let over { Text(over).type(.note).foregroundStyle(Color.quiet) }
+                    Marked(title, sought).type(.body).foregroundStyle(colour)
+                    if let detail { Marked(detail, sought).type(.detail).foregroundStyle(Color.quiet) }
                 }
                 .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -57,24 +64,49 @@ public extension EnvironmentValues {
     @Entry var sought = ""
 }
 
-/// The letters that were searched for, on the one yellow every app has.
-public enum Marked {
-    public static func text(_ s: String, _ query: String) -> AttributedString {
-        var out = AttributedString(s)
+/// A text with the letters that were searched for on the one yellow every app has.
+public struct Marked: View {
+    let text: String, query: String
+    public init(_ text: String, _ query: String) { self.text = text; self.query = query }
+
+    public var body: some View {
+        if query.isEmpty { Text(text) } else {
+            pieces.reduce(Text(verbatim: "")) { all, p in p.found ? Text("\(all)\(Text(verbatim: p.text).customAttribute(Hit()))") : Text("\(all)\(Text(verbatim: p.text))") }.textRenderer(Painter())
+        }
+    }
+
+    private var pieces: [(text: String, found: Bool)] {
+        var hits: [Range<String.Index>] = []
         for word in query.split(separator: " ") {
-            var from = s.startIndex
-            while let r = s.range(of: word, options: [.caseInsensitive, .diacriticInsensitive], range: from..<s.endIndex) {
+            var from = text.startIndex
+            while let r = text.range(of: word, options: [.caseInsensitive, .diacriticInsensitive], range: from..<text.endIndex) {
                 // Where a word starts: "so" is in "song", not in "also".
-                if r.lowerBound == s.startIndex || !s[s.index(before: r.lowerBound)].isLetter, let there = Range(r, in: out) { out[there].backgroundColor = Color.found }
+                if r.lowerBound == text.startIndex || !text[text.index(before: r.lowerBound)].isLetter, !hits.contains(where: { $0.overlaps(r) }) { hits.append(r) }
                 from = r.upperBound
             }
         }
-        return out
+        var out: [(String, Bool)] = [], at = text.startIndex
+        for r in hits.sorted(by: { $0.lowerBound < $1.lowerBound }) { out += [(String(text[at..<r.lowerBound]), false), (String(text[r]), true)]; at = r.upperBound }
+        return (out + [(String(text[at...]), false)]).filter { !$0.0.isEmpty }
+    }
+
+    private struct Hit: TextAttribute {}
+    /// Round like everything else.
+    private struct Painter: TextRenderer {
+        func draw(layout: Text.Layout, in context: inout GraphicsContext) {
+            for line in layout {
+                for run in line where run[Hit.self] != nil {
+                    let r = run.typographicBounds.rect
+                    context.fill(Path(roundedRect: r.insetBy(dx: -2, dy: 0), cornerRadius: 5, style: .continuous), with: .color(.found))
+                }
+                context.draw(line)
+            }
+        }
     }
 }
 
 /// There is a page behind this row.
-struct Onward: View { var body: some View { Image(systemName: "chevron.forward").font(.system(.footnote, weight: .semibold)).foregroundStyle(Color.faint).accessibilityHidden(true) } }
+public struct Onward: View { public init() {}; public var body: some View { Image(systemName: "chevron.forward").font(.system(.footnote, weight: .semibold)).foregroundStyle(Color.faint).accessibilityHidden(true) } }
 
 /// A row with a page behind it and what's chosen there. At the largest text sizes that goes under the name.
 private struct OnwardRow: View {
@@ -87,14 +119,14 @@ private struct OnwardRow: View {
 }
 
 /// A value beside a name that can't be changed here.
-struct Value: View {
+public struct Value: View {
     let text: String, colour: Color
-    init(_ text: String, _ colour: Color = .quiet) { self.text = text; self.colour = colour }
-    var body: some View { Text(text).type(.body).foregroundStyle(colour).monospacedDigit().lineLimit(1).truncationMode(.middle).contentTransition(.numericText()) }
+    public init(_ text: String, _ colour: Color = .quiet) { self.text = text; self.colour = colour }
+    public var body: some View { Text(text).type(.body).foregroundStyle(colour).monospacedDigit().lineLimit(1).truncationMode(.middle).contentTransition(.numericText()) }
 }
 
 /// Something is under way. It takes the place of what was there and moves nothing.
-struct Working: View { var body: some View { ProgressView().controlSize(.small).tint(Color.quiet).transition(.appear) } }
+public struct Working: View { public init() {}; public var body: some View { ProgressView().controlSize(.small).tint(Color.quiet).transition(.appear) } }
 
 /// One setting, drawn.
 struct SettingRow: View {
@@ -108,12 +140,15 @@ struct SettingRow: View {
             if let problem = setting.problem { Wrong(problem) }
         }
         .disabled(!setting.enabled).opacity(setting.enabled ? 1 : 0.4375)
-        .motion(.quick, value: setting.problem).motion(.quick, value: setting.enabled)
+        .motion(.quick, value: setting.problem).motion(.quick, value: setting.enabled).motion(.move, value: setting.detail)
         .accessibilityElement(children: .contain).accessibilityIdentifier("setting." + setting.id)
     }
 
     /// Whether the name starts after a symbol.
-    static func inset(_ s: Setting, _ symbols: Bool) -> CGFloat { Row<EmptyView>.line(symbol: symbols && s.symbol != nil || s.picture != nil) }
+    static func inset(_ s: Setting, _ symbols: Bool) -> CGFloat {
+        if case .colour(_, _, _, _, named: false) = s.kind { return Row<EmptyView>.line(symbol: symbols) }
+        return Row<EmptyView>.line(symbol: symbols && s.symbol != nil || s.picture != nil)
+    }
 
     private func row(wide: Bool = false, @ViewBuilder _ end: () -> some View = { EmptyView() }) -> some View {
         Row(setting.title, detail: setting.detail, symbol: setting.symbol, picture: setting.picture, wide: wide, end: end)
@@ -149,15 +184,17 @@ struct SettingRow: View {
         case .colour(let hex, let choices, let custom, let standard, let named): led { ColourRow(title: setting.title, named: named, hex: hex, choices: choices, custom: custom, standard: standard) }
         case .icon(let icons): IconRow(icons: icons)
         case .list(let l): ListRows(list: l)
-        case .page(let value, _), .ownPage(let value, _):
+        case .picture(let p): PictureRow(setting: setting, picture: p)
+        case .page(let value, _, _), .ownPage(let value, _):
             NavigationLink(value: SettingsStep(path: path + [setting.id])) { OnwardRow(setting: setting, value: value) }.buttonStyle(PressStyle())
         case .link(let url):
             Link(destination: url) { row { Image(systemName: "arrow.up.forward").font(.system(.footnote, weight: .semibold)).foregroundStyle(Color.faint) } }.buttonStyle(PressStyle())
         case .action(let red, let value, let run): ActionRow(setting: setting, red: red, value: value, run: run)
         case .status(let value, let tone): row(wide: value.count > 12) { Standing(value: value, tone: tone) }.accessibilityElement(children: .combine)
+        case .copy(let text): CopyRow(setting: setting, text: text)
         case .progress(let done, let note):
             led { VStack(alignment: .leading, spacing: 6) {
-                HStack { Text(Marked.text(setting.title, sought)).type(.body).foregroundStyle(Color.ink); Spacer(); if let done { Value(done.formatted(.percent.precision(.fractionLength(0)))) } }
+                HStack { Marked(setting.title, sought).type(.body).foregroundStyle(Color.ink); Spacer(); if let done { Value(done.formatted(.percent.precision(.fractionLength(0)))) } }
                 ProgressView(value: done).progressViewStyle(.linear).tint(Appearance.shared.tint).motion(.move, value: done)
                 if let note { Text(note).type(.note).foregroundStyle(Color.quiet).monospacedDigit() }
             }
@@ -168,10 +205,10 @@ struct SettingRow: View {
 }
 
 /// What's wrong, under what it's about.
-struct Wrong: View {
+public struct Wrong: View {
     let text: String
-    init(_ text: String) { self.text = text }
-    var body: some View {
+    public init(_ text: String) { self.text = text }
+    public var body: some View {
         Text(text).type(.detail).foregroundStyle(Color.bad).fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, Measure.inset).padding(.bottom, 12).transition(.unfold)
     }
@@ -183,15 +220,13 @@ private struct Standing: View {
     var body: some View {
         HStack(spacing: Space.x8) {
             if !value.isEmpty { Value(value, colour) }
-            ZStack {
-                switch tone {
-                case .working: Working()
-                case .done: Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.good).transition(.appear)
-                case .todo: Image(systemName: "circle").foregroundStyle(Color.faint).transition(.opacity)
-                default: EmptyView()
-                }
+            // A step says where it stands in a word, never in a circle to tick.
+            switch tone {
+            case .working: Working()
+            case .done: Image(systemName: "checkmark").font(.system(.body, weight: .bold)).foregroundStyle(Color.good).transition(.appear)
+            case .todo: if value.isEmpty { Value("Not yet").transition(.opacity) }
+            default: EmptyView()
             }
-            .font(.system(.title3))
         }
         .motion(.lively, value: tone)
     }
@@ -232,6 +267,8 @@ private struct AskedRow: View {
 
 private struct ChoiceRow: View {
     let setting: Setting, choice: Setting.Choice, path: [String]
+    @Environment(\.dynamicTypeSize) private var text
+    @State private var place = CGRect.zero
 
     private var style: Setting.ChoiceStyle {
         guard choice.style == .automatic else { return choice.style }
@@ -239,19 +276,19 @@ private struct ChoiceRow: View {
         if choice.options.contains(where: { $0.preview != nil || $0.detail != nil || $0.picture != nil }) || choice.options.count > 8 { return .page }
         return choice.options.count <= 3 && letters <= 28 ? .inline : .menu
     }
-    private var chosen: Binding<Int?> { Binding(get: choice.chosen) { i in if let i, i != choice.chosen() { Haptic.tick.play(); move(.quick) { choice.choose(i) } } } }
-    private var title: String { choice.chosen().map { choice.options[$0].title } ?? "Choose" }
+    private var chosen: Binding<Int?> { Binding(get: choice.chosen) { i in if let i, i != choice.chosen() { Haptic.tick.play(); if place != .zero { Appearance.shared.touched = CGPoint(x: place.minX + place.width * (CGFloat(i) + 0.5) / CGFloat(choice.options.count), y: place.midY) }; move(.quick) { choice.choose(i) } } } }
+    private var title: String { choice.chosen().map { choice.options[$0].title } ?? choice.none }
 
     var body: some View {
         switch style {
         case .automatic, .inline:
-            ViewThatFits(in: .horizontal) {
+            if text.isAccessibilitySize { stacked } else { ViewThatFits(in: .horizontal) {
                 Row(setting.title, detail: setting.detail, symbol: setting.symbol, picture: setting.picture, wide: true) { segments.fixedSize() }
                 VStack(alignment: .leading, spacing: 0) {
                     Row(setting.title, detail: setting.detail, symbol: setting.symbol, picture: setting.picture)
                     segments.padding(.horizontal, Measure.inset).padding(.bottom, 14)
                 }
-            }
+            } }
         case .menu:
             Row(setting.title, detail: setting.detail, symbol: setting.symbol, picture: setting.picture, wide: true) {
                 Menu {
@@ -275,6 +312,18 @@ private struct ChoiceRow: View {
     private var segments: some View {
         Picker(setting.title, selection: chosen) { ForEach(choice.options) { Text($0.title).tag(Optional($0.id)) } }
             .pickerStyle(.segmented).labelsHidden().controlRow()
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { place = $0 }
+    }
+    /// At the largest text sizes the choices stand under each other, as large as the text asks.
+    private var stacked: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Row(setting.title, detail: setting.detail, symbol: setting.symbol, picture: setting.picture)
+            ForEach(choice.options) { o in
+                let on = choice.chosen() == o.id
+                Button { chosen.wrappedValue = o.id } label: { Row(o.title) { Tick(on) }.padding(.leading, setting.symbol == nil ? 0 : Measure.symbol + 12) }
+                    .buttonStyle(PressStyle()).accessibilityAddTraits(on ? .isSelected : [])
+            }
+        }
     }
 }
 
@@ -288,7 +337,7 @@ struct ChoicePage: View {
                 HStack(spacing: 0) {
                     Button { if !on { Haptic.tick.play(); move(.lively) { choice.choose(o.id) } } } label: {
                         Row(o.title, detail: o.detail, symbol: o.symbol, picture: o.picture) {
-                            Image(systemName: "checkmark").font(.system(.body, weight: .bold)).foregroundStyle(Appearance.shared.tint).scaleEffect(on ? 1 : 0.5).opacity(on ? 1 : 0)
+                            Tick(on)
                         }
                     }
                     .buttonStyle(PressStyle()).accessibilityAddTraits(on ? .isSelected : [])
@@ -310,7 +359,7 @@ private struct SliderRow: View {
     @Environment(\.sought) private var sought
     var body: some View {
         VStack(alignment: .leading, spacing: Space.x4) {
-            HStack(alignment: .firstTextBaseline) { Text(Marked.text(title, sought)).type(.body).foregroundStyle(Color.ink); Spacer(); Value(slide.says(slide.value.wrappedValue)) }
+            HStack(alignment: .firstTextBaseline) { Marked(title, sought).type(.body).foregroundStyle(Color.ink); Spacer(); Value(slide.says(slide.value.wrappedValue)) }
             Group {
                 if let step = slide.step { Slider(value: slide.value, in: slide.range, step: step) { Text(title) } } else { Slider(value: slide.value, in: slide.range) { Text(title) } }
             }
@@ -371,14 +420,17 @@ private struct TextRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 12) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title).type(.note).foregroundStyle(Color.quiet)
+            HStack(alignment: .bottom, spacing: Space.x8) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(title).type(.body).foregroundStyle(Color.ink)
+                    // On the card like every value he can change.
                     field.textFieldStyle(.plain).labelsHidden().type(.body).foregroundStyle(Color.ink).tint(Appearance.shared.tint).focused($typing)
+                        .padding(.horizontal, 14).padding(.vertical, 6).frame(maxWidth: .infinity, minHeight: Measure.token, alignment: .leading)
+                        .background(Color.raised, in: .rect(cornerRadius: Measure.token / 2, style: .continuous))
                 }
                 if working { Working() } else if changed { Button { send() } label: { Token(on: true) { Text("Save") } }.buttonStyle(.plain).transition(.appear) }
             }
-            .padding(.horizontal, Measure.inset).padding(.vertical, 9).frame(minHeight: Measure.row).contentShape(.rect).onTapGesture { typing = true }
+            .padding(.horizontal, Measure.inset).padding(.vertical, 12).frame(minHeight: Measure.row).contentShape(.rect).onTapGesture { typing = true }
             if let wrong { Wrong(wrong) } else if let detail { Text(detail).type(.detail).foregroundStyle(Color.quiet).padding(.horizontal, Measure.inset).padding(.bottom, 12) }
         }
         .onAppear { if kept == nil { kept = words.value.wrappedValue } }
@@ -387,7 +439,7 @@ private struct TextRow: View {
     }
 
     @ViewBuilder private var field: some View {
-        let hint = Text(words.prompt).foregroundStyle(Color.faint)
+        let hint = Text(words.prompt).foregroundStyle(Color.quiet)
         switch words.kind {
         case .secret: SecureField(title, text: words.value, prompt: hint).onSubmit(send)
         case .lines: TextField(title, text: words.value, prompt: hint, axis: .vertical).lineLimit(3...12)
@@ -415,42 +467,56 @@ private struct TextRow: View {
 private struct ListRows: View {
     let list: Setting.Strings
     @State private var adding = ""
-    @State private var refused = false
+    @State private var refused: String?
     @State private var going: String?
     @FocusState private var typing: Bool
 
     var body: some View {
         VStack(spacing: 0) {
             ForEach(list.items.wrappedValue, id: \.self) { item in
-                Row(item, picture: list.picture?(item)) {
-                    Button { if list.asks != nil { going = item } else { remove(item) } } label: { Image(systemName: "minus.circle.fill").font(.system(.title3)).symbolRenderingMode(.hierarchical).foregroundStyle(Color.quiet).frame(width: 44, height: 36).contentShape(.rect) }
-                        .buttonStyle(.plain).accessibilityLabel("Remove \(item)").padding(.trailing, -12)
+                let about = list.about?(item)
+                VStack(alignment: .leading, spacing: 0) {
+                    Row(about?.name ?? item, detail: about?.detail, picture: about?.picture) {
+                        if let word = list.removes {
+                            Button { go(item) } label: { Token { Text(word) } }.buttonStyle(.plain)
+                        } else {
+                            Button { go(item) } label: { Image(systemName: "minus.circle.fill").font(.system(.title3)).symbolRenderingMode(.hierarchical).foregroundStyle(Color.quiet).frame(width: 44, height: 36).contentShape(.rect) }
+                                .buttonStyle(.plain).padding(.trailing, -12)
+                        }
+                    }
+                    // Its end tells two addresses of one site apart.
+                    .lineLimit(1).truncationMode(.middle).accessibilityElement(children: .combine).accessibilityAction(named: list.removes ?? "Remove") { go(item) }
+                    if let problem = about?.problem { Wrong(problem) }
                 }
-                .overlay(alignment: .bottom) { Hairline().padding(.horizontal, Measure.inset) }
+                .overlay(alignment: .bottom) { if list.prompt != nil || item != list.items.wrappedValue.last { Hairline().padding(.horizontal, Measure.inset) } }
                 .transition(.unfold)
                 .asks(Binding { going == item } set: { if !$0 { going = nil } }, list.asks?(item)) { remove(item) }
             }
-            HStack(spacing: 12) {
-                TextField(list.prompt, text: $adding, prompt: Text(list.prompt).foregroundStyle(Color.quiet)).textFieldStyle(.plain).labelsHidden().type(.body).autocorrectionDisabled().focused($typing).onSubmit(add)
+            if let hint = list.prompt, let pick = list.pick {
+                Button { Task { let new = await pick(); move(.move) { list.items.wrappedValue += new.filter { !list.items.wrappedValue.contains($0) } } } } label: { Row(hint, detail: nil, symbol: nil, picture: nil, colour: Appearance.shared.tint) { Image(systemName: "plus").font(.system(.body, weight: .semibold)).foregroundStyle(Appearance.shared.tint) } }.buttonStyle(PressStyle())
+            } else if let hint = list.prompt { HStack(spacing: 12) {
+                TextField(hint, text: $adding, prompt: Text(hint).foregroundStyle(Color.quiet)).textFieldStyle(.plain).labelsHidden().type(.body).autocorrectionDisabled().focused($typing).onSubmit(add)
                     #if os(iOS)
-                    .textInputAutocapitalization(.never)
+                    .textInputAutocapitalization(.never).keyboardType(list.kind == .address ? .URL : list.kind == .email ? .emailAddress : .default)
                     #endif
                 Button(action: add) { Image(systemName: "plus").font(.system(.body, weight: .semibold)).foregroundStyle(adding.isEmpty ? Color.faint : Appearance.shared.tint).frame(width: 44, height: 36).contentShape(.rect) }
-                    .buttonStyle(.plain).accessibilityLabel(list.prompt).padding(.trailing, -12)
+                    .buttonStyle(.plain).accessibilityLabel(hint).padding(.trailing, -12)
             }
-            .padding(.horizontal, Measure.inset).frame(minHeight: Measure.row).contentShape(.rect).onTapGesture { typing = true }
-            if refused { Wrong("“\(adding)” can’t be added") }
+            .padding(.horizontal, Measure.inset).frame(minHeight: Measure.row).contentShape(.rect).onTapGesture { typing = true } }
+            if let refused { Wrong(refused) }
         }
-        .motion(.quick, value: refused).onChange(of: adding) { refused = false }
+        .motion(.quick, value: refused).onChange(of: adding) { refused = nil }
     }
 
     private func add() {
         let text = adding.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { typing = true; return }
-        guard let kept = list.clean(text) else { refused = true; Haptic.no.play(); return }
+        let kept: String
+        do { guard let clean = try list.clean(text) else { refused = "“\(text)” can’t be added"; Haptic.no.play(); return }; kept = clean } catch { refused = error.localizedDescription; Haptic.no.play(); return }
         if !list.items.wrappedValue.contains(kept) { move(.move) { list.items.wrappedValue.append(kept) } }
         adding = ""; Haptic.tick.play()
     }
+    private func go(_ item: String) { if list.asks != nil { going = item } else { remove(item) } }
     private func remove(_ item: String) { move(.move) { list.items.wrappedValue.removeAll { $0 == item } } }
 }
 
@@ -520,6 +586,44 @@ struct Flow: Layout {
     }
 }
 
+/// A picture he picks: what stands there now, another one, and the way back to the standard one.
+private struct PictureRow: View {
+    let setting: Setting, picture: Setting.Picked
+    @State private var item: PhotosPickerItem?
+    @State private var opens = false
+    @State private var working = false
+    @State private var over = false
+    @State private var wrong: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 0) {
+                #if os(iOS)
+                PhotosPicker(selection: $item, matching: .images) { label }.buttonStyle(PressStyle())
+                #else
+                Button { opens = true } label: { label }.buttonStyle(PressStyle()).fileImporter(isPresented: $opens, allowedContentTypes: [.image]) { if case .success(let url) = $0 { take(url) } }
+                #endif
+            }
+            if !picture.standard { Button { move(.quick) { picture.reset() }; Haptic.tick.play() } label: { Row("Use the standard one", detail: nil, symbol: nil, picture: nil, colour: Appearance.shared.tint) {} }.buttonStyle(PressStyle()).overlay(alignment: .top) { Hairline().padding(.horizontal, Measure.inset) }.transition(.unfold) }
+            if let wrong { Wrong(wrong) }
+        }
+        .background { if over { Color.pressed } }.motion(.touch, value: over).motion(.quick, value: wrong).motion(.move, value: picture.standard)
+        .dropDestination(for: Data.self) { items, _ in if let d = items.first { keep { d } }; return !items.isEmpty } isTargeted: { over = $0 }
+        .onChange(of: item) { if let item { keep { try await item.loadTransferable(type: Data.self) }; self.item = nil } }
+    }
+    private var label: some View {
+        Row(setting.title, detail: setting.detail, symbol: setting.symbol) {
+            ZStack { if let now = picture.now { now.resizable().scaledToFill() } else { Color.raised; Image(systemName: "photo").foregroundStyle(Color.quiet) }; if working { Color.card.opacity(0.75); Working() } }
+                .frame(width: 64, height: 40).clipShape(.rect(cornerRadius: 10, style: .continuous))
+        }
+    }
+    private func take(_ url: URL) { keep { let mine = url.startAccessingSecurityScopedResource(); defer { if mine { url.stopAccessingSecurityScopedResource() } }; return try Data(contentsOf: url) } }
+    private func keep(_ data: @escaping () async throws -> Data?) {
+        working = true; wrong = nil
+        Task { do { if let d = try await data() { try await picture.pick(d); Haptic.done.play() } } catch { wrong = error.localizedDescription; Haptic.no.play() }; working = false }
+    }
+}
+
 private struct IconRow: View {
     let icons: [AppIcon]
     @Namespace private var ring
@@ -586,12 +690,14 @@ private struct ActionRow: View {
     private func go() {
         working = true; wrong = nil
         Task {
-            do { try await run(); working = false; done = true; Haptic.done.play(); try? await Task.sleep(for: .seconds(1)); done = false } catch { working = false; wrong = error.localizedDescription; Haptic.no.play() }
+            do { try await run(); working = false; done = true; Haptic.done.play(); try? await Task.sleep(for: .seconds(1)); done = false }
+            // He called it off himself: neither done nor wrong.
+            catch is CancellationError { working = false } catch { working = false; wrong = error.localizedDescription; Haptic.no.play() }
         }
     }
 }
 
-extension View {
+public extension View {
     /// The question before something that can't be undone, at the row that asks it.
     func asks(_ shown: Binding<Bool>, _ q: Setting.Question?, yes: @escaping () -> Void) -> some View {
         confirmationDialog(q?.title ?? "", isPresented: shown, titleVisibility: .visible) {
@@ -632,6 +738,18 @@ private struct ShortcutToken: View {
     private static func name(_ e: NSEvent) -> String { named[e.keyCode] ?? e.charactersIgnoringModifiers?.uppercased() ?? "?" }
 }
 #endif
+
+/// Copies, and says so in its place.
+private struct CopyRow: View {
+    let setting: Setting, text: String
+    @State private var copied = false
+    var body: some View {
+        Button { Clipboard.copy(text); Haptic.done.play(); copied = true; Task { try? await Task.sleep(for: .seconds(1)); copied = false } } label: {
+            Row(setting.title, detail: setting.detail, symbol: setting.symbol) { Image(systemName: copied ? "checkmark" : "square.on.square").contentTransition(.symbolEffect(.replace)).foregroundStyle(copied ? Color.good : .quiet) }
+        }
+        .buttonStyle(PressStyle()).accessibilityHint("Copies it")
+    }
+}
 
 extension Appearance {
     /// For a switch or a slider: its thumb is white, so white can't be the track.

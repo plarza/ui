@@ -10,6 +10,8 @@ import SwiftUI
                 case "parts": Parts()
                 case "form": Settings()
                 case "settings": SampleSettings()
+                case "states": States()
+                case "empty": Nothing()
                 default: Front()
                 }
             }
@@ -25,8 +27,8 @@ private struct Front: View {
     var body: some View {
         NavigationStack {
             ScrollView { VStack(spacing: 12) { ForEach(0..<12) { Row("Song \($0 + 1)", detail: "Paper Harbour", symbol: "music.note") } } }
-                .navigationTitle("Home")
-                .toolbar { ToolbarItem(placement: .primaryAction) { ProfileButton() { settings = true } } }
+                .firstPage("Home")
+                .toolbar { ProfileItem { settings = true } }
         }
         .settings($settings) { SampleSettings() }
     }

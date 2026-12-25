@@ -33,6 +33,7 @@ private struct Root: ViewModifier {
             // And back from the aza app: a new name, picture or sign-out shows without a tap.
             .onChange(of: phase) { if phase == .active { Task { if account.state == .unknown { await account.configure(app) } else { await account.refresh() } } } }
             .onOpenURL { url in Task { _ = await account.receive(url) } }
+            .modifier(PassingLayer())
             .modifier(SignInCover(icon: icon, asks: asks))
             .modifier(Shared(app: app, account: account, tint: appearance.tint))
     }

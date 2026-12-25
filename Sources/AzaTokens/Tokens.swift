@@ -95,20 +95,13 @@ public enum Springs {
     public static let lively = (duration: 0.512, bounce: 0.25)
 }
 
-/// The system's colours: light; dim, the Mac's and the web's dark; and dark, on black.
-public enum SystemColours {
-    public static let ground = (light: RGBA(0xFFFFFFFF), dim: RGBA(0x18181AFF), dark: RGBA(0x000000FF))
-    public static let card = (light: RGBA(0xEFEFF2FF), dim: RGBA(0x26262AFF), dark: RGBA(0x1D1D21FF))
-    public static let raised = (light: RGBA(0xFFFFFFFF), dim: RGBA(0x343438FF), dark: RGBA(0x2C2C30FF))
-    public static let ink = (light: RGBA(0x1D1D1FFF), dim: RGBA(0xF5F5F7FF), dark: RGBA(0xF5F5F7FF))
-    public static let quiet = (light: RGBA(0x606066FF), dim: RGBA(0xA1A1A8FF), dark: RGBA(0xA1A1A8FF))
-    public static let faint = (light: RGBA(0xB4B4BAFF), dim: RGBA(0x636369FF), dark: RGBA(0x5A5A61FF))
-    public static let line = (light: RGBA(0x0000001A), dim: RGBA(0xFFFFFF1F), dark: RGBA(0xFFFFFF1F))
-    public static let press = (light: RGBA(0x00000012), dim: RGBA(0xFFFFFF1A), dark: RGBA(0xFFFFFF1A))
-    public static let good = (light: RGBA(0x17742FFF), dim: RGBA(0x3FCE67FF), dark: RGBA(0x3FCE67FF))
-    public static let warn = (light: RGBA(0x9A5B00FF), dim: RGBA(0xFFB340FF), dark: RGBA(0xFFB340FF))
-    public static let bad = (light: RGBA(0xC4231AFF), dim: RGBA(0xFF5F57FF), dark: RGBA(0xFF5F57FF))
-    public static let sheet = (light: RGBA(0xFFFFFFFF), dim: RGBA(0x1F1F22FF), dark: RGBA(0x111113FF))
+/// The colours a page is made of: light; dim, the Mac's and the web's dark; and dark, on black.
+public struct SystemPalette: Hashable, Sendable {
+    public var ground, card, raised, ink, quiet, faint, line, press, good, warn, bad, sheet: RGBA
+    public init(ground: RGBA, card: RGBA, raised: RGBA, ink: RGBA, quiet: RGBA, faint: RGBA, line: RGBA, press: RGBA, good: RGBA, warn: RGBA, bad: RGBA, sheet: RGBA) { self.ground = ground; self.card = card; self.raised = raised; self.ink = ink; self.quiet = quiet; self.faint = faint; self.line = line; self.press = press; self.good = good; self.warn = warn; self.bad = bad; self.sheet = sheet }
+    public static let light = SystemPalette(ground: RGBA(0xFFFFFFFF), card: RGBA(0xEFEFF2FF), raised: RGBA(0xFFFFFFFF), ink: RGBA(0x1D1D1FFF), quiet: RGBA(0x606066FF), faint: RGBA(0xB4B4BAFF), line: RGBA(0x0000001A), press: RGBA(0x00000012), good: RGBA(0x17742FFF), warn: RGBA(0x9A5B00FF), bad: RGBA(0xC4231AFF), sheet: RGBA(0xFFFFFFFF))
+    public static let dim = SystemPalette(ground: RGBA(0x18181AFF), card: RGBA(0x26262AFF), raised: RGBA(0x343438FF), ink: RGBA(0xF5F5F7FF), quiet: RGBA(0xA1A1A8FF), faint: RGBA(0x636369FF), line: RGBA(0xFFFFFF1F), press: RGBA(0xFFFFFF1A), good: RGBA(0x3FCE67FF), warn: RGBA(0xFFB340FF), bad: RGBA(0xFF5F57FF), sheet: RGBA(0x1F1F22FF))
+    public static let dark = SystemPalette(ground: RGBA(0x000000FF), card: RGBA(0x1D1D21FF), raised: RGBA(0x2C2C30FF), ink: RGBA(0xF5F5F7FF), quiet: RGBA(0xA1A1A8FF), faint: RGBA(0x5A5A61FF), line: RGBA(0xFFFFFF1F), press: RGBA(0xFFFFFF1A), good: RGBA(0x3FCE67FF), warn: RGBA(0xFFB340FF), bad: RGBA(0xFF5F57FF), sheet: RGBA(0x111113FF))
 }
 
 /// Seconds a change takes.

@@ -37,6 +37,19 @@ final class SystemPage: XCTestCase {
     }
     func testSignedOut() { start("front", account: nil); app.buttons["profile"].firstMatch.tap(); shot("signed-out", after: 1.2) }
 
+    func testStates() {
+        start("states"); shot("states"); app.swipeUp(); wait(0.5); shot("states-2")
+        app.scrollViews.firstMatch.swipeDown(velocity: .fast); wait(0.5); app.swipeUp(velocity: .slow); wait(0.4)
+        app.switches["Mentions of me"].firstMatch.tap(); text("Rebuild the index").tap(); shot("refused", after: 1.6)
+        app.swipeUp(); wait(0.5); text("Not now").tap(); shot("passing", after: 0.9); app.swipeUp(); wait(0.6)
+        let row = app.staticTexts["Song 3"].firstMatch, from = row.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        from.press(forDuration: 0.02, thenDragTo: from.withOffset(CGVector(dx: 90, dy: 0)), withVelocity: 300, thenHoldForDuration: 0.6)
+        from.press(forDuration: 0.02, thenDragTo: from.withOffset(CGVector(dx: -200, dy: 0)), withVelocity: 600, thenHoldForDuration: 0.1); shot("removed", after: 0.7)
+        XCTAssertFalse(app.staticTexts["Song 3"].exists, "pulled away")
+        start("front"); app.buttons["profile"].firstMatch.tap(); wait(1.2); app.swipeUp(); wait(0.8); app.buttons["signOut"].firstMatch.tap(); shot("sign-out", after: 1)
+    }
+    func testEmpty() { start("empty"); shot("empty") }
+
     /// For the film: slowly enough to follow, quickly enough to break something.
     func testFilm() {
         start("front")

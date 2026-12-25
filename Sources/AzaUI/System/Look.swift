@@ -3,35 +3,45 @@ import SwiftUI
 
 public extension Color {
     /// The page.
-    static let ground = system(SystemColours.ground)
+    static var ground: Color { system(\.ground) }
     /// The page of a sheet: in dark a step above the page it lies over, so it has an edge.
-    static let sheet = system(SystemColours.sheet)
+    static var sheet: Color { system(\.sheet) }
     /// What rows lie on. Solid: glass is for what floats.
-    static let card = system(SystemColours.card)
-    /// On a card: a chosen segment, a field.
-    static let raised = system(SystemColours.raised)
-    static let ink = system(SystemColours.ink)
-    /// A second line, a value nobody can change. Reads at 4.5 to 1 on a card.
-    static let quiet = system(SystemColours.quiet)
-    /// Never text: a chevron, an empty circle.
-    static let faint = system(SystemColours.faint)
+    static var card: Color { system(\.card) }
+    /// On a card: a value to change, a field, a chosen segment.
+    static var raised: Color { system(\.raised) }
+    static var ink: Color { system(\.ink) }
+    /// A second line, a value nobody can change, a hint. Reads at 4.5 to 1 on a card.
+    static var quiet: Color { system(\.quiet) }
+    /// Never text: a chevron.
+    static var faint: Color { system(\.faint) }
+    static var line: Color { system(\.line) }
+    static var pressed: Color { system(\.press) }
+    static var good: Color { system(\.good) }
+    static var warn: Color { system(\.warn) }
+    static var bad: Color { system(\.bad) }
     /// Behind letters that were searched for.
     static let found = Color(light: RGBA(0xFFE066FF), dark: RGBA(0x6B5600FF))
-    static let line = system(SystemColours.line)
-    static let pressed = system(SystemColours.press)
-    static let good = system(SystemColours.good), warn = system(SystemColours.warn), bad = system(SystemColours.bad)
 
-    private static func system(_ c: (light: RGBA, dim: RGBA, dark: RGBA)) -> Color {
+    private static func system(_ c: KeyPath<SystemPalette, RGBA>) -> Color {
+        let a = Appearance.shared, light = a.light[keyPath: c], dark = a.dark[keyPath: c]
         #if os(macOS)
         // Asked for as it's drawn, so OLED Dark changes a page that's open.
-        Color(nsColor: NSColor(name: nil) { look in
-            guard look.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua else { return NSColor(Color(c.light)) }
-            return NSColor(Color(MainActor.assumeIsolated { Appearance.shared.mode == .oledDark } ? c.dark : c.dim))
-        })
+        return Color(light: light, dark: a.mode == .oledDark ? SystemPalette.dark[keyPath: c] : dark)
         #else
-        Color(light: c.light, dark: c.dark)
+        return Color(light: light, dark: dark)
         #endif
     }
+}
+
+public extension Appearance {
+    /// The colours of an app whose themes change more than the accent: Chat's. Set one and every page takes it at once.
+    var light: SystemPalette { get { themes?.light ?? .light } set { themes = (newValue, dark) } }
+    #if os(macOS)
+    var dark: SystemPalette { get { themes?.dark ?? .dim } set { themes = (light, newValue) } }
+    #else
+    var dark: SystemPalette { get { themes?.dark ?? .dark } set { themes = (light, newValue) } }
+    #endif
 }
 
 /// The type there is. Every one grows with the text size.
@@ -160,21 +170,85 @@ public struct PressStyle: ButtonStyle {
 /// A value that can be changed, in a capsule that lies on the card. What stands in one answers a tap; what doesn't, doesn't.
 /// `on` fills it with the app's colour: the one thing to press here.
 public struct Token<Content: View>: View {
-    let on: Bool, content: Content
+    let on: Bool, red: Bool, working: Bool, content: Content
     @Environment(\.isEnabled) private var enabled
-    public init(on: Bool = false, @ViewBuilder content: () -> Content) { self.on = on; self.content = content() }
+    /// `working` keeps its size and shows that it is.
+    public init(on: Bool = false, red: Bool = false, working: Bool = false, @ViewBuilder content: () -> Content) { self.on = on; self.red = red; self.working = working; self.content = content() }
 
     public var body: some View {
-        content
+        content.opacity(working ? 0 : 1).overlay { if working { Working() } }.motion(.quick, value: working)
             #if os(macOS)
             .font(.system(.body, weight: .medium)).padding(.horizontal, 10)
             #else
             .font(.system(.callout, weight: .medium)).padding(.horizontal, 14)
             #endif
             .monospacedDigit().lineLimit(1)
-            .foregroundStyle(on ? Appearance.shared.onFill : Color.ink)
+            .foregroundStyle(on ? Appearance.shared.onFill : red ? Color.bad : .ink)
             .frame(minHeight: Measure.token)
             .background(on ? AnyShapeStyle(Appearance.shared.fill) : AnyShapeStyle(Color.raised), in: .capsule)
             .opacity(enabled ? 1 : 0.5)
+    }
+}
+
+/// A page: its name, its ground, what scrolls on it at the measures every page has.
+public struct Page<Content: View>: View {
+    let title: String, content: Content
+    @Environment(\.settingsGround) private var ground
+    public init(_ title: String, @ViewBuilder content: () -> Content) { self.title = title; self.content = content() }
+    public var body: some View {
+        ScrollView {
+            VStack(spacing: Measure.gap) { content }
+                .padding(.horizontal, Measure.edge).padding(.top, Space.x8).padding(.bottom, Space.x64).frame(maxWidth: Measure.page).frame(maxWidth: .infinity)
+        }
+        .scrollDismissesKeyboard(.interactively).pageEdges().background(ground.ignoresSafeArea()).navigationTitle(title)
+        #if os(iOS)
+        .navigationBarTitleDisplayMode(.inline)
+        #endif
+    }
+}
+
+/// Chosen or not, at the end of a row.
+public struct Tick: View {
+    let on: Bool
+    public init(_ on: Bool) { self.on = on }
+    public var body: some View { Image(systemName: "checkmark").font(.system(.body, weight: .bold)).foregroundStyle(Appearance.shared.tint).scaleEffect(on ? 1 : 0.5).opacity(on ? 1 : 0).motion(.lively, value: on).accessibilityHidden(true) }
+}
+
+/// What else can be done with a row: three dots at its end, over 44 points.
+public struct More<Items: View>: View {
+    let items: Items
+    public init(@ViewBuilder _ items: () -> Items) { self.items = items() }
+    public var body: some View {
+        Menu { items } label: { Image(systemName: "ellipsis").font(.system(.body, weight: .semibold)).foregroundStyle(Color.quiet).frame(width: 44, height: 36).contentShape(.rect) }
+            .menuIndicator(.hidden).buttonStyle(.plain).padding(.trailing, -12).accessibilityLabel("More")
+    }
+}
+
+/// The top of a page about one thing: a person, an app, a book, a lift. Its picture, its name, what else it's known by.
+public struct Hero<Picture: View>: View {
+    let title: String, lines: [String], size: CGFloat, picture: Picture
+    public init(_ title: String, lines: [String] = [], size: CGFloat = 88, @ViewBuilder picture: () -> Picture) { self.title = title; self.lines = lines; self.size = size; self.picture = picture() }
+    public var body: some View {
+        VStack(spacing: Space.x4) {
+            picture.frame(width: size, height: size).padding(.bottom, Space.x8).accessibilityHidden(true)
+            Text(title).type(.title).foregroundStyle(Color.ink).minimumScaleFactor(0.75).accessibilityAddTraits(.isHeader)
+            ForEach(lines, id: \.self) { Unbroken($0).type(.detail).foregroundStyle(Color.quiet) }
+        }
+        .multilineTextAlignment(.center).frame(maxWidth: .infinity).padding(.vertical, Space.x8)
+    }
+}
+
+/// An app's or a site's icon; without one, its first letter on the colour its ID gives, the same on the web.
+@MainActor public enum AppMark {
+    private static var letters: [String: Image] = [:]
+    public static func image(_ name: String, id: String, icon: CGImage? = nil) -> Image {
+        if let icon { return Image(decorative: icon, scale: 1) }
+        if let have = letters[id + name] { return have }
+        let ground = Avatar.colour(id)
+        let r = ImageRenderer(content: Text(name.first.map { String($0).uppercased() } ?? "?").font(.system(size: 64, weight: .bold)).foregroundStyle(Color(ground.label)).frame(width: 128, height: 128).background(Color(ground)))
+        r.scale = 2
+        let image = r.cgImage.map { Image(decorative: $0, scale: 2) } ?? Image(systemName: "app")
+        letters[id + name] = image
+        return image
     }
 }

@@ -9,7 +9,8 @@ struct SettingsStep: Hashable { let path: [String] }
 public struct SettingsPage: View {
     private let own: () -> [SettingGroup], sync: SyncStatus?
     private var appearance: () -> [Setting] = { [] }, storage: () -> [Setting] = { [] }, notifications: (() -> [Setting])?, about: () -> [Setting] = { [] }
-    private var person: SettingsPerson?, unsent: () async -> Int = { 0 }, leave: (() async -> Void)?
+    private var person: SettingsPerson?, unsent: () async -> Int = { 0 }, leave: (() async throws -> Void)?, question: (() -> Setting.Question?)?
+    private var accountPage: (() -> [SettingGroup])?
     private var open: Binding<[String]>?
 
     @State private var steps: [SettingsStep] = []
@@ -22,7 +23,8 @@ public struct SettingsPage: View {
     @Environment(\.isPresented) private var presented
     @Environment(\.dismiss) private var dismiss
     @Environment(\.azaApp) private var app
-    @Environment(Account.self) private var account
+    /// None in an app that has no account at all.
+    @Environment(Account.self) private var account: Account?
 
     /// - Parameter sync: how the data stands with the account; nil if the app keeps nothing there.
     public init(sync: SyncStatus? = nil, @SettingsBuilder groups: @escaping () -> [SettingGroup]) { self.sync = sync; own = groups }
@@ -35,7 +37,11 @@ public struct SettingsPage: View {
     public func notifications(@SettingsBuilder _ s: @escaping () -> [Setting]) -> Self { with { $0.notifications = s } }
     public func about(@SettingsBuilder _ s: @escaping () -> [Setting]) -> Self { with { $0.about = s } }
     /// `unsent`: how many changes only this device has. They are named before he signs out.
-    public func signsOut(unsent: @escaping () async -> Int = { 0 }, _ leave: @escaping () async -> Void) -> Self { with { $0.unsent = unsent; $0.leave = leave } }
+    public func signsOut(unsent: @escaping () async -> Int = { 0 }, _ leave: @escaping () async throws -> Void) -> Self { with { $0.unsent = unsent; $0.leave = leave } }
+    /// With a question of the app's own; nil asks nothing. What `leave` throws stands under the row.
+    public func signsOut(asks: @escaping () -> Setting.Question?, _ leave: @escaping () async throws -> Void) -> Self { with { $0.question = asks; $0.leave = leave } }
+    /// What the account's card opens, for an app that can change it: a name, a picture, a handle.
+    public func account(@SettingsBuilder _ groups: @escaping () -> [SettingGroup]) -> Self { with { $0.accountPage = groups } }
     /// For an app whose account isn't aza's: who it is, in the same card.
     public func person(_ p: SettingsPerson) -> Self { with { $0.person = p } }
     /// Set it to a page's names to open there; it's emptied once it's open.
@@ -74,7 +80,7 @@ public struct SettingsPage: View {
         return out
     }
 
-    private var signedIn: Bool { account.profile != nil && account.profile?.isSample == false }
+    private var signedIn: Bool { account?.profile != nil && account?.profile?.isSample == false }
     /// One short fact for the first page: the size when all is well, else what isn't. Never cut.
     private var stands: String? {
         guard let sync, signedIn else { return nil }
@@ -105,13 +111,14 @@ public struct SettingsPage: View {
 
     public var body: some View {
         GeometryReader { room in
-            if room.size.width >= Self.wide { split } else { NavigationStack(path: $steps) { page(short).modifier(Bar(title: "Settings", close: presented ? { dismiss() } : nil)).modifier(Pages(find: find)).modifier(Search(query: $query)) } }
+            if room.size.width >= Self.wide { split } else { NavigationStack(path: $steps) { page(short).modifier(Bar(title: "Settings")).modifier(Close()).modifier(Pages(find: find)).modifier(Search(query: $query)) } }
         }
         .background((presented ? Color.sheet : .ground).ignoresSafeArea())
-        .environment(\.settingsGround, presented ? .sheet : .ground)
+        .environment(\.settingsGround, presented ? .sheet : .ground).environment(\.settingsClose, presented ? { dismiss() } : nil)
         .task(id: phase) { if notifications != nil { let s = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus; allowed = s == .authorized || s == .provisional } }
         .onChange(of: open?.wrappedValue, initial: true) {
             guard let path = open?.wrappedValue, !path.isEmpty else { return }
+            // A group that is a row on a phone is a place to scroll to on a wide page.
             steps = path.indices.map { SettingsStep(path: Array(path[...$0])) }; open?.wrappedValue = []
         }
     }
@@ -141,17 +148,21 @@ public struct SettingsPage: View {
     @ViewBuilder private func everything(_ shown: [SettingGroup]) -> some View {
         // Symbols stand on every row of the first page or on none: a column with holes is worse than no column.
         let symbols = shown.allSatisfy { $0.settings.allSatisfy(\.hasSymbol) }
-        SettingsAccount(person: person).id("account").transition(.opacity)
+        if person != nil || account != nil { SettingsAccount(person: person).id("account").transition(.opacity) }
         ForEach(shown) { GroupView(group: $0, path: [], symbols: symbols).id($0.id) }.transition(.opacity)
-        if person != nil || account.profile != nil { SignOut(app: app.name, symbol: symbols, unsent: unsent) { await leave?(); if person == nil { account.signOut() } }.id("sign out").transition(.opacity) }
+        if person != nil || account?.profile != nil { SignOut(app: app.name, symbol: symbols, unsent: unsent, question: question) { try await leave?(); if person == nil, account?.held == false { account?.signOut() } }.id("sign out").transition(.opacity) }
     }
 
     private func find(_ path: [String]) -> Setting? {
         // A group that became a row has its own name; the index beside a wide page never makes one.
+        if path == ["account"] {
+            if let inner = accountPage ?? person?.page { return Setting.page("Account", inner) }
+            return Setting.page("Account") { AccountPage() }
+        }
         var groups = groups + short, found: Setting?
         for name in path {
             found = groups.lazy.flatMap(\.settings).first { $0.id == name }
-            if case .page(_, let inner)? = found?.kind { groups = inner() }
+            if case .page(_, _, let inner)? = found?.kind { groups = inner() }
         }
         return found
     }
@@ -202,21 +213,17 @@ private struct SettingsAccount: View {
     let person: SettingsPerson?
     var body: some View {
         // The aza account's own card comes with the account itself.
-        if let person { PersonCard(name: person.name, detail: person.detail, picture: person.picture) } else { AccountRow() }
+        if let person {
+            NavigationLink(value: SettingsStep(path: ["account"])) { AccountChip(name: person.name, handle: person.detail, identity: nil, picture: person.picture) { if person.page != nil { Onward() } } }.buttonStyle(CardPress()).disabled(person.page == nil).accessibilityIdentifier("account")
+        } else { AccountRow(step: SettingsStep(path: ["account"])) }
     }
 }
 
-struct PersonCard: View {
-    let name: String, detail: String?, picture: Image?
-    var body: some View {
-        HStack(spacing: 14) {
-            Group { if let picture { picture.resizable().scaledToFill() } else { Text(Avatar.initials(name)).font(.system(.title3, weight: .semibold)).foregroundStyle(Appearance.shared.onFill).frame(maxWidth: .infinity, maxHeight: .infinity).background(Appearance.shared.fill) } }
-                .frame(width: 56, height: 56).clipShape(.circle)
-            VStack(alignment: .leading, spacing: 2) { Text(name).font(.system(.title3, weight: .bold)); if let detail { Text(detail).type(.detail).foregroundStyle(Color.quiet) } }
-            Spacer(minLength: 0)
-        }
-        .padding(12).background(Color.card, in: .rect(cornerRadius: Measure.card, style: .continuous))
-    }
+/// One setting on a page of the app's own, as it stands in the settings.
+public struct SettingsPiece: View {
+    let setting: Setting
+    public init(_ setting: Setting) { self.setting = setting }
+    public var body: some View { SettingRow(setting: setting, path: [], symbols: true) }
 }
 
 struct GroupView: View {
@@ -255,7 +262,7 @@ private struct Pages: ViewModifier {
                         ScrollView {
                             VStack(spacing: Measure.gap) {
                                 switch s.kind {
-                                case .page(_, let groups): ForEach(groups()) { GroupView(group: $0, path: step.path) }
+                                case .page(_, _, let groups): ForEach(groups()) { GroupView(group: $0, path: step.path) }
                                 case .choice(let c): ChoicePage(choice: c)
                                 default: EmptyView()
                                 }
@@ -263,6 +270,7 @@ private struct Pages: ViewModifier {
                             .padding(.horizontal, Measure.edge).padding(.top, Space.x8).padding(.bottom, Space.x64).frame(maxWidth: Measure.page).frame(maxWidth: .infinity)
                         }
                         .scrollDismissesKeyboard(.interactively).pageEdges()
+                        .safeAreaInset(edge: .top, spacing: 0) { if case .page(_, let top?, _) = s.kind { top.padding(.horizontal, Measure.edge).padding(.bottom, Space.x16).frame(maxWidth: Measure.page).frame(maxWidth: .infinity).background(ground) } }
                     }
                 }
                 .background(ground.ignoresSafeArea())
@@ -270,18 +278,30 @@ private struct Pages: ViewModifier {
                 #if os(iOS)
                 .navigationBarTitleDisplayMode(.inline)
                 #endif
+                .modifier(Close())
             }
         }
     }
 }
 
+/// The one way out, on every page in the same place, so it never comes or goes.
+struct Close: ViewModifier {
+    @Environment(\.settingsClose) private var close
+    func body(content: Content) -> some View {
+        #if os(iOS)
+        content.toolbar { if let close { ToolbarItem(placement: .topBarTrailing) { Button(role: .close, action: close).tint(Color.ink).accessibilityIdentifier("settings.close") } } }
+        #else
+        content
+        #endif
+    }
+}
+
 private struct Bar: ViewModifier {
-    let title: String, close: (() -> Void)?
+    let title: String
     func body(content: Content) -> some View {
         content.navigationTitle(title)
             #if os(iOS)
             .toolbarTitleDisplayMode(.inlineLarge)
-            .toolbar { if let close { ToolbarItem(placement: .topBarTrailing) { Button(role: .close, action: close).tint(Color.ink).accessibilityIdentifier("settings.close") } } }
             #endif
     }
 }
@@ -289,7 +309,7 @@ private struct Bar: ViewModifier {
 private struct Search: ViewModifier {
     @Binding var query: String
     func body(content: Content) -> some View {
-        content.searchable(text: $query, prompt: "Search settings").autocorrectionDisabled()
+        content.searchable(text: $query, prompt: Text("Search settings").foregroundStyle(Color.quiet)).autocorrectionDisabled()
             #if os(iOS)
             .textInputAutocapitalization(.never)
             .toolbar { DefaultToolbarItem(kind: .search, placement: .bottomBar) }
@@ -320,7 +340,7 @@ private struct Found: View {
                 let hits = g.settings.compactMap { s in score(s).map { (s, $0) } }
                 let shown = whole ? g.settings : hits.map(\.0)
                 let mine = shown.isEmpty ? [] : [Place(id: here.joined(separator: "/") + (g.id), names: here, symbol: symbol ?? g.symbol, path: path, settings: shown, score: whole ? 5 : hits.map(\.1).max() ?? 0)]
-                return mine + g.settings.flatMap { s -> [Place] in if case .page(_, let inner) = s.kind { look(inner(), names: names + [s.title], path: path + [s.id], symbol: s.symbol ?? g.symbol) } else { [] } }
+                return mine + g.settings.flatMap { s -> [Place] in if case .page(_, _, let inner) = s.kind { look(inner(), names: names + [s.title], path: path + [s.id], symbol: s.symbol ?? g.symbol) } else { [] } }
             }
         }
         return look(groups, names: [], path: []).sorted { $0.score > $1.score }
@@ -340,18 +360,33 @@ private struct Found: View {
 }
 
 private struct SignOut: View {
-    let app: String, symbol: Bool, unsent: () async -> Int, leave: () async -> Void
+    let app: String, symbol: Bool, unsent: () async -> Int, question: (() -> Setting.Question?)?, leave: () async throws -> Void
+    @State private var wrong: String?
+    @State private var asked: Setting.Question?
     @State private var asks = false
     @State private var left = 0
     @State private var working = false
     var body: some View {
         Card {
-            Button { Task { left = await unsent(); asks = true } } label: { Row("Sign out", symbol: symbol ? "rectangle.portrait.and.arrow.right" : nil, red: true) { if working { Working() } } }
+            Button { Task { await press() } } label: { Row("Sign out", symbol: symbol ? "rectangle.portrait.and.arrow.right" : nil, red: true) { if working { Working() } } }
                 .buttonStyle(PressStyle()).disabled(working).accessibilityIdentifier("signOut")
-                .asks($asks, Setting.Question("Sign out of \(app)?", left == 0 ? nil : left == 1 ? "1 change isn’t in your account yet and would be lost." : "\(left.formatted()) changes aren’t in your account yet and would be lost.",
-                                             yes: left == 0 ? "Sign out" : "Sign out and lose \(left == 1 ? "it" : "them")")) { working = true; Task { await leave(); working = false } }
+                .asks($asks, asked) { go() }
+            if let wrong { Wrong(wrong) }
         }
-        .motion(.quick, value: working)
+        .motion(.quick, value: working).motion(.quick, value: wrong)
+    }
+
+    private func press() async {
+        if let question { asked = question() } else {
+            left = await unsent()
+            asked = Setting.Question("Sign out of \(app)?", left == 0 ? nil : left == 1 ? "1 change isn’t in your account yet and would be lost." : "\(left.formatted()) changes aren’t in your account yet and would be lost.",
+                                     yes: left == 0 ? "Sign out" : "Sign out and lose \(left == 1 ? "it" : "them")")
+        }
+        if asked == nil { go() } else { asks = true }
+    }
+    private func go() {
+        working = true; wrong = nil
+        Task { do { try await leave() } catch { wrong = error.localizedDescription; Haptic.no.play() }; working = false }
     }
 }
 
@@ -408,7 +443,7 @@ public struct SearchField: View {
     }
 }
 
-extension View {
+public extension View {
     /// What scrolls is gone before it gets to the title or the search field: nothing is read through either.
     func pageEdges(search: Bool = false) -> some View { modifier(PageEdges(search: search)) }
 }
@@ -416,10 +451,13 @@ extension View {
 private struct PageEdges: ViewModifier {
     let search: Bool
     @Environment(\.settingsGround) private var ground
+    /// Whether anything has gone under the bar: at rest there is no shade.
+    @State private var under = false
     func body(content: Content) -> some View {
         #if os(iOS)
         content.scrollEdgeEffectHidden(true, for: .all)
-            .overlay(alignment: .top) { fade(.bottom) }
+            .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top > 4 } action: { under = $1 }
+            .overlay(alignment: .top) { fade(.bottom).opacity(under ? 1 : 0).motion(.touch, value: under) }
             .overlay(alignment: .bottom) { if search { fade(.top) } }
         #else
         content
@@ -441,7 +479,7 @@ private struct PageEdges: ViewModifier {
     private func gradient(from: UnitPoint, to: UnitPoint) -> some View { LinearGradient(colors: [ground, ground.opacity(0)], startPoint: from, endPoint: to).frame(height: Space.x16) }
 }
 
-extension EnvironmentValues { @Entry var settingsGround = Color.ground; @Entry var settingSymbols = false }
+extension EnvironmentValues { @Entry var settingsGround = Color.ground; @Entry var settingSymbols = false; @Entry var settingsClose: (() -> Void)? }
 
 extension Setting {
     /// Its own drawing and the pictures have no name to stand before.

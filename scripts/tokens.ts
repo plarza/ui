@@ -66,9 +66,11 @@ public enum Springs {
 ${Object.entries(motion).map(([k, v]) => `    public static let ${k} = (duration: ${v.ms / 1000}, bounce: ${v.bounce.toFixed(2)})`).join("\n")}
 }
 
-/// The system's colours: light; dim, the Mac's and the web's dark; and dark, on black.
-public enum SystemColours {
-${Object.keys(system.light).map((k) => `    public static let ${k} = (light: RGBA(${rgba(system.light[k]!)}), dim: RGBA(${rgba(system.dim[k]!)}), dark: RGBA(${rgba(system.dark[k]!)}))`).join("\n")}
+/// The colours a page is made of: light; dim, the Mac's and the web's dark; and dark, on black.
+public struct SystemPalette: Hashable, Sendable {
+    public var ${Object.keys(system.light).join(", ")}: RGBA
+    public init(${Object.keys(system.light).map((k) => `${k}: RGBA`).join(", ")}) { ${Object.keys(system.light).map((k) => `self.${k} = ${k}`).join("; ")} }
+${(["light", "dim", "dark"] as const).map((m) => `    public static let ${m} = SystemPalette(${Object.entries(system[m]).map(([k, v]) => `${k}: RGBA(${rgba(v)})`).join(", ")})`).join("\n")}
 }
 
 /// Seconds a change takes.

@@ -48,10 +48,10 @@ struct SampleSettings: View {
                 Setting.text("Name", $name) { if $0.count < 2 { throw Refused(errorDescription: "A name needs two letters") }; try await Task.sleep(for: .seconds(0.6)) }
                 Setting.number("Bodyweight", $weight, unit: "kg", in: 20...300, decimals: 1)
                 Setting.choice("Undo a send", $undo, [5, 10, 20, 30]) { "\($0) seconds" }
-                Setting.choice("Voice", $voice, ["Emmi", "Aino", "Eero", "Leo"].map { .init($0, $0, detail: "Finnish", symbol: "person.wave.2", preview: {}) })
+                Setting.choice("Voice", $voice, ["Emmi", "Aino", "Eero", "Leo"].map { .init($0, $0, detail: "Finnish", preview: {}) })
                 Setting.shortcut("Open", $keys)
             }
-            SettingGroup("Browsing", symbol: "globe") {
+            SettingGroup("Browsing", symbol: "globe", value: "\(domains.count) sites") {
                 Setting.text("Search address", $engine, .address)
                 Setting.choice("New tabs open", $position, ["Below", "Top", "Bottom"]) { $0 }
                 Setting.page("Keep cookies from", value: "\(domains.count) sites") { SettingGroup(note: "Every other site’s cookies go when you close its tab.") { Setting.list("Sites", $domains, prompt: "Add a site") { $0.contains(".") ? $0.lowercased() : nil } } }

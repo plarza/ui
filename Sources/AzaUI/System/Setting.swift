@@ -24,10 +24,12 @@ public struct Setting: Identifiable {
         case colour(Binding<String>, choices: [String], custom: Bool, standard: String?, named: Bool)
         case icon([AppIcon])
         case list(Strings)
-        case page(value: String?, () -> [SettingGroup])
+        case picture(Picked)
+        case page(value: String?, top: AnyView?, () -> [SettingGroup])
         case link(URL)
         case action(red: Bool, value: String?, () async throws -> Void)
         case status(String, Tone)
+        case copy(String)
         case progress(Double?, note: String?)
         /// Something only this app has: a chart, a record, a preview. Full width, on the card or on the page.
         case own(card: Bool, AnyView)
@@ -40,7 +42,7 @@ public struct Setting: Identifiable {
     struct Choice {
         struct Option: Identifiable { let id: Int; let title: String, detail: String?, symbol: String?, picture: Image?, preview: (@MainActor () -> Void)? }
         let options: [Option], chosen: () -> Int?, choose: (Int) -> Void
-        var style: ChoiceStyle
+        var style: ChoiceStyle, none = "Choose"
     }
     /// How a choice is offered. `automatic` is right unless the options need seeing before they're chosen.
     public enum ChoiceStyle: Sendable { case automatic, inline, menu, page }
@@ -49,7 +51,13 @@ public struct Setting: Identifiable {
     struct Number { let value: Binding<Double?>, unit: String, range: ClosedRange<Double>, decimals: Int }
     struct Words { let value: Binding<String>, prompt: String, kind: Entry; let submit: ((String) async throws -> Void)? }
     public enum Entry: Sendable { case plain, address, email, secret, code, lines }
-    struct Strings { let items: Binding<[String]>, prompt: String, clean: (String) -> String?, picture: ((String) -> Image?)?, asks: ((String) -> Question)? }
+    struct Strings { let items: Binding<[String]>, prompt: String?, kind: Entry, clean: (String) throws -> String?, about: ((String) -> Entrant)?, asks: ((String) -> Question)?, removes: String?, pick: (() async -> [String])? }
+    /// What there is to know about one entry of a list.
+    public struct Entrant {
+        let name: String?, detail: String?, picture: Image?, problem: String?
+        public init(name: String? = nil, detail: String? = nil, picture: Image? = nil, problem: String? = nil) { self.name = name; self.detail = detail; self.picture = picture; self.problem = problem }
+    }
+    struct Picked { let now: Image?, standard: Bool, pick: (Data) async throws -> Void, reset: () -> Void }
 
     /// Asked before something that can't be undone.
     public struct Question {
@@ -66,13 +74,14 @@ public extension Setting {
     /// For what a server keeps. It moves at once; refused, it slides back and the row says why.
     static func toggle(_ title: String, symbol: String? = nil, isOn: Bool, set: @escaping (Bool) async throws -> Void) -> Setting { .init(title, .asked(isOn, set), symbol: symbol) }
 
-    static func choice<V: Hashable>(_ title: String, symbol: String? = nil, _ value: Binding<V>, _ options: [V], style: ChoiceStyle = .automatic, name: (V) -> String) -> Setting {
-        choice(title, symbol: symbol, value, options.map { Option($0, name($0)) }, style: style)
+    /// `none`: the word for a value that is none of the options.
+    static func choice<V: Hashable>(_ title: String, symbol: String? = nil, _ value: Binding<V>, _ options: [V], style: ChoiceStyle = .automatic, none: String = "Choose", name: (V) -> String) -> Setting {
+        choice(title, symbol: symbol, value, options.map { Option($0, name($0)) }, style: style, none: none)
     }
-    static func choice<V: Hashable>(_ title: String, symbol: String? = nil, _ value: Binding<V>, _ options: [Option<V>], style: ChoiceStyle = .automatic) -> Setting {
+    static func choice<V: Hashable>(_ title: String, symbol: String? = nil, _ value: Binding<V>, _ options: [Option<V>], style: ChoiceStyle = .automatic, none: String = "Choose") -> Setting {
         .init(title, .choice(Choice(
             options: options.enumerated().map { .init(id: $0, title: $1.title, detail: $1.detail, symbol: $1.symbol, picture: $1.picture, preview: $1.preview) },
-            chosen: { options.firstIndex { $0.value == value.wrappedValue } }, choose: { value.wrappedValue = options[$0].value }, style: style)), symbol: symbol)
+            chosen: { options.firstIndex { $0.value == value.wrappedValue } }, choose: { value.wrappedValue = options[$0].value }, style: style, none: none)), symbol: symbol)
     }
     struct Option<V: Hashable> {
         let value: V, title: String, detail: String?, symbol: String?, picture: Image?, preview: (@MainActor () -> Void)?
@@ -100,11 +109,22 @@ public extension Setting {
     }
     /// The Home Screen icon. The iPhone's only.
     static func icon(_ choices: [AppIcon]) -> Setting { .init("App icon", .icon(choices)) }
-    /// Short texts he adds and removes: domains, keywords. `clean` gives the text as it's kept, or nil for one that isn't valid.
-    static func list(_ title: String, _ items: Binding<[String]>, prompt: String, clean: @escaping (String) -> String? = { $0 }, picture: ((String) -> Image?)? = nil, asks: ((String) -> Question)? = nil) -> Setting {
-        .init(title, .list(Strings(items: items, prompt: prompt, clean: clean, picture: picture, asks: asks)))
+    /// Short texts he adds and removes: domains, keywords, people. Without a `prompt` he can only take away.
+    /// - Parameters:
+    ///   - clean: the text as it's kept; nil refuses it, and what it throws says why.
+    ///   - about: an entry's name, detail, picture, and what's wrong with it.
+    ///   - pick: opens a panel for what is chosen rather than typed, such as folders; `prompt` is its row.
+    ///   - removes: a word for taking away that says more than a minus: "Unignore".
+    static func list(_ title: String, _ items: Binding<[String]>, prompt: String? = nil, kind: Entry = .plain, clean: @escaping (String) throws -> String? = { $0 }, about: ((String) -> Entrant)? = nil, asks: ((String) -> Question)? = nil, removes: String? = nil, pick: (() async -> [String])? = nil) -> Setting {
+        .init(title, .list(Strings(items: items, prompt: prompt, kind: kind, clean: clean, about: about, asks: asks, removes: removes, pick: pick)))
     }
-    static func page(_ title: String, symbol: String? = nil, value: String? = nil, @SettingsBuilder _ groups: @escaping () -> [SettingGroup]) -> Setting { .init(title, .page(value: value, groups), symbol: symbol) }
+    /// A picture he picks, from Photos on an iPhone, a file or a drop on a Mac. `standard`: it's the app's own.
+    static func picture(_ title: String, symbol: String? = nil, _ now: Image?, standard: Bool, pick: @escaping (Data) async throws -> Void, reset: @escaping () -> Void) -> Setting {
+        .init(title, .picture(Picked(now: now, standard: standard, pick: pick, reset: reset)), symbol: symbol)
+    }
+    static func page(_ title: String, symbol: String? = nil, value: String? = nil, @SettingsBuilder _ groups: @escaping () -> [SettingGroup]) -> Setting { .init(title, .page(value: value, top: nil, groups), symbol: symbol) }
+    /// `top` stays where it is while the settings scroll under it: a preview of what they change.
+    static func page(_ title: String, symbol: String? = nil, value: String? = nil, top: some View, @SettingsBuilder _ groups: @escaping () -> [SettingGroup]) -> Setting { .init(title, .page(value: value, top: AnyView(top), groups), symbol: symbol) }
     static func page(_ title: String, symbol: String? = nil, value: String? = nil, view: @escaping () -> some View) -> Setting { .init(title, .ownPage(value: value) { AnyView(view()) }, symbol: symbol) }
     static func link(_ title: String, symbol: String? = "globe", _ url: URL) -> Setting { .init(title, .link(url), symbol: symbol) }
     /// Done when it's tapped. While it runs the row says so in its place; what it throws is shown under it.
@@ -112,6 +132,8 @@ public extension Setting {
         var s = Setting(title, .action(red: red, value: value, run), symbol: symbol); s.asks = asks; return s
     }
     static func status(_ title: String, symbol: String? = nil, _ value: String = "", _ tone: Tone = .plain) -> Setting { .init(title, .status(value, tone), symbol: symbol) }
+    /// Copies `text` when it's tapped. `says`: how it's shown, if not as it is.
+    static func copy(_ title: String, symbol: String? = nil, _ text: String, says: String? = nil) -> Setting { Setting(title, .copy(text), symbol: symbol).detail(says ?? text) }
     /// 0 to 1; nil when nobody knows how far it is.
     static func progress(_ title: String, _ done: Double?, note: String? = nil) -> Setting { .init(title, .progress(done, note: note)) }
     /// What no other app has. `card: false` lies straight on the page.
@@ -124,6 +146,7 @@ public extension Setting {
     func picture(_ image: Image?) -> Setting { with { $0.picture = image } }
     /// Other words that find it.
     func words(_ words: String...) -> Setting { with { $0.words = words } }
+    func words(_ words: [String]) -> Setting { with { $0.words = words } }
     func enabled(_ on: Bool) -> Setting { with { $0.enabled = on } }
     /// What's wrong, under the row, in red.
     func problem(_ text: String?) -> Setting { with { $0.problem = text } }
