@@ -1,35 +1,91 @@
-diff --git a/Shared/SyncSection.swift b/Shared/SyncSection.swift
-index d12e16f..e149d7b 100644
---- a/Shared/SyncSection.swift
-+++ b/Shared/SyncSection.swift
-@@ -8,7 +8,7 @@ struct SyncSection: View {
+diff --git a/BrowserKit/History/History.swift b/BrowserKit/History/History.swift
+index 58fc433..b0edcd8 100644
+--- a/BrowserKit/History/History.swift
++++ b/BrowserKit/History/History.swift
+@@ -18,8 +18,11 @@ public final class History {
+         public var title: String
+         /// How many times it was visited.
+         public var count = 1
++        /// When it was last visited, where that was asked for.
++        public var last: Date?
  
-     var body: some View {
-         Section("Sync") {
--            AccountRow()
-+            AccountRow().listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
-             if account.client != nil {
-                 ForEach(Sync.Part.allCases, id: \.self) { part in
-                     Toggle(part.label, isOn: Binding(get: { Sync.shared.isOn(part) }, set: { on in
+-        nonisolated public init(url: String, title: String, count: Int = 1) {
++        nonisolated public init(url: String, title: String, count: Int = 1, last: Date? = nil) {
++            self.last = last
+             self.url = url
+             self.title = title
+             self.count = count
+diff --git a/BrowserKit/History/HistoryDatabase.swift b/BrowserKit/History/HistoryDatabase.swift
+index 2493f80..4480067 100644
+--- a/BrowserKit/History/HistoryDatabase.swift
++++ b/BrowserKit/History/HistoryDatabase.swift
+@@ -142,8 +142,8 @@ actor HistoryDatabase {
+         }
+         let filter = filters.isEmpty ? "" : "WHERE " + filters.joined(separator: " AND ")
+         var found: [History.Visit] = []
+-        db?.rows("SELECT url, title, count FROM visits \(filter) ORDER BY last DESC LIMIT ?1", values) {
+-            found.append(History.Visit(url: $0.text(0), title: $0.text(1), count: $0.int(2)))
++        db?.rows("SELECT url, title, count, last FROM visits \(filter) ORDER BY last DESC LIMIT ?1", values) {
++            found.append(History.Visit(url: $0.text(0), title: $0.text(1), count: $0.int(2), last: Date(timeIntervalSince1970: $0.double(3))))
+         }
+         return found
+     }
 diff --git a/iOS/App/AddressSheet/AddressField.swift b/iOS/App/AddressSheet/AddressField.swift
-index 5cfe8fe..797ff58 100644
+index 5cfe8fe..ad3eac9 100644
 --- a/iOS/App/AddressSheet/AddressField.swift
 +++ b/iOS/App/AddressSheet/AddressField.swift
-@@ -18,7 +18,8 @@ struct AddressField: UIViewRepresentable {
+@@ -17,8 +17,10 @@ struct AddressField: UIViewRepresentable {
+     func makeUIView(context: Context) -> Field {
          let field = Field()
          field.text = address
-         field.placeholder = Look.placeholder
+-        field.placeholder = Look.placeholder
 -        field.font = .systemFont(ofSize: 19)
++        // The system's hint is too faint on glass over a page.
++        field.attributedPlaceholder = NSAttributedString(string: Look.placeholder, attributes: [.foregroundColor: UIColor.label.withAlphaComponent(0.7)])
 +        field.font = .preferredFont(forTextStyle: .title3)
 +        field.adjustsFontForContentSizeCategory = true
          field.keyboardType = .webSearch
          field.returnKeyType = .go
          field.autocapitalizationType = .none
 diff --git a/iOS/App/AddressSheet/AddressSheet.swift b/iOS/App/AddressSheet/AddressSheet.swift
-index dc26f41..6c6870b 100644
+index dc26f41..3af2fb8 100644
 --- a/iOS/App/AddressSheet/AddressSheet.swift
 +++ b/iOS/App/AddressSheet/AddressSheet.swift
-@@ -34,7 +34,7 @@ struct AddressSheet: View {
+@@ -10,7 +10,14 @@ struct AddressSheet: View {
+     let address: String
+     /// For a new tab: what shows behind it, and the tabs already open.
+     let newTab: (after: URL?, besides: [URL])?
++    /// The page showing, when the sheet is for it: what can be done with it stands under its address.
++    var page: Tab?
++    /// Tabs already open, to go to rather than open a page twice.
++    var others: [Tab] = []
+     let go: (String) -> Void
++    /// The sheet goes, then this happens to the page.
++    var act: (@escaping () -> Void) -> Void = { _ in }
++    var show: (Tab) -> Void = { _ in }
+ 
+     /// What was actually typed: the field may show more, filled in.
+     @State private var typed = ""
+@@ -22,9 +29,17 @@ struct AddressSheet: View {
+         GeometryReader { box in
+             VStack(spacing: 6) {
+                 field
++                if let page, typed.isEmpty { PageActions(tab: page, act: act).padding(.top, 8) }
+                 ScrollView {
+                     LazyVStack(spacing: 0) {
+-                        ForEach(completion?.pages ?? [], id: \.url) { page in
++                        ForEach(open, id: \.id) { tab in
++                            AddressRow(title: tab.cardTitle, detail: "Open tab") {
++                                SiteIcon(url: tab.url)
++                            } action: {
++                                show(tab)
++                            }
++                        }
++                        ForEach((completion?.pages ?? []).filter { page in !open.contains { $0.url?.absoluteString == page.url } }, id: \.url) { page in
+                             AddressRow(title: page.title.isEmpty ? Look.address(page.url) : page.title, detail: Look.address(page.url)) {
+                                 SiteIcon(url: URL(string: page.url))
+                             } action: {
+@@ -34,7 +49,7 @@ struct AddressSheet: View {
                          }
                          if searches {
                              AddressRow(title: typed, detail: nil) {
@@ -38,7 +94,24 @@ index dc26f41..6c6870b 100644
                              } action: {
                                  go(typed)
                              }
-@@ -70,7 +70,8 @@ struct AddressSheet: View {
+@@ -62,6 +77,16 @@ struct AddressSheet: View {
+         }
+     }
+ 
++    /// Open tabs whose title or address has every word typed.
++    private var open: [Tab] {
++        let words = typed.lowercased().split(separator: " ")
++        guard !words.isEmpty else { return [] }
++        return Array(others.filter { tab in
++            let text = (tab.cardTitle + " " + Look.address(tab.url?.absoluteString ?? "")).lowercased()
++            return words.allSatisfy { text.contains($0) }
++        }.prefix(2))
++    }
++
+     /// Words, not an address: the last row searches for them.
+     private var searches: Bool {
+         !typed.trimmingCharacters(in: .whitespaces).isEmpty && !Address.isAddress(typed)
+@@ -70,12 +95,47 @@ struct AddressSheet: View {
      private var field: some View {
          AddressField(address: address, typed: $typed, fill: completion?.fill, go: go)
              .padding(.horizontal, 20)
@@ -48,7 +121,46 @@ index dc26f41..6c6870b 100644
              .background(.fill.tertiary, in: .capsule)
              .padding(.horizontal, 16)
      }
-@@ -88,9 +89,9 @@ private struct AddressRow<Icon: View>: View {
+ }
+ 
++/// Back, Forward, Reload, Find, Share and Copy, in one row over the keyboard. They were only behind a long press.
++private struct PageActions: View {
++    let tab: Tab
++    let act: (@escaping () -> Void) -> Void
++
++    var body: some View {
++        HStack(spacing: 0) {
++            button("Back", "chevron.backward", enabled: tab.canGoBack) { tab.goBack() }
++            button("Forward", "chevron.forward", enabled: tab.canGoForward) { tab.goForward() }
++            button("Reload", "arrow.clockwise") { tab.reload() }
++            button("Find", "text.magnifyingglass", enabled: tab.page == nil) { tab.webView.findInteraction?.presentFindNavigator(showingReplace: false) }
++            if let url = tab.url, tab.page == nil {
++                ShareLink(item: url) { label("Share", "square.and.arrow.up") }.buttonStyle(.plain).frame(maxWidth: .infinity)
++                button("Copy", "link") { UIPasteboard.general.url = url }
++            }
++        }
++        .padding(.horizontal, 16)
++    }
++
++    private func button(_ name: String, _ symbol: String, enabled: Bool = true, action: @escaping () -> Void) -> some View {
++        Button { act(action) } label: { label(name, symbol) }
++            .buttonStyle(.plain).disabled(!enabled).opacity(enabled ? 1 : 0.3).frame(maxWidth: .infinity)
++    }
++
++    private func label(_ name: String, _ symbol: String) -> some View {
++        VStack(spacing: 5) {
++            Image(systemName: symbol).font(.system(size: 19, weight: .medium)).frame(height: 24)
++            Text(name).font(.caption2.weight(.medium)).lineLimit(1)
++        }
++        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
++        .frame(maxWidth: .infinity, minHeight: 50).contentShape(.rect)
++    }
++}
++
+ /// A page from History, or the search for what's typed.
+ private struct AddressRow<Icon: View>: View {
+     let title: String
+@@ -88,9 +148,9 @@ private struct AddressRow<Icon: View>: View {
              HStack(spacing: 14) {
                  icon.frame(width: 22, height: 22)
                  VStack(alignment: .leading, spacing: 1) {
@@ -60,10 +172,39 @@ index dc26f41..6c6870b 100644
                      }
                  }
                  Spacer(minLength: 0)
+diff --git a/iOS/App/AddressSheet/AddressSheetController.swift b/iOS/App/AddressSheet/AddressSheetController.swift
+index a4fd4c1..c6fd33a 100644
+--- a/iOS/App/AddressSheet/AddressSheetController.swift
++++ b/iOS/App/AddressSheet/AddressSheetController.swift
+@@ -111,12 +111,13 @@ final class AddressSheetController: UIViewController, UIGestureRecognizerDelegat
+     /// Comes up, the field focused: on the tab's address, selected to type
+     /// over, or empty for a new tab, which shows the sites it's likeliest
+     /// to go to from the page `after` with `besides` open.
+-    func raise(for target: AddressSheetTarget, address: String, after: URL?, besides: [URL]) {
++    func raise(for target: AddressSheetTarget, address: String, after: URL?, besides: [URL], page: Tab? = nil, others: [Tab] = [], show: @escaping (Tab) -> Void = { _ in }) {
+         self.target = target
+         view.isHidden = false
+         view.layoutIfNeeded()
+         let newTab = target == .newTab ? (after: after, besides: besides) : nil
+-        content.rootView = AddressSheet(address: address, newTab: newTab) { [weak self] text in self?.submit(text) }
++        content.rootView = AddressSheet(address: address, newTab: newTab, page: page, others: others, go: { [weak self] text in self?.submit(text) },
++                                        act: { [weak self] action in self?.lower(); action() }, show: { [weak self] tab in self?.lower(); show(tab) })
+         content.view.layoutIfNeeded()
+         move.spring(to: 1)
+     }
 diff --git a/iOS/App/Bar/AddressBar.swift b/iOS/App/Bar/AddressBar.swift
-index e80bd6c..d718dcf 100644
+index e80bd6c..26b2439 100644
 --- a/iOS/App/Bar/AddressBar.swift
 +++ b/iOS/App/Bar/AddressBar.swift
+@@ -26,7 +26,7 @@ struct AddressBar: View {
+             screen.edit(.current)
+         }
+         .buttonStyle(.plain)
+-        .glassEffect(.regular.interactive(), in: .capsule)
++        .glassEffect(.regular.tint(Look.glass).interactive(), in: .capsule)
+         .gesture(AddressBarPan { screen.addressBarPanned($0) })
+         .accessibilityLabel("Address")
+     }
 @@ -36,8 +36,9 @@ struct AddressBar: View {
      private var name: some View {
          let tab = bar.named ?? browser.selected
@@ -77,10 +218,10 @@ index e80bd6c..d718dcf 100644
              .id(tab?.id)
              .transition(.blurReplace)
 diff --git a/iOS/App/Bar/BarView.swift b/iOS/App/Bar/BarView.swift
-index b4a9d49..82e7ad8 100644
+index b4a9d49..247c88f 100644
 --- a/iOS/App/Bar/BarView.swift
 +++ b/iOS/App/Bar/BarView.swift
-@@ -19,10 +19,12 @@ struct BarView: View {
+@@ -19,13 +19,15 @@ struct BarView: View {
                      Text(browser.selected?.site ?? Look.placeholder)
                          .font(.footnote.weight(.semibold))
                          .lineLimit(1)
@@ -93,8 +234,12 @@ index b4a9d49..82e7ad8 100644
 +                        .padding(.vertical, 7).contentShape(.rect).padding(.vertical, -7)
                  }
                  .buttonStyle(.plain)
-                 .glassEffect(.regular.interactive(), in: .capsule)
-@@ -55,7 +57,8 @@ struct GlassCircle: View {
+-                .glassEffect(.regular.interactive(), in: .capsule)
++                .glassEffect(.regular.tint(Look.glass).interactive(), in: .capsule)
+                 .glassEffectID("address", in: glass)
+                 .padding(.horizontal, 60)
+             } else {
+@@ -55,13 +57,14 @@ struct GlassCircle: View {
      var body: some View {
          Button(action: action) {
              Image(systemName: symbol)
@@ -104,8 +249,28 @@ index b4a9d49..82e7ad8 100644
                  .foregroundStyle(.primary)
                  .frame(width: 50, height: 50)
                  .contentShape(.circle)
+         }
+         .buttonStyle(.plain)
+-        .glassEffect(.regular.interactive(), in: .circle)
++        .glassEffect(.regular.tint(Look.glass).interactive(), in: .circle)
+         .accessibilityLabel(label)
+     }
+ }
+diff --git a/iOS/App/Bar/TabStack.swift b/iOS/App/Bar/TabStack.swift
+index c57ce96..c103517 100644
+--- a/iOS/App/Bar/TabStack.swift
++++ b/iOS/App/Bar/TabStack.swift
+@@ -28,7 +28,7 @@ struct TabStack: View {
+             .contentShape(.circle)
+         }
+         .buttonStyle(.plain)
+-        .glassEffect(.regular.interactive(), in: .circle)
++        .glassEffect(.regular.tint(Look.glass).interactive(), in: .circle)
+         .animation(Move.animation(), value: current)
+         .accessibilityLabel("Tabs")
+     }
 diff --git a/iOS/App/Grid/Card.swift b/iOS/App/Grid/Card.swift
-index b60a225..c17ca2f 100644
+index b60a225..4d2b6fa 100644
 --- a/iOS/App/Grid/Card.swift
 +++ b/iOS/App/Grid/Card.swift
 @@ -7,7 +7,8 @@ final class Card: UICollectionViewCell, UIGestureRecognizerDelegate {
@@ -118,16 +283,29 @@ index b60a225..c17ca2f 100644
  
      static func pictureHeight(forWidth width: CGFloat) -> CGFloat { (width / aspect).rounded() }
      static func height(forWidth width: CGFloat) -> CGFloat { pictureHeight(forWidth: width) + caption }
-@@ -20,7 +21,7 @@ final class Card: UICollectionViewCell, UIGestureRecognizerDelegate {
+@@ -20,7 +21,9 @@ final class Card: UICollectionViewCell, UIGestureRecognizerDelegate {
      private let shadow = UIView()
      private let picture = Picture()
      private let ring = UIView()
 -    private let closeButton = UIButton(configuration: .glass())
++    /// Round the tab you came from, clear of its picture.
++    private let here = UIView()
 +    private let closeButton = Reachable(configuration: .glass())
      private let icon = UIImageView()
      private let title = UILabel()
  
-@@ -63,7 +64,8 @@ final class Card: UICollectionViewCell, UIGestureRecognizerDelegate {
+@@ -50,6 +53,10 @@ final class Card: UICollectionViewCell, UIGestureRecognizerDelegate {
+         ring.layer.cornerCurve = .continuous
+         ring.layer.borderColor = Look.persist.cgColor
+         ring.layer.borderWidth = 3
++        here.isUserInteractionEnabled = false
++        here.layer.cornerRadius = Look.cardRadius + 5
++        here.layer.cornerCurve = .continuous
++        here.layer.borderWidth = 2.5
+ 
+         closeButton.configuration?.image = UIImage(systemName: "xmark", withConfiguration: UIImage.SymbolConfiguration(pointSize: 10, weight: .bold))
+         closeButton.configuration?.contentInsets = .zero
+@@ -63,10 +70,11 @@ final class Card: UICollectionViewCell, UIGestureRecognizerDelegate {
          icon.layer.cornerRadius = 3.5
          icon.layer.cornerCurve = .continuous
          icon.clipsToBounds = true
@@ -136,10 +314,16 @@ index b60a225..c17ca2f 100644
 +        title.adjustsFontForContentSizeCategory = true
  
          shadow.addSubview(picture)
-         for view in [shadow, ring, closeButton, icon, title] { contentView.addSubview(view) }
-@@ -85,8 +87,8 @@ final class Card: UICollectionViewCell, UIGestureRecognizerDelegate {
+-        for view in [shadow, ring, closeButton, icon, title] { contentView.addSubview(view) }
++        for view in [here, shadow, ring, closeButton, icon, title] { contentView.addSubview(view) }
+ 
+         let aside = UIPanGestureRecognizer(target: self, action: #selector(swiped))
+         aside.delegate = self
+@@ -84,9 +92,10 @@ final class Card: UICollectionViewCell, UIGestureRecognizerDelegate {
+         shadow.layer.shadowPath = UIBezierPath(roundedRect: shape, cornerRadius: Look.cardRadius).cgPath
          picture.frame = shape
          ring.frame = shape
++        here.frame = shape.insetBy(dx: -5, dy: -5)
          closeButton.frame = CGRect(x: width - 33, y: 7, width: 26, height: 26)
 -        icon.frame = CGRect(x: 4, y: shape.maxY + 8, width: 16, height: 16)
 -        title.frame = CGRect(x: 26, y: shape.maxY + 7, width: width - 30, height: 18)
@@ -148,7 +332,29 @@ index b60a225..c17ca2f 100644
      }
  
      override func prepareForReuse() {
-@@ -158,3 +160,10 @@ final class Card: UICollectionViewCell, UIGestureRecognizerDelegate {
+@@ -98,15 +107,19 @@ final class Card: UICollectionViewCell, UIGestureRecognizerDelegate {
+     }
+ 
+     /// Shows `tab`, and keeps showing it as it changes.
+-    func show(_ tab: Tab, pictures: Pictures, close: @escaping () async -> Bool) {
++    func show(_ tab: Tab, in browser: Browser, pictures: Pictures, close: @escaping () async -> Bool) {
+         self.tab = tab
+         closeTab = close
+         following?.cancel()
+-        following = Observer { [weak self, weak tab] in
++        following = Observer { [weak self, weak tab, unowned browser] in
+             guard let self, let tab else { return }
+             picture.show(.of(tab, in: pictures))
+             ring.isHidden = !tab.persist
+             title.text = tab.cardTitle
++            let current = browser.selected === tab
++            here.isHidden = !current
++            here.layer.borderColor = UIColor.label.resolvedColor(with: traitCollection).cgColor
++            accessibilityTraits = current ? [.button, .selected] : .button
+             icon.image = tab.icon ?? UIImage(systemName: "globe")
+             accessibilityLabel = tab.cardTitle
+         }
+@@ -158,3 +171,10 @@ final class Card: UICollectionViewCell, UIGestureRecognizerDelegate {
          }
      }
  }
@@ -160,16 +366,110 @@ index b60a225..c17ca2f 100644
 +    }
 +}
 diff --git a/iOS/App/Grid/GridController.swift b/iOS/App/Grid/GridController.swift
-index f3ad649..81fab68 100644
+index f3ad649..a7177d5 100644
 --- a/iOS/App/Grid/GridController.swift
 +++ b/iOS/App/Grid/GridController.swift
-@@ -179,13 +179,14 @@ private struct GridBar: View {
+@@ -14,7 +14,8 @@ final class GridController: UIViewController, UICollectionViewDelegate {
+     private lazy var collection = UICollectionView(frame: .zero, collectionViewLayout: layout())
+     private var cards: UICollectionViewDiffableDataSource<Int, UUID>!
+     private let fade = BackdropFade()
+-    private let empty = UILabel()
++    /// With no tabs: where he usually goes at this hour, one tap each.
++    private lazy var empty = UIHostingController(rootView: StartPage { [unowned self] in screen.go($0) })
+     /// The grid's own bar, which rises as the grid comes.
+     let bar = UIView()
+     private var following: Observer?
+@@ -48,13 +49,12 @@ final class GridController: UIViewController, UICollectionViewDelegate {
+         view.addSubview(collection)
+         view.addSubview(fade)
+ 
+-        empty.text = "No Tabs"
+-        empty.font = .preferredFont(forTextStyle: .title3).withWeight(.medium)
+-        empty.textColor = .secondaryLabel
+-        empty.textAlignment = .center
+-        view.addSubview(empty)
++        addChild(empty)
++        empty.view.backgroundColor = .clear
++        view.addSubview(empty.view)
++        empty.didMove(toParent: self)
+ 
+-        let content = UIHostingController(rootView: GridBar(screen: screen))
++        let content = UIHostingController(rootView: GridBar(browser: browser, screen: screen))
+         addChild(content)
+         content.view.backgroundColor = .clear
+         content.view.frame = bar.bounds
+@@ -65,7 +65,7 @@ final class GridController: UIViewController, UICollectionViewDelegate {
+ 
+         let registration = UICollectionView.CellRegistration<Card, UUID> { [weak self] card, _, id in
+             guard let self, let tab = browser.tabs.first(where: { $0.id == id }) else { return }
+-            card.show(tab, pictures: pictures) { [weak self] in await self?.browser.closeAsking(tab) ?? false }
++            card.show(tab, in: browser, pictures: pictures) { [weak self] in await self?.browser.closeAsking(tab) ?? false }
+             card.isAway = id == away
+         }
+         cards = UICollectionViewDiffableDataSource(collectionView: collection) { collection, index, id in
+@@ -77,7 +77,7 @@ final class GridController: UIViewController, UICollectionViewDelegate {
+     override func viewDidLayoutSubviews() {
+         super.viewDidLayoutSubviews()
+         fade.layout(in: view.bounds, top: view.safeAreaInsets.top)
+-        empty.frame = view.bounds
++        empty.view.frame = view.bounds
+         let height = Look.barHeight + view.safeAreaInsets.bottom
+         bar.bounds = CGRect(x: 0, y: 0, width: view.bounds.width, height: height)
+         bar.center = CGPoint(x: view.bounds.midX, y: view.bounds.maxY - height / 2)
+@@ -101,7 +101,7 @@ final class GridController: UIViewController, UICollectionViewDelegate {
+     /// the rest close up, on the spring.
+     private func update() {
+         let ids = browser.tabs.map(\.id)
+-        empty.isHidden = !ids.isEmpty
++        empty.view.isHidden = !ids.isEmpty
+         var snapshot = NSDiffableDataSourceSnapshot<Int, UUID>()
+         snapshot.appendSections([0])
+         snapshot.appendItems(ids)
+@@ -165,15 +165,40 @@ final class GridController: UIViewController, UICollectionViewDelegate {
+     }
+ }
+ 
+-private extension UIFont {
+-    func withWeight(_ weight: UIFont.Weight) -> UIFont {
+-        UIFont(descriptor: fontDescriptor.addingAttributes([.traits: [UIFontDescriptor.TraitKey.weight: weight]]), size: 0)
++/// Nothing open: the sites he is likeliest to go to now, as icons, over the bar and under the thumb.
++private struct StartPage: View {
++    let go: (String) -> Void
++    @State private var sites: [History.Visit] = []
++
++    var body: some View {
++        VStack(spacing: 24) {
++            Spacer()
++            if sites.isEmpty { Text("No Tabs").font(.title3.weight(.medium)).foregroundStyle(.secondary); Spacer() } else {
++                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: 4), spacing: 20) {
++                    ForEach(sites, id: \.url) { site in
++                        Button { go(site.url) } label: {
++                            VStack(spacing: 8) {
++                                SiteIcon(url: URL(string: site.url)).frame(width: 30, height: 30).frame(width: 60, height: 60)
++                                    .background(Color(.systemBackground).opacity(0.7), in: .rect(cornerRadius: 17, style: .continuous))
++                                Text(Look.site(URL(string: site.url)?.host)).font(.caption.weight(.medium)).lineLimit(1)
++                            }
++                            .dynamicTypeSize(...DynamicTypeSize.xxLarge).frame(maxWidth: .infinity).contentShape(.rect)
++                        }
++                        .buttonStyle(.plain)
++                    }
++                }
++                .padding(.horizontal, 16)
++            }
++        }
++        .padding(.bottom, Look.barHeight + 32)
++        .task(id: History.shared.version) { sites = await History.shared.suggestions(after: nil, besides: []) }
+     }
+ }
+ 
+ /// Along the bottom of the grid: Settings and an address bar that opens a
+ /// new tab.
+ private struct GridBar: View {
++    let browser: Browser
+     unowned let screen: ScreenActions
+ 
      var body: some View {
-         GlassEffectContainer(spacing: 10) {
-             HStack(spacing: 10) {
--                GlassCircle(symbol: "ellipsis", label: "Settings") { screen.showSettings() }
-+                GlassCircle(symbol: "gearshape", label: "Settings") { screen.showSettings() }
-                 Button {
+@@ -184,8 +209,9 @@ private struct GridBar: View {
                      screen.edit(.newTab)
                  } label: {
                      Text(Look.placeholder)
@@ -181,16 +481,134 @@ index f3ad649..81fab68 100644
                          .lineLimit(1)
                          .padding(.horizontal, 18)
                          .frame(maxWidth: .infinity)
-diff --git a/iOS/App/OwnPages/SettingsForm.swift b/iOS/App/OwnPages/SettingsForm.swift
-index 2bb38cd..a7674ec 100644
---- a/iOS/App/OwnPages/SettingsForm.swift
-+++ b/iOS/App/OwnPages/SettingsForm.swift
-@@ -47,7 +47,7 @@ struct SettingsForm: View {
-                                 preferences.settings.searchTemplate = engine.template
-                             } label: {
-                                 Label {
--                                    Text(engine.name)
-+                                    Text(engine.name).foregroundStyle(.primary)
-                                 } icon: {
-                                     EngineIcon(engine: engine)
-                                 }
+@@ -194,7 +220,13 @@ private struct GridBar: View {
+                 }
+                 .buttonStyle(.plain)
+                 .glassEffect(.regular.interactive(), in: .capsule)
++                // Closed the wrong one: it comes back.
++                if browser.canReopenClosedTab {
++                    GlassCircle(symbol: "arrow.uturn.backward", label: "Reopen Closed Tab") { withAnimation(Move.animation()) { browser.reopenClosedTab() } }
++                        .transition(.scale.combined(with: .opacity))
++                }
+             }
++            .animation(Move.animation(), value: browser.canReopenClosedTab)
+             .padding(.horizontal, 16)
+         }
+         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+diff --git a/iOS/App/Look/Look.swift b/iOS/App/Look/Look.swift
+index 2cf5318..b4405a4 100644
+--- a/iOS/App/Look/Look.swift
++++ b/iOS/App/Look/Look.swift
+@@ -10,6 +10,8 @@ typealias Settings = BrowserKit.Settings
+ enum Look {
+     /// Persist's blue, the Mac's: a ring on the address bar and the card.
+     static let persist = UIColor(red: 0x5C / 255, green: 0x99 / 255, blue: 1, alpha: 1)
++    /// In the bar's glass: enough of the ground that a page's words don't read through the site's name.
++    static let glass = Color(.systemBackground).opacity(0.75)
+     /// A card's corners in the grid.
+     static let cardRadius: CGFloat = 22
+     /// What stepped back behind the address sheet: its corners.
+diff --git a/iOS/App/OwnPages/HistoryScreen.swift b/iOS/App/OwnPages/HistoryScreen.swift
+index c836862..23471d3 100644
+--- a/iOS/App/OwnPages/HistoryScreen.swift
++++ b/iOS/App/OwnPages/HistoryScreen.swift
+@@ -24,20 +24,23 @@ struct HistoryScreen: View {
+                     }
+                 }
+             }
+-            Section {
+-                ForEach(visits, id: \.url) { visit in
++            ForEach(days, id: \.name) { day in
++            Section(day.name) {
++                ForEach(day.visits, id: \.url) { visit in
+                     Button {
+                         if let url = URL(string: visit.url) { open(url) }
+                     } label: {
+-                        Row(title: visit.title.isEmpty ? Look.address(visit.url) : visit.title, url: visit.url)
++                        Row(title: visit.title.isEmpty ? Look.address(visit.url) : visit.title, url: visit.url, at: visit.last)
+                     }
+                     .tint(.primary)
+                 }
+                 .onDelete { rows in
+-                    for row in rows { History.shared.remove(visits[row].url) }
+-                    visits.remove(atOffsets: rows)
++                    let gone = Set(rows.map { day.visits[$0].url })
++                    for url in gone { History.shared.remove(url) }
++                    visits.removeAll { gone.contains($0.url) }
+                 }
+             }
++            }
+         }
+         .overlay {
+             if visits.isEmpty, query.isEmpty ? Sync.shared.devices.isEmpty : true {
+@@ -65,18 +68,38 @@ struct HistoryScreen: View {
+         }
+     }
+ 
++    /// The pages, most recent first, under the day they were last visited.
++    private var days: [(name: String, visits: [History.Visit])] {
++        var days: [(name: String, visits: [History.Visit])] = []
++        for visit in visits {
++            let name = visit.last.map(Self.name) ?? "Earlier"
++            if days.last?.name == name { days[days.count - 1].visits.append(visit) } else { days.append((name, [visit])) }
++        }
++        return days
++    }
++
++    private static func name(_ date: Date) -> String {
++        let calendar = Calendar.current
++        if calendar.isDateInToday(date) { return "Today" }
++        if calendar.isDateInYesterday(date) { return "Yesterday" }
++        return date.formatted(.dateTime.weekday(.wide).day().month(.wide))
++    }
++
+     /// A page: its icon, title and address.
+     private struct Row: View {
+         let title: String
+         let url: String
++        var at: Date?
+ 
+         var body: some View {
+             HStack(spacing: 12) {
+                 SiteIcon(url: URL(string: url)).frame(width: 20, height: 20)
+                 VStack(alignment: .leading, spacing: 2) {
+                     Text(title).lineLimit(1)
+-                    Text(Look.address(url)).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
++                    Text(Look.address(url)).font(.footnote).foregroundStyle(.primary.opacity(0.65)).lineLimit(1)
+                 }
++                Spacer(minLength: 8)
++                if let at { Text(at, format: .dateTime.hour().minute()).font(.footnote).monospacedDigit().foregroundStyle(.primary.opacity(0.55)) }
+             }
+         }
+     }
+diff --git a/iOS/App/Screen/ScreenActions.swift b/iOS/App/Screen/ScreenActions.swift
+index c1196be..43d393c 100644
+--- a/iOS/App/Screen/ScreenActions.swift
++++ b/iOS/App/Screen/ScreenActions.swift
+@@ -9,6 +9,8 @@ protocol ScreenActions: AnyObject {
+     func show(_ tab: Tab)
+     /// The address sheet comes up.
+     func edit(_ target: AddressSheetTarget)
++    /// A page in a new tab.
++    func go(_ address: String)
+     func showSettings()
+     /// One of Browser's own pages, in a tab.
+     func show(_ page: InternalPage)
+diff --git a/iOS/App/Screen/ScreenController.swift b/iOS/App/Screen/ScreenController.swift
+index 4af51de..807d264 100644
+--- a/iOS/App/Screen/ScreenController.swift
++++ b/iOS/App/Screen/ScreenController.swift
+@@ -194,9 +194,12 @@ final class ScreenController: UIViewController, ScreenActions {
+             }
+         }
+         sheet.raise(for: tab == nil ? .newTab : .current, address: tab?.url?.absoluteString ?? "",
+-                    after: browser.selected?.url, besides: browser.tabs.compactMap(\.url))
++                    after: browser.selected?.url, besides: browser.tabs.compactMap(\.url),
++                    page: tab, others: browser.tabs.filter { $0 !== browser.selected && $0.url != nil }) { [weak self] tab in self?.browser.select(tab); self?.showPage() }
+     }
+ 
++    func go(_ address: String) { if let url = URL(string: address) { open(url) } }
++
+     func showSettings() {
+         present(UIHostingController(rootView: SettingsSheet(screen: self)), animated: true)
+     }

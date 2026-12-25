@@ -1,240 +1,129 @@
 diff --git a/App/Anzi.swift b/App/Anzi.swift
-index fe67985..6b40664 100644
+index fe67985..b004202 100644
 --- a/App/Anzi.swift
 +++ b/App/Anzi.swift
-@@ -77,97 +77,72 @@ struct Session: Identifiable {
-     var deck: Deck? { decks.first { $0.id == selected } ?? decks.first }
-     var body: some View {
-       TimelineView(.periodic(from: .now, by: 16)) { tick in
--        ScrollView {
--          VStack(alignment: .leading, spacing: 24) {
--            HStack {
--              Menu {
--                ForEach(decks) { d in
--                  Button(d.name) {
--                    selected = d.id
--                    query = ""
--                  }
--                }
--                Divider()
--                if let deck { Button("Edit deck") { deckEdit = deck } }
--                Button("New deck") { deckEdit = Deck(name: "") }
--              } label: {
--                HStack {
--                  Text(deck?.name ?? "New deck").font(
--                    .system(.title, design: .rounded, weight: .heavy)
--                  ).foregroundStyle(.primary).multilineTextAlignment(
--                    .leading)
--                  Image(systemName: "chevron.down").font(.caption.bold())
--                }
--              }.buttonStyle(.plain).menuStyle(.borderlessButton).fixedSize(
--                horizontal: false, vertical: true)
--              Spacer()
--            }
--            if let deck {
--              let index = store.library.indexed(deck)
--              let all = index.cards
--              let plan = index.plan(
--                now: tick.date, mode: mode, device: Store.device)
--              let queue = plan.queue
--              let fresh = plan.fresh.count
-+        List {
-+          if let deck {
-+            let index = store.library.indexed(deck)
-+            let all = index.cards
-+            let plan = index.plan(now: tick.date, mode: mode, device: Store.device)
-+            let queue = plan.queue
-+            let saved = store.practice.reviews[deck.id]?.value
-+            Section {
-               HStack(spacing: 32) {
-                 metric("Due", plan.due.count)
--                metric("New", fresh)
-+                metric("New", plan.fresh.count)
-                 metric("Seen", index.seen)
--                Spacer()
-               }
--              let saved = store.practice.reviews[deck.id]?.value
--              if saved != nil || !queue.isEmpty {
--                PrimaryAction(saved != nil ? "Resume review" : "Review cards") {
--                  session = Session(deck: deck, mode: mode, ids: saved?.ids ?? queue.map(\.id))
--                }
--              } else if let next = plan.next {
-+              if saved == nil, queue.isEmpty, let next = plan.next {
-                 LabeledContent("Next review") { Text(next, style: .relative) }
-               }
--              HStack {
--                Text("Cards").font(.title2.bold())
--                Text("\(all.count)").foregroundStyle(.secondary)
--                Spacer()
--                Button {
--                  edit = Card(deck: deck.id, source: "", target: "")
--                } label: {
--                  RoundSymbol(symbol: "plus")
-+            }
-+            if saved != nil || !queue.isEmpty {
-+              Section {
-+                PrimaryAction(saved != nil ? "Resume review" : "Review cards") {
-+                  session = Session(deck: deck, mode: mode, ids: saved?.ids ?? queue.map(\.id))
+@@ -134,7 +134,10 @@ struct Session: Identifiable {
                  }
--                .buttonStyle(.plain).accessibilityLabel("Add card").keyboardShortcut("n")
-+                .listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
+                 .buttonStyle(.plain).accessibilityLabel("Add card").keyboardShortcut("n")
                }
 -              TextField("Search", text: $query).textFieldStyle(.roundedBorder)
--              LazyVStack(spacing: 12) {
--                ForEach(
--                  query.isEmpty
--                    ? all
--                    : all.filter { $0.matchesSearch(query) }
--                ) { c in
--                  HStack {
--                    VStack(alignment: .leading, spacing: 4) {
--                      WordPhrase(text: c.target, from: deck.to, to: deck.from).font(.headline)
--                      if !c.standard.isEmpty {
--                        WordPhrase(text: c.standard, from: deck.to, to: deck.from)
--                          .foregroundStyle(.secondary)
--                      }
--                      WordPhrase(text: c.source, from: deck.from, to: deck.to).font(.subheadline)
--                        .foregroundStyle(.secondary)
--                    }.frame(maxWidth: .infinity, alignment: .leading)
--                    Button {
--                      edit = c
--                    } label: {
--                      RoundSymbol(symbol: "pencil", compact: true)
-+            }
-+            Section("\(all.count) cards") {
-+              ForEach(query.isEmpty ? all : all.filter { $0.matchesSearch(query) }) { c in
-+                HStack(spacing: 0) {
-+                  VStack(alignment: .leading, spacing: 4) {
-+                    WordPhrase(text: c.target, from: deck.to, to: deck.from).font(.headline)
-+                    if !c.standard.isEmpty {
-+                      WordPhrase(text: c.standard, from: deck.to, to: deck.from).foregroundStyle(.secondary)
-                     }
-+                    WordPhrase(text: c.source, from: deck.from, to: deck.to).font(.subheadline).foregroundStyle(.secondary)
-+                  }.frame(maxWidth: .infinity, alignment: .leading)
-+                  Button { edit = c } label: { RoundSymbol(symbol: "pencil", compact: true) }
-                     .buttonStyle(.plain).accessibilityLabel("Edit card")
--                    Say(text: c.target, lang: deck.to, compact: true)
--                  }
--                  Divider()
-+                  Say(text: c.target, lang: deck.to, compact: true)
-                 }
-               }
--            } else {
--              Button("Create deck") { deckEdit = Deck(name: "") }
-             }
--          }.frame(maxWidth: 640).padding(24).frame(maxWidth: .infinity)
-+          } else {
-+            Button("Create deck") { deckEdit = Deck(name: "") }
-+          }
-+        }
-+      }.navigationTitle(deck?.name ?? "Card library")
-+        .navigationBarTitleDisplayMode(.inline)
-+        .toolbarTitleMenu {
-+          ForEach(decks) { d in
-+            Button(d.name) {
-+              selected = d.id
-+              query = ""
-+            }
-+          }
-+          Divider()
-+          if let deck { Button("Edit deck") { deckEdit = deck } }
-+          Button("New deck") { deckEdit = Deck(name: "") }
-+        }
-+        .toolbar {
-+          if let deck {
-+            ToolbarItem(placement: .primaryAction) {
-+              Button("Add card", systemImage: "plus") { edit = Card(deck: deck.id, source: "", target: "") }.keyboardShortcut("n")
-+            }
-+          }
-         }
--      }.navigationTitle("Card library")
-+        .searchable(text: $query)
-         .sheet(item: $edit) { c in CardEditor(card: c).panel() }
-         .sheet(item: $deckEdit) { d in DeckEditor(deck: d, selected: $selected).panel() }
-         .fullScreenCover(item: $session) { s in Review(deck: s.deck, mode: s.mode, ids: s.ids) }
++              HStack(spacing: 8) {
++                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
++                TextField("Search", text: $query).textFieldStyle(.plain)
++              }.padding(.horizontal, 14).frame(minHeight: 44).background(.primary.opacity(0.065), in: .capsule)
+               LazyVStack(spacing: 12) {
+                 ForEach(
+                   query.isEmpty
+@@ -183,7 +186,7 @@ struct Session: Identifiable {
+     func metric(_ s: String, _ n: Int) -> some View {
+       VStack(alignment: .leading, spacing: 4) {
+         Text("\(n)").font(.system(.largeTitle, design: .rounded, weight: .semibold))
+-          .monospacedDigit()
++          .monospacedDigit().lineLimit(1).minimumScaleFactor(0.5)
+         Text(s).font(.subheadline).foregroundStyle(.secondary)
+       }
+     }
 diff --git a/App/Audio.swift b/App/Audio.swift
-index 260800d..9e34a52 100644
+index 260800d..51231f4 100644
 --- a/App/Audio.swift
 +++ b/App/Audio.swift
-@@ -205,9 +205,10 @@ struct RoundSymbol: View {
+@@ -22,6 +22,8 @@ import Voice
+   private(set) var availability = [String: Availability]()
+   private(set) var warming = false
+   var preview: String?
++  /// The words being said, so what says them can show it.
++  private(set) var saying: String?
+   var preparing = false
+   var playing = false
+   func warmUp() async {
+@@ -55,6 +57,7 @@ import Voice
+     Array(Set(AVSpeechSynthesisVoice.speechVoices().map(\.language) + ["fi-FI", "en-AU"])).sorted()
+   }
+   func stop() {
++    saying = nil
+     cues.stop()
+     task?.cancel()
+     speechMotion = nil
+@@ -73,6 +76,7 @@ import Voice
+     error = nil
+     onPlay?()
+     playing = true
++    saying = text
+     let code = String(lang.prefix(2))
+     let style =
+       previewName ?? speaker?.voice(code) ?? SpeakerLanguage(rawValue: code)?.selected ?? ""
+@@ -84,6 +88,7 @@ import Voice
+           preview = nil
+           preparing = false
+           playing = false
++          saying = nil
+           finished?()
+         }
+       }
+@@ -205,7 +210,7 @@ struct RoundSymbol: View {
    var compact = false
    var body: some View {
      let side = compact ? 44 : StudyControl.height
 -    let image = Image(systemName: symbol).font(.system(size: 16, weight: .medium)).foregroundStyle(
-+    let image = Image(systemName: symbol).font(.study(16, .medium)).foregroundStyle(
++    let image = Image(systemName: symbol).sized(16, .medium).foregroundStyle(
        accentInk
      )
-+    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
      .frame(width: side, height: side).contentShape(Circle())
-     if floating {
-       image.glassEffect(.regular.interactive(), in: .circle)
+@@ -227,11 +232,17 @@ struct Say: View {
+   var text: String
+   var lang: String
+   var compact = false
++  var main = false
++  @Environment(\.accentInk) private var ink
+   var body: some View {
+     Button {
+       audio.play(text, lang, speaker: actor)
+     } label: {
++      // The waves move while it speaks. In a bubble the main one stands on a quiet disc: it is what you press most.
+       RoundSymbol(symbol: "speaker.wave.2.fill", compact: compact)
++        .symbolEffect(.variableColor.iterative.reversing, isActive: audio.saying == text)
++        .background { if main { Circle().fill(ink.opacity(0.14)).frame(width: 36, height: 36) } }
++        .contentShape(Circle())
+     }
+     .buttonStyle(.plain).accessibilityLabel("Play " + text)
+     .help("Play " + text)
 diff --git a/App/Colour.swift b/App/Colour.swift
-index 531d9ef..9a0680b 100644
+index 531d9ef..268baff 100644
 --- a/App/Colour.swift
 +++ b/App/Colour.swift
-@@ -1,6 +1,27 @@
- import AzaUI
- import SwiftUI
- 
-+extension Font {
-+  // iPhone text follows the text size setting. The Mac has none, and its styles are too small to study from.
-+  static func study(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font {
-+    #if os(macOS)
-+      .system(size: size, weight: weight, design: .rounded)
-+    #else
-+      let style: Font.TextStyle = switch size {
-+      case ..<14.5: .footnote
-+      case ..<15.5: .subheadline
-+      case ..<16.5: .callout
-+      case ..<18.5: .body
-+      case ..<22: .title3
-+      case ..<26: .title2
-+      case ..<30: .title
-+      default: .largeTitle
-+      }
-+      return .system(style, design: .rounded, weight: weight)
-+    #endif
-+  }
+@@ -102,3 +102,15 @@ private struct AnswerMotion: ViewModifier, Animatable {
+       }
+   }
+ }
++
++extension View {
++    /// Exactly this size at the normal text size, and growing with it from there.
++    func sized(_ size: CGFloat, _ weight: Font.Weight = .regular, _ design: Font.Design = .default) -> some View { modifier(Sized(size: size, weight: weight, design: design)) }
 +}
 +
- extension EnvironmentValues {
-   @Entry var answerReaction: StudyCue?
-   @Entry var accentInk: Color = .primary
++private struct Sized: ViewModifier {
++    @ScaledMetric(relativeTo: .body) private var percent = 100.0
++    let size: CGFloat, weight: Font.Weight, design: Font.Design
++    // By a percentage: a scaled 14.5 would be rounded to 14.67 even at the normal size.
++    func body(content: Content) -> some View { content.font(.system(size: size * percent / 100, weight: weight, design: design)) }
++}
 diff --git a/App/Conversation.swift b/App/Conversation.swift
-index 64d63ed..c731445 100644
+index 64d63ed..aa9cb90 100644
 --- a/App/Conversation.swift
 +++ b/App/Conversation.swift
-@@ -62,7 +62,12 @@ struct Conversation: View {
-   private var captioned: Bool { kind == .listen && (step?.guidance == .transcript || support) }
-   private var bilingual: Bool { step?.guidance == .meaning || support || rehearsal }
-   private var choiceHelp: Bool { isChoice && (kind == .listen || !bilingual) }
--  private var active: Bool { !paused && !settings && phase == .active }
-+  private var active: Bool {
-+    #if os(iOS)
-+      if stories { return false }
-+    #endif
-+    return !paused && !settings && phase == .active
-+  }
-   private var history: [Exchange] { store.library.exchanges ?? [] }
-   private var action: Pose.Action {
-     switch result?.evidence {
-@@ -97,7 +102,9 @@ struct Conversation: View {
-   private var content: some View {
-     VStack(spacing: 0) {
-       if let step {
--        header(step.turn)
-+        #if os(macOS)
-+          header(step.turn)
-+        #endif
-         GeometryReader { viewport in
-           // Use the same conversation on both platforms. A short, wide
-           // viewport can put the two speakers side by side without scrolling.
-@@ -141,7 +148,11 @@ struct Conversation: View {
+@@ -136,12 +136,17 @@ struct Conversation: View {
+               } else {
+                 compose(step.turn)
+               }
+-            }.padding(.horizontal, 20).padding(.vertical, wide ? 8 : 16)
++            }.padding(.horizontal, 20).padding(.top, wide ? 8 : 16).padding(.bottom, wide ? 8 : 28)
+               .frame(maxWidth: wide ? 896 : 512).frame(maxWidth: .infinity)
              if let error = audio.error { Text(error).foregroundStyle(.secondary) }
            }
            .defaultScrollAnchor(result == nil ? .top : .bottom, for: .initialOffset)
 -          .defaultScrollAnchor(.center, for: .alignment)
 +          #if os(iOS)
++            // Just over the button that answers it, not adrift in the middle of the screen.
 +            .defaultScrollAnchor(.bottom, for: .alignment)
 +          #else
 +            .defaultScrollAnchor(.center, for: .alignment)
@@ -242,318 +131,346 @@ index 64d63ed..c731445 100644
            .scrollDismissesKeyboard(.interactively)
            .id(iteration)
            .id(kind == .respond ? result?.revision : nil)
-@@ -153,7 +164,7 @@ struct Conversation: View {
+@@ -153,7 +158,9 @@ struct Conversation: View {
          Text("Finnish conversations unavailable")
        }
      }
 -    .font(.system(size: 17, design: .rounded))
-+    .font(.study(17))
++    .sized(17, .regular, .rounded)
++    // Beyond this a Finnish word no longer fits on a line, and would be cut in two.
++    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
      .fontDesign(.rounded)
      .environment(\.studyVoice, speaker)
      .environment(\.answerReaction, animate ? reaction : nil)
-@@ -219,10 +230,28 @@ struct Conversation: View {
-     #if os(macOS)
-       observed
-     #else
--      if stories {
--        Stories { stories = false }
--      } else {
-+      NavigationStack {
-         observed
-+          .navigationTitle(step?.turn.title ?? "")
-+          .navigationBarTitleDisplayMode(.inline)
-+          .toolbar {
-+            ToolbarItemGroup(placement: .topBarLeading) {
-+              Button("Back", systemImage: "chevron.backward", action: back).disabled(backID == nil)
-+              Button("Forward", systemImage: "chevron.forward", action: forward)
-+            }
-+            ToolbarItemGroup(placement: .topBarTrailing) {
-+              Button("Stories", systemImage: "book") {
-+                saveDraft()
-+                focused = false
-+                stories = true
-+              }
-+            }
-+            ToolbarSpacer(.fixed, placement: .topBarTrailing)
-+            ToolbarItem(placement: .topBarTrailing) {
-+              Button("Profile", systemImage: "person.crop.circle") { settings = true }.accessibilityIdentifier("profile")
-+            }
-+          }
-+          .navigationDestination(isPresented: $stories) { Stories() }
-           .sheet(isPresented: $settings) { SettingsPage() }
-           .alert(
-             "Learning",
-@@ -238,26 +267,12 @@ struct Conversation: View {
+@@ -238,7 +245,7 @@ struct Conversation: View {
  
    private func header(_ t: Turn) -> some View {
      ZStack {
 -      Text(t.title).font(.system(size: 17, weight: .bold, design: .rounded))
-+      Text(t.title).font(.study(17, .bold))
++      Text(t.title).sized(17, .bold, .rounded)
          .multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.8)
--        #if os(macOS)
--          .padding(.horizontal, 200)
--        #else
--          .padding(.horizontal, StudyControl.height * 2 + 8)
--        #endif
-+        .padding(.horizontal, 200)
-       HStack {
-         StudyArrows(canGoBack: backID != nil, back: back, forward: forward)
-         Spacer()
--        #if os(iOS)
--          Button {
--            focused = false
--            stories = true
--          } label: {
--            RoundSymbol(symbol: "book", floating: true)
--          }
--          .buttonStyle(.plain).accessibilityLabel("Stories")
--          ProfileButton(size: StudyControl.height) { settings = true }
--        #endif
-       }
-     }.padding(.horizontal, 20).padding(.top, 16).padding(.bottom, 8)
-   }
-@@ -292,11 +307,11 @@ struct Conversation: View {
+         #if os(macOS)
+           .padding(.horizontal, 200)
+@@ -292,11 +299,11 @@ struct Conversation: View {
    private func wordCard(_ word: WordTrial) -> some View {
      VStack(spacing: 4) {
        HStack(spacing: 8) {
 -        Text(word.answer).font(.system(size: 28, weight: .bold)).foregroundStyle(textInk)
-+        Text(word.answer).font(.study(28, .bold)).foregroundStyle(textInk)
++        Text(word.answer).sized(28, .bold).foregroundStyle(textInk)
          Say(text: word.answer, lang: "fi-FI", compact: true)
        }
        if let gloss = word.meaning(for: word.answer) {
 -        Text(gloss).font(.system(size: 17)).foregroundStyle(textInk.opacity(0.76))
-+        Text(gloss).font(.study(17)).foregroundStyle(textInk.opacity(0.76))
++        Text(gloss).sized(17).foregroundStyle(textInk.opacity(0.76))
            .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
        }
      }.padding(.leading, 20).padding(.trailing, 12).padding(.vertical, 16)
-@@ -319,24 +334,21 @@ struct Conversation: View {
+@@ -317,22 +324,24 @@ struct Conversation: View {
+     _ text: String, written: String = "", gloss: String?, mine: Bool = false,
+     styled: AttributedString? = nil
    ) -> some View {
-     VStack(alignment: .leading, spacing: 4) {
-       HStack(spacing: 8) {
+-    VStack(alignment: .leading, spacing: 4) {
+-      HStack(spacing: 8) {
 -        phrase(text, styled: styled).font(.system(size: 20, weight: .semibold)).foregroundStyle(textInk)
-+        phrase(text, styled: styled).font(.study(20, .semibold)).foregroundStyle(textInk)
-         Say(text: text, lang: "fi-FI", compact: true)
+-        Say(text: text, lang: "fi-FI", compact: true)
++    // A grid, so the speakers stand in one column however long each line is.
++    Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 4) {
++      GridRow {
++        phrase(text, styled: styled).sized(20, .semibold).foregroundStyle(textInk)
++        Say(text: text, lang: "fi-FI", compact: true, main: true)
        }
        if !written.isEmpty && text != written {
-         HStack(spacing: 8) {
+-        HStack(spacing: 8) {
 -          phrase(written).font(.system(size: 15)).foregroundStyle(textInk).opacity(0.88)
-+          phrase(written).font(.study(15)).foregroundStyle(textInk).opacity(0.88)
++        GridRow {
++          phrase(written).sized(15).foregroundStyle(textInk).opacity(0.88)
            Say(text: written, lang: "fi-FI", compact: true)
          }
        }
        if let gloss {
 -        Text(gloss).font(.system(size: 15)).foregroundStyle(textInk.opacity(0.76))
-+        Text(gloss).font(.study(15)).foregroundStyle(textInk.opacity(0.76))
-           .fixedSize(horizontal: false, vertical: true)
+-          .fixedSize(horizontal: false, vertical: true)
++        Text(gloss).sized(15).foregroundStyle(textInk.opacity(0.76))
++          .fixedSize(horizontal: false, vertical: true).gridCellColumns(2).gridCellUnsizedAxes(.horizontal)
        }
      }.padding(.leading, 16).padding(.trailing, 8).padding(.vertical, 12)
--      .background(
--        mine ? accent.opacity(0.16) : Color.primary.opacity(0.05), in: .rect(cornerRadius: 20)
--      )
--      .glassEffect(.regular, in: .rect(cornerRadius: 20))
-+      .background(mine ? accent.opacity(0.2) : Color.primary.opacity(0.07), in: .rect(cornerRadius: 20))
-   }
-   @ViewBuilder private var portrait: some View {
-     if result == nil {
-@@ -359,11 +371,10 @@ struct Conversation: View {
++      .background { Color.clear.contentShape(.rect).onTapGesture { audio.play(text, "fi-FI", speaker: speaker) }.accessibilityHidden(true) }
+       .background(
+         mine ? accent.opacity(0.16) : Color.primary.opacity(0.05), in: .rect(cornerRadius: 20)
+       )
+@@ -359,8 +368,8 @@ struct Conversation: View {
        } else {
          VStack(alignment: .leading, spacing: 8) {
            phrase(word.gap).environment(\.lineMeanings, word.gapMeanings)
 -            .font(.system(size: 20, weight: .semibold)).foregroundStyle(textInk)
 -          Text(word.translation).font(.system(size: 15)).foregroundStyle(textInk.opacity(0.76))
-+            .font(.study(20, .semibold)).foregroundStyle(textInk)
-+          Text(word.translation).font(.study(15)).foregroundStyle(textInk.opacity(0.76))
++            .sized(20, .semibold).foregroundStyle(textInk)
++          Text(word.translation).sized(15).foregroundStyle(textInk.opacity(0.76))
          }.fixedSize(horizontal: false, vertical: true).padding(16)
            .background(Color.primary.opacity(0.05), in: .rect(cornerRadius: 20))
--          .glassEffect(.regular, in: .rect(cornerRadius: 20))
-       }
-       Spacer(minLength: 0)
-     }
-@@ -372,11 +383,11 @@ struct Conversation: View {
+           .glassEffect(.regular, in: .rect(cornerRadius: 20))
+@@ -372,20 +381,25 @@ struct Conversation: View {
      if t.passage {
        VStack(alignment: .leading, spacing: 16) {
          HStack {
 -          Text("Reading").foregroundStyle(ink).font(.system(size: 17, weight: .semibold))
-+          Text("Reading").foregroundStyle(ink).font(.study(17, .semibold))
++          Text("Reading").foregroundStyle(ink).sized(17, .semibold)
            Spacer()
            Say(text: t.prompt.written, lang: "fi-FI", compact: true)
          }
 -        phrase(t.prompt.written).font(.system(size: 20, weight: .medium))
-+        phrase(t.prompt.written).font(.study(20, .medium))
++        phrase(t.prompt.written).sized(20, .medium)
            .lineSpacing(6)
          if support || result != nil { Text(t.prompt.english).foregroundStyle(.secondary) }
        }.frame(maxWidth: .infinity, alignment: .leading).padding(20).background(
-@@ -385,10 +396,9 @@ struct Conversation: View {
+         accent.opacity(0.08), in: .rect(cornerRadius: 24))
+     } else {
        HStack(alignment: .center, spacing: 12) {
-         portrait
+-        portrait
++        // Tap whoever speaks and they say it again; hold for slower. Not where hearing it would give the answer away.
++        if kind == .reply && result == nil && t.givesAwayReply { portrait } else {
++          Button { listen(t) } label: { portrait.contentShape(.rect) }.buttonStyle(.plain)
++            .contextMenu { Button("Play at 0.75×") { listen(t, slow: true) } }
++            .accessibilityLabel("\(speaker.rawValue), say it again")
++        }
          if kind == .reply && result == nil && t.givesAwayReply {
 -          Text(t.prompt.english).font(.system(size: 20, weight: .semibold))
-+          Text(t.prompt.english).font(.study(20, .semibold))
++          Text(t.prompt.english).sized(20, .semibold)
              .foregroundStyle(textInk).padding(16)
              .background(Color.primary.opacity(0.05), in: .rect(cornerRadius: 20))
--            .glassEffect(.regular, in: .rect(cornerRadius: 20))
-         } else if kind == .listen && !captioned && result == nil {
-           HStack(spacing: 12) {
-             Button("Replay") { listen(t) }
-@@ -407,7 +417,7 @@ struct Conversation: View {
+             .glassEffect(.regular, in: .rect(cornerRadius: 20))
+@@ -407,7 +421,7 @@ struct Conversation: View {
    private func example(_ t: Turn) -> some View {
      VStack(alignment: .trailing, spacing: 8) {
        if result == nil {
 -        Text(t.aim).font(.system(size: 17, weight: .semibold)).padding(.trailing, 8)
-+        Text(t.aim).font(.study(17, .semibold)).padding(.trailing, 8)
++        Text(t.aim).sized(17, .semibold).padding(.trailing, 8)
        }
        let match = result == nil ? nil : t.reply.matchedAnswer(draft, mode: .type)
        let spoken = match == t.reply.standard ? t.reply.target : match ?? t.reply.target
-@@ -421,7 +431,7 @@ struct Conversation: View {
+@@ -421,7 +435,7 @@ struct Conversation: View {
            ? t.aim
            : kind == .respond
              ? "Choose your reply" : captioned ? "What does it mean?" : "What did you hear?"
 -      ).font(.system(size: 17, weight: .semibold))
-+      ).font(.study(17, .semibold))
++      ).sized(17, .semibold)
        ForEach(options, id: \.self) { answer in
          let translation = kind == .respond && bilingual
            ? t.responses.first(where: { $0.reply == answer })?.meaning : nil
-@@ -436,21 +446,18 @@ struct Conversation: View {
-   private func choice(_ answer: String, translation: String?, action: @escaping () -> Void) -> some View {
-     Button(action: action) {
-       VStack(alignment: .leading, spacing: 4) {
--        Text(answer)
--        if let translation { Text(translation).font(.body).foregroundStyle(.secondary) }
-+        Text(answer).fontWeight(.semibold)
-+        if let translation { Text(translation).foregroundStyle(.secondary) }
+@@ -439,7 +453,7 @@ struct Conversation: View {
+         Text(answer)
+         if let translation { Text(translation).font(.body).foregroundStyle(.secondary) }
        }
 -      .font(.system(size: 17, weight: .semibold))
--      .multilineTextAlignment(.leading).padding(.horizontal, 16).padding(.vertical, 12)
--      .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
--      .background(accent.opacity(0.14), in: .rect(cornerRadius: 16))
--      .contentShape(Rectangle())
--    }.buttonStyle(.plain)
-+      .foregroundStyle(textInk).multilineTextAlignment(.leading).padding(.vertical, 4)
-+      .frame(maxWidth: .infinity, alignment: .leading)
-+    }.buttonStyle(.bordered).buttonBorderShape(.roundedRectangle(radius: 20)).controlSize(.large).tint(accent)
-   }
++      .sized(17, .semibold)
+       .multilineTextAlignment(.leading).padding(.horizontal, 16).padding(.vertical, 12)
+       .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+       .background(accent.opacity(0.14), in: .rect(cornerRadius: 16))
+@@ -449,9 +463,7 @@ struct Conversation: View {
    private func compose(_ t: Turn) -> some View {
      VStack(alignment: .leading, spacing: 8) {
        HStack(spacing: 0) {
-         Text(step?.word.map { $0.written ? "Written Finnish" : "Spoken Finnish" } ?? t.aim).font(
+-        Text(step?.word.map { $0.written ? "Written Finnish" : "Spoken Finnish" } ?? t.aim).font(
 -          .system(size: 17, weight: .semibold)
-+          .study(17, .semibold)
-         ).fixedSize(horizontal: false, vertical: true)
+-        ).fixedSize(horizontal: false, vertical: true)
++        Text(step?.word.map { $0.written ? "Written Finnish" : "Spoken Finnish" } ?? t.aim).sized(17, .semibold).fixedSize(horizontal: false, vertical: true)
          Spacer(minLength: 8)
          Button {
-@@ -474,7 +481,7 @@ struct Conversation: View {
+           saying.toggle()
+@@ -474,7 +486,7 @@ struct Conversation: View {
          Text("Say it aloud").font(.title2.bold()).foregroundStyle(ink)
        } else {
          TextField(kind == .complete ? "Missing word" : "Your reply", text: $draft, axis: .vertical)
 -          .font(.system(size: 20, weight: .bold)).textFieldStyle(.plain)
-+          .font(.study(20, .bold)).textFieldStyle(.plain)
++          .sized(20, .bold).textFieldStyle(.plain)
            .autocorrectionDisabled().focused($focused).tint(ink)
            #if os(iOS)
              .textInputAutocapitalization(.never)
-@@ -546,18 +553,18 @@ struct Conversation: View {
+@@ -546,18 +558,18 @@ struct Conversation: View {
        VStack(alignment: .trailing, spacing: 8) {
          if isChoice {
            let right = t.passage ? t.choices[0] : t.prompt.english
 -          if t.passage { Text(t.aim).font(.system(size: 17, weight: .semibold)) }
-+          if t.passage { Text(t.aim).font(.study(17, .semibold)) }
++          if t.passage { Text(t.aim).sized(17, .semibold) }
            if event.evidence == .missed && !draft.isEmpty {
              ResultLabel(title: draft, right: false)
                .accessibilityLabel("Incorrect. " + draft)
            }
 -          Text(right).font(.system(size: 20, weight: .semibold)).padding(16)
-+          Text(right).font(.study(20, .semibold)).padding(16)
++          Text(right).sized(20, .semibold).padding(16)
              .background(accent.opacity(0.16), in: .rect(cornerRadius: 20))
            if event.evidence != .missed {
 -            verdict(event).font(.system(size: 16, weight: .bold)).padding(.trailing, 8)
-+            verdict(event).font(.study(16, .bold)).padding(.trailing, 8)
++            verdict(event).sized(16, .bold).padding(.trailing, 8)
            } else {
              ResultLabel(title: "Correct answer", right: true)
 -              .font(.system(size: 16, weight: .bold))
-+              .font(.study(16, .bold))
++              .sized(16, .bold)
            }
          } else if (event.evidence == .missed || event.wasOverridden) && !draft.isEmpty {
            comparison(t, event)
-@@ -568,7 +575,7 @@ struct Conversation: View {
+@@ -568,7 +580,7 @@ struct Conversation: View {
            } else {
              example(t)
            }
 -          verdict(event).font(.system(size: 16, weight: .bold)).padding(.trailing, 8)
-+          verdict(event).font(.study(16, .bold)).padding(.trailing, 8)
++          verdict(event).sized(16, .bold).padding(.trailing, 8)
          }
        }.frame(maxWidth: .infinity, alignment: .trailing)
      }
-@@ -579,8 +586,7 @@ struct Conversation: View {
+@@ -579,7 +591,8 @@ struct Conversation: View {
          if result.evidence == .missed && !isChoice || result.wasOverridden {
            Button { override(result) } label: {
              Text(result.evidence == .missed ? "Mark correct" : "Undo")
 -              .frame(minHeight: 44).contentShape(.rect)
--          }.buttonStyle(.plain)
-+          }.buttonStyle(.bordered).controlSize(.large)
++              .fontWeight(.semibold).padding(.horizontal, 20).frame(minHeight: 44).contentShape(.capsule)
++              .glassEffect(.regular.interactive(), in: .capsule)
+           }.buttonStyle(.plain)
          }
          primary("Continue") { forward() }
-       } else if teaching {
-@@ -601,7 +607,7 @@ struct Conversation: View {
-             support = true
-             assisted = true
-           }
--        }.buttonStyle(.plain).foregroundStyle(ink)
-+        }.buttonStyle(.bordered).controlSize(.large)
-       } else if saying {
-         primary("Compare") {
-           draft = ""
 diff --git a/App/Feedback.swift b/App/Feedback.swift
-index 8a2ec9a..3b7026d 100644
+index 8a2ec9a..049bc96 100644
 --- a/App/Feedback.swift
 +++ b/App/Feedback.swift
-@@ -18,8 +18,8 @@ struct AnswerFeedback<Prompt: View>: View {
-     return trial.meaning(for: text)
-   }
-   @Environment(\.colorScheme) private var scheme
--  @ScaledMetric(relativeTo: .title2) private var size: CGFloat = 24
--  private let caption = Font.system(size: 15, weight: .medium, design: .rounded)
-+  private let size: CGFloat = 24
-+  private let caption = Font.study(15, .medium)
-   private var title: String {
-     answer.isEmpty
-       ? "Answer shown" : overridden ? "Marked correct" : correct ? "Correct" : "Incorrect"
 @@ -44,7 +44,7 @@ struct AnswerFeedback<Prompt: View>: View {
            if correct && run >= 2 {
              Text("· \(run) in a row").monospacedDigit().foregroundStyle(.secondary)
            }
 -        }.font(.system(size: 20, weight: .bold, design: .rounded))
-+        }.font(.study(20, .bold))
++        }.sized(20, .bold, .rounded)
            .accessibilityAddTraits(.isHeader)
          if !answer.isEmpty && (!correct || overridden) {
            if comparison.related {
-@@ -54,7 +54,7 @@ struct AnswerFeedback<Prompt: View>: View {
-             VStack(alignment: .leading, spacing: 4) {
-               Text("Your answer").font(caption).foregroundStyle(.primary.opacity(0.72))
-               WordPhrase(text: answer, from: deck.to, to: deck.from)
--                .font(.system(size: size, weight: .bold, design: .rounded))
-+                .font(.study(size, .bold))
-                 .fixedSize(horizontal: false, vertical: true)
-               if let meaning = Words.gloss(Card.normal(answer), from: deck.to, to: deck.from) {
-                 Text(meaning).font(caption).foregroundStyle(.primary.opacity(0.72))
-@@ -96,7 +96,7 @@ struct AnswerFeedback<Prompt: View>: View {
-       HStack(spacing: 4) {
-         WordPhrase(text: value, from: deck.to, to: deck.from)
-           .environment(\.lineMeanings, wordGloss(value).map { [Words.key(value): $0] } ?? [:])
--          .font(.system(size: inConversation ? 18 : size, weight: .semibold, design: .rounded))
-+          .font(.study(inConversation ? 18 : size, .semibold))
-           .fixedSize(horizontal: false, vertical: true)
-         Say(text: value, lang: deck.to, compact: true)
-       }
-@@ -119,7 +119,7 @@ struct AnswerFeedback<Prompt: View>: View {
-       Text(label).font(caption).foregroundStyle(.primary.opacity(0.72))
-       HStack(alignment: .center, spacing: 4) {
-         WordPhrase(text: row.text, from: deck.to, to: deck.from, styled: value).font(
--          .system(size: size, weight: .bold, design: .rounded)
-+          .study(size, .bold)
-         )
-         .environment(\.lineMeanings, playback.flatMap(wordGloss).map { [Words.key(row.text): $0] } ?? [:])
-         .lineSpacing(6).fixedSize(horizontal: false, vertical: true)
+diff --git a/App/Mac.swift b/App/Mac.swift
+index d3ac1c5..e75498e 100644
+--- a/App/Mac.swift
++++ b/App/Mac.swift
+@@ -50,7 +50,7 @@
+             Button {
+               navigation.show(page)
+             } label: {
+-              Text(page.rawValue).font(.system(size: 15, weight: .semibold))
++              Text(page.rawValue).sized(15, .semibold)
+                 .foregroundStyle(current ? ink : Color.secondary)
+                 .frame(width: 96, height: StudyControl.height)
+                 .contentShape(.capsule)
+@@ -263,9 +263,7 @@
+         }
+         .keyboardShortcut("f").accessibilityLabel("Search").buttonStyle(.plain)
+         TextField(prompt, text: $query).textFieldStyle(.plain).focused($searching)
+-          .font(
+-            .system(size: 15)
+-          )
++          .sized(15)
+           .onExitCommand {
+             if query.isEmpty { searching = false } else { query = "" }
+           }
+@@ -289,7 +287,7 @@
+         configuration.trigger()
+       } label: {
+         configuration.label
+-          .font(.system(size: 14, weight: .medium)).foregroundStyle(ink)
++          .sized(14, .medium).foregroundStyle(ink)
+           .fixedSize().padding(.horizontal, 16).frame(height: StudyControl.height)
+           .contentShape(.capsule)
+       }.buttonStyle(.plain).glassEffect(.regular.interactive(), in: .capsule)
+diff --git a/App/MacEditor.swift b/App/MacEditor.swift
+index 4cf6fb2..bbeca91 100644
+--- a/App/MacEditor.swift
++++ b/App/MacEditor.swift
+@@ -17,7 +17,7 @@
+     var body: some View {
+       VStack(spacing: 24) {
+         HStack {
+-          Text((exists ? "Edit " : "New ") + kind).font(.system(size: 24, weight: .semibold))
++          Text((exists ? "Edit " : "New ") + kind).sized(24, .semibold)
+           Spacer()
+           if exists {
+             Button(action: remove) { RoundSymbol(symbol: "trash", compact: true) }
+@@ -38,7 +38,7 @@
+                 valid ? accent : Color.primary.opacity(0.08), in: Capsule())
+           }.buttonStyle(.plain).disabled(!valid).keyboardShortcut(.defaultAction)
+         }
+-      }.font(.system(size: 15)).padding(32).background {
++      }.sized(15).padding(32).background {
+         if theme == .oledDark { Color.black.ignoresSafeArea() }
+       }.onDisappear { audio.stop() }
+     }
+@@ -52,7 +52,7 @@
+       VStack(alignment: .leading, spacing: 8) {
+         Text(title).foregroundStyle(.secondary)
+         HStack {
+-          TextField("—", text: $text, axis: .vertical).font(.system(size: 24, weight: .semibold))
++          TextField("—", text: $text, axis: .vertical).sized(24, .semibold)
+             .accessibilityLabel(title).textFieldStyle(.plain).lineLimit(1...4)
+             .autocorrectionDisabled()
+           if let code { Say(text: text, lang: code, compact: true).disabled(text.blank) }
+@@ -117,7 +117,7 @@
+             Text(
+               Locale.current.localizedString(forIdentifier: value.wrappedValue)
+                 ?? value.wrappedValue
+-            ).font(.system(size: 24, weight: .semibold))
++            ).sized(24, .semibold)
+             Spacer()
+             Image(systemName: "chevron.down").font(.caption)
+           }.frame(minHeight: 32).contentShape(Rectangle())
+diff --git a/App/MacLibrary.swift b/App/MacLibrary.swift
+index bf1def7..abd4904 100644
+--- a/App/MacLibrary.swift
++++ b/App/MacLibrary.swift
+@@ -151,7 +151,7 @@
+       ScrollView {
+         VStack(alignment: .leading, spacing: 24) {
+           HStack {
+-            Text("Card").font(.system(size: 17, weight: .semibold))
++            Text("Card").sized(17, .semibold)
+             Spacer()
+             Button("Edit", action: edit).buttonStyle(.plain).keyboardShortcut("e")
+           }.frame(height: 36).padding(.bottom, 4)
+@@ -177,9 +177,7 @@
+       VStack(alignment: .leading, spacing: 4) {
+         Text(label).foregroundStyle(.secondary)
+         HStack(spacing: 8) {
+-          WordPhrase(text: text, from: code, to: code == deck.to ? deck.from : deck.to).font(
+-            .system(size: 24, weight: .semibold)
+-          ).fixedSize(
++          WordPhrase(text: text, from: code, to: code == deck.to ? deck.from : deck.to).sized(24, .semibold).fixedSize(
+             horizontal: false, vertical: true)
+           Spacer(minLength: 0)
+           Say(text: text, lang: code)
+diff --git a/App/MacReview.swift b/App/MacReview.swift
+index 402b7f6..ef34a13 100644
+--- a/App/MacReview.swift
++++ b/App/MacReview.swift
+@@ -7,7 +7,7 @@
+       VStack(spacing: 0) {
+         HStack(spacing: 8) {
+           arrows
+-          Text(deck.name).font(.system(size: 16, weight: .semibold)).lineLimit(1)
++          Text(deck.name).sized(16, .semibold).lineLimit(1)
+           Spacer()
+           if card != nil {
+             Text("\(index+1) of \(ids.count)").monospacedDigit().foregroundStyle(.secondary)
+@@ -86,7 +86,7 @@
+       -> some View
+     {
+       VStack(spacing: 12) {
+-        Text(title).font(.system(size: 15)).foregroundStyle(.secondary)
++        Text(title).sized(15).foregroundStyle(.secondary)
+         HStack(spacing: 16) {
+           Color.clear.frame(width: StudyControl.height, height: StudyControl.height)
+           WordPhrase(
+@@ -119,7 +119,7 @@
+             revealed = true
+           }
+         }
+-      }.font(.system(size: 16, weight: .medium))
++      }.sized(16, .medium)
+     }
+     private func primary(_ title: String, action: @escaping () -> Void) -> some View {
+       PrimaryAction(title, action: action).frame(width: 256)
 diff --git a/App/Practice.swift b/App/Practice.swift
-index 08b9558..532ec5f 100644
+index 08b9558..7f7b1d6 100644
 --- a/App/Practice.swift
 +++ b/App/Practice.swift
 @@ -58,7 +58,7 @@ struct SpeakerPortrait: View {
@@ -561,613 +478,255 @@ index 08b9558..532ec5f 100644
          .id(speaker).frame(width: size, height: size * 208 / 192)
          .accessibilityHidden(true)
 -      Text(speaker.rawValue).font(.system(size: 14, weight: .bold, design: .rounded))
-+      Text(speaker.rawValue).font(.study(14, .bold))
++      Text(speaker.rawValue).sized(14, .bold, .rounded)
      }
    }
  }
-@@ -147,10 +147,10 @@ extension Review {
-           WordPhrase(
-             text: card.source, from: deck.from, to: deck.to, interrupt: usedHelp
-           )
--          .font(.system(size: textSize, weight: .heavy, design: .rounded))
-+          .font(.study(textSize, .heavy))
-           .fixedSize(horizontal: false, vertical: true)
-         }.padding(.leading, 8).padding(.trailing, 16).padding(.vertical, 12)
--          .glassEffect(.regular, in: .rect(cornerRadius: 24))
-+          .background(.primary.opacity(0.07), in: .rect(cornerRadius: 24))
-       }
-     }.frame(maxWidth: .infinity)
-   }
 diff --git a/App/Profile.swift b/App/Profile.swift
-index 1d2d717..86e0b2f 100644
+index 1d2d717..dcf9737 100644
 --- a/App/Profile.swift
 +++ b/App/Profile.swift
-@@ -12,84 +12,52 @@ struct SettingsPage: View {
- 
-   var body: some View {
-     NavigationStack {
--      ScrollView {
--        VStack(alignment: .leading, spacing: 12) {
--          #if os(macOS)
+@@ -15,7 +15,7 @@ struct SettingsPage: View {
+       ScrollView {
+         VStack(alignment: .leading, spacing: 12) {
+           #if os(macOS)
 -            Text("Profile").font(.system(size: 26, weight: .semibold)).padding(.top, 16)
--          #endif
--          AccountRow().padding(.top, 8)
--          panel {
--            ProgressPanel(progress: FinnishProgress(store.library.exchanges ?? [], bank: .bundled))
--          }
--          #if os(iOS)
--            panel {
--              NavigationLink {
--                WordList(
--                  words: StudiedWord.recent(
--                    in: store.library, reads: store.practice.storyReads ?? [:]))
--              } label: {
--                row("My words")
--              }
--              Divider()
--              NavigationLink {
--                Home()
--              } label: {
--                row("Card library")
--              }
--            }
--          #endif
--          heading("Appearance")
--          AppearanceSection()
--          heading("Practice")
--          panel {
--            RotationSetting()
--            ForEach(SpeakerLanguage.allCases) { lang in
--              Divider()
--              VoiceLink(lang: lang)
-+      Form {
-+        #if os(macOS)
-+          Section { AccountRow() } header: { Text("Profile").font(.title2.weight(.semibold)) }
-+        #else
-+          Section { AccountRow().listRowInsets(EdgeInsets()).listRowBackground(Color.clear) }
-+        #endif
-+        Section { ProgressPanel(progress: FinnishProgress(store.library.exchanges ?? [], bank: .bundled)) }
-+        #if os(iOS)
-+          Section {
-+            NavigationLink("My words") {
-+              WordList(words: StudiedWord.recent(in: store.library, reads: store.practice.storyReads ?? [:]))
-             }
--            Divider()
--            Toggle(isOn: $showAdults) {
--              HStack {
--                Text("Show hidden stories")
--                Spacer()
--              }
--            }.toggleStyle(.switch).frame(minHeight: 50)
-+            NavigationLink("Card library") { Home() }
-           }
--          heading("Feedback")
--          panel { FeedbackSettings().padding(.vertical, 12) }
--          if let client = Account.shared.client, Account.shared.profile?.identity == store.learner {
--            Button("Reset progress", role: .destructive) {
--              confirmReset = true
--            }
--            .disabled(resetting)
--            .buttonStyle(.borderless)
--            .frame(minHeight: 44).padding(.horizontal, 16)
--            .confirmationDialog("Reset progress on all devices?", isPresented: $confirmReset,
--              titleVisibility: .visible) {
--              Button("Reset progress", role: .destructive) {
--                resetting = true
--                Task {
--                  defer { resetting = false }
--                  do { try await store.restartProgress(client, at: .now) }
--                  catch { resetFailed = true }
-+        #endif
-+        Section("Appearance") { AppearanceSection().listRowInsets(EdgeInsets()).listRowBackground(Color.clear) }
-+        Section("Practice") {
-+          RotationSetting()
-+          ForEach(SpeakerLanguage.allCases) { VoiceLink(lang: $0) }
-+          Toggle("Show hidden stories", isOn: $showAdults)
-+        }
-+        FeedbackSettings()
-+        if let client = Account.shared.client, Account.shared.profile?.identity == store.learner {
-+          Section {
-+            Button("Reset progress", role: .destructive) { confirmReset = true }
-+              .disabled(resetting)
-+              .confirmationDialog("Reset progress on all devices?", isPresented: $confirmReset, titleVisibility: .visible) {
-+                Button("Reset progress", role: .destructive) {
-+                  resetting = true
-+                  Task {
-+                    defer { resetting = false }
-+                    do { try await store.restartProgress(client, at: .now) }
-+                    catch { resetFailed = true }
-+                  }
-                 }
-+                Button("Cancel", role: .cancel) {}
-+              } message: {
-+                Text("Clears Learn, card reviews, drafts and story history across your aza account. Keeps decks, card edits and settings.")
-+              }
-+              .alert("Couldn’t finish syncing the reset", isPresented: $resetFailed) {
-+                Button("OK", role: .cancel) {}
-               }
--              Button("Cancel", role: .cancel) {}
--            } message: {
--              Text("Clears Learn, card reviews, drafts and story history across your aza account. Keeps decks, card edits and settings.")
--            }
--            .alert("Couldn’t finish syncing the reset", isPresented: $resetFailed) {
--              Button("OK", role: .cancel) {}
--            }
-           }
-         }
--        .padding(.horizontal, 20).padding(.bottom, 32)
--        .frame(maxWidth: 576).frame(maxWidth: .infinity)
--        #if os(macOS)
++            Text("Profile").sized(26, .semibold).padding(.top, 16)
+           #endif
+           AccountRow().padding(.top, 8)
+           panel {
+@@ -86,7 +86,7 @@ struct SettingsPage: View {
+         .padding(.horizontal, 20).padding(.bottom, 32)
+         .frame(maxWidth: 576).frame(maxWidth: .infinity)
+         #if os(macOS)
 -          .font(.system(size: 15))
--          .foregroundStyle(Color.adaptive(light: .black, dark: .white))
--        #endif
++          .sized(15)
+           .foregroundStyle(Color.adaptive(light: .black, dark: .white))
+         #endif
        }
-+      .formStyle(.grouped)
-       #if os(iOS)
-         .navigationTitle("Profile")
-         .navigationBarTitleDisplayMode(.inline)
-@@ -101,26 +69,6 @@ struct SettingsPage: View {
-       #endif
-     }
-   }
--
--  private func heading(_ title: String) -> some View {
--    Text(title).font(.headline).padding(.leading, 4).padding(.top, 20)
--      .accessibilityAddTraits(.isHeader)
--  }
--
--  private func row(_ title: String) -> some View {
--    HStack {
--      Text(title)
--      Spacer()
--      Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(
--        .tertiary)
--    }.frame(minHeight: 50).contentShape(.rect)
--  }
--
--  private func panel<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
--    VStack(alignment: .leading, spacing: 0, content: content)
--      .buttonStyle(.plain).padding(.horizontal, 16)
--      .glassEffect(.regular, in: .rect(cornerRadius: 24))
--  }
- }
- 
- @Observable final class WordLocation {
-@@ -171,9 +119,9 @@ struct WordList: View {
+@@ -171,9 +171,9 @@ struct WordList: View {
                HStack(spacing: 16) {
                  WordPhrase(text: word.display, from: "fi-FI", to: "en-AU")
                    .environment(\.lineMeanings, word.meaning.map { [word.id: $0] } ?? [:])
 -                  .font(.system(size: 16, weight: .semibold))
-+                  .font(.study(16, .semibold))
++                  .sized(16, .semibold)
                    .frame(width: 192, alignment: .leading)
 -                Text(word.meaning ?? "").font(.system(size: 15)).foregroundStyle(.secondary)
-+                Text(word.meaning ?? "").font(.study(15)).foregroundStyle(.secondary)
++                Text(word.meaning ?? "").sized(15).foregroundStyle(.secondary)
                    .frame(maxWidth: .infinity, alignment: .leading)
                  Say(text: word.display, lang: "fi-FI", compact: true)
                }.frame(minHeight: 48)
-@@ -250,6 +198,7 @@ private struct ProgressPanel: View {
-   let progress: FinnishProgress
-   @Environment(\.colorScheme) private var scheme
-   @Environment(\.accentInk) private var ink
-+  @Environment(\.dynamicTypeSize) private var textSize
-   @Environment(\.accessibilityReduceMotion) private var reduce
-   @AppStorage("study.motion") private var motion = true
-   @State private var selected: Date?
-@@ -266,9 +215,10 @@ private struct ProgressPanel: View {
-           + $0.label
-       } ?? level.label
-     VStack(alignment: .leading, spacing: 16) {
--      HStack(alignment: .firstTextBaseline) {
-+      let top = textSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline))
-+      top {
-         Text("Finnish").font(.headline)
--        Spacer()
-+        if !textSize.isAccessibilitySize { Spacer() }
-         Text("Estimated level").font(.subheadline).foregroundStyle(.primary.opacity(0.72))
-         Text(level.label).font(.headline.bold()).foregroundStyle(ink)
-           .contentTransition(.numericText(value: value))
-@@ -289,7 +239,8 @@ private struct ProgressPanel: View {
-           Spacer().frame(width: 24)
-           ForEach(FinnishLevel.allCases.dropFirst(), id: \.rawValue) { stage in
-             Spacer(minLength: 0)
--            Text(stage.label).font(.caption.weight(.semibold)).frame(width: 24)
-+            Text(stage.label).font(.caption.weight(.semibold)).fixedSize().frame(width: 24)
-+              .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-               .foregroundStyle(value >= Double(stage.rawValue) ? ink : Color.primary.opacity(0.72))
-           }
-         }
-@@ -358,9 +309,9 @@ private struct ProgressPanel: View {
-         .frame(height: 128)
-         .accessibilityLabel("Finnish progress over time")
-       } else {
--        Text("No independent checks yet").font(.subheadline).foregroundStyle(.primary.opacity(0.72))
-+        Text("Answer without help to see your level move").font(.subheadline).foregroundStyle(.primary.opacity(0.72))
-       }
-     }
--    .padding(.vertical, 16)
-+    .padding(.vertical, 8)
-   }
- }
+@@ -203,6 +203,13 @@ struct WordList: View {
+       .frame(maxWidth: 640).padding(.top, 16)
+     #else
+       .navigationTitle("My words")
++      // The words fade out before the search field.
++      .overlay(alignment: .bottom) {
++        VStack(spacing: 0) {
++          LinearGradient(colors: [Color(.systemBackground).opacity(0), Color(.systemBackground)], startPoint: .top, endPoint: .bottom).frame(height: 32)
++          Color(.systemBackground).frame(height: 1).background(Color(.systemBackground), ignoresSafeAreaEdges: .bottom)
++        }.allowsHitTesting(false)
++      }
+       .searchable(text: $location.query, prompt: "Finnish or English")
+     #endif
+     .onDisappear { audio.stop() }
 diff --git a/App/Review.swift b/App/Review.swift
-index b808fd2..8e9a046 100644
+index b808fd2..781a44f 100644
 --- a/App/Review.swift
 +++ b/App/Review.swift
+@@ -43,7 +43,7 @@ struct Review: View {
+       Button(overridden ? "Undo" : "Mark correct") {
+         overridden.toggle()
+         result = overridden
+-      }.buttonStyle(.plain)
++      }.fontWeight(.semibold).padding(.horizontal, 20).frame(minHeight: 44).glassEffect(.regular.interactive(), in: .capsule).buttonStyle(.plain)
+     }
+   }
+   func cue(_ cue: StudyCue) {
+@@ -370,7 +370,7 @@ struct Review: View {
+   }
+   #if os(iOS)
+     func label(_ s: String) -> some View {
+-      Text(s.uppercased()).tracking(1.4).font(.caption.bold()).foregroundStyle(.secondary)
++      Text(s).font(.subheadline).foregroundStyle(.primary.opacity(0.7))
+     }
+     func phrase(_ title: String, _ text: String, _ lang: String, _ size: CGFloat) -> some View {
+       VStack(alignment: .leading, spacing: 8) {
 @@ -379,7 +379,7 @@ struct Review: View {
            WordPhrase(
              text: text, from: lang, to: lang == deck.to ? deck.from : deck.to,
              interrupt: { watch.interrupt() }
 -          ).font(.system(size: size, weight: .semibold)).fixedSize(
-+          ).font(.study(size, .semibold)).fixedSize(
++          ).sized(size, .semibold).fixedSize(
              horizontal: false, vertical: true)
            Spacer()
            Say(text: text, lang: lang)
-@@ -401,13 +401,9 @@ struct PrimaryAction: View {
+@@ -401,7 +401,7 @@ struct PrimaryAction: View {
    }
    var body: some View {
      Button(action: action) {
 -      Text(title).font(.system(size: 17, weight: .semibold)).foregroundStyle(
--        enabled ? onAccent : Color.primary
--      )
--      .frame(maxWidth: .infinity)
-+      Text(title).fontWeight(.semibold).foregroundStyle(enabled ? onAccent : Color.primary).frame(maxWidth: .infinity)
-     }
--    .buttonStyle(.glassProminent).buttonBorderShape(.capsule).controlSize(.extraLarge)
--    .tint(accent).background(enabled ? accent : Color.clear, in: .capsule)
-+    .buttonStyle(.glassProminent).buttonBorderShape(.capsule).controlSize(.extraLarge).tint(accent)
-     .keyboardShortcut(.defaultAction)
-   }
- }
-diff --git a/App/Settings.swift b/App/Settings.swift
-index 60ac12f..37654d7 100644
---- a/App/Settings.swift
-+++ b/App/Settings.swift
-@@ -5,12 +5,7 @@ struct RotationSetting: View {
-   @Environment(\.accent) private var accent
-   @AppStorage("study.rotate") private var rotate = true
-   var body: some View {
--    Toggle(isOn: $rotate) {
--      HStack {
--        Text("Shuffle study voices")
--        Spacer()
--      }
--    }.toggleStyle(.switch).tint(accent).frame(minHeight: 44)
-+    Toggle("Shuffle study voices", isOn: $rotate).tint(accent)
-   }
- }
- struct VoiceLink: View {
-@@ -28,14 +23,14 @@ struct VoiceLink: View {
-         Text(lang.title + " voice")
-         Spacer()
-         Text("Waiting").foregroundStyle(.secondary)
--      }.frame(minHeight: 48)
-+      }
-     } else if case .failed = audio.availability[lang.rawValue] {
-       HStack {
-         Text(lang.title + " voice")
-         Spacer()
-         Button("Retry download") { Task { await audio.prepare(lang.rawValue) } }
-           .buttonStyle(.plain).foregroundStyle(.tint)
--      }.frame(minHeight: 48)
-+      }
-     } else if case .downloading(let fraction) = audio.availability[lang.rawValue] {
-       HStack(spacing: 8) {
-         Text(lang.title + " voice")
-@@ -46,7 +41,7 @@ struct VoiceLink: View {
-         } else {
-           ProgressView().controlSize(.small)
-         }
--      }.frame(minHeight: 48)
-+      }
-     } else {
-       #if os(macOS)
-         Button {
-@@ -67,14 +62,8 @@ struct VoiceLink: View {
-         NavigationLink {
-           VoiceList(lang: lang, selection: $selection)
-         } label: {
--          HStack(spacing: 8) {
--            Text(lang.title + " voice")
--            Spacer()
--            Text(selection).foregroundStyle(.secondary)
--            Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(
--              .tertiary)
--          }.frame(minHeight: 48).contentShape(Rectangle())
--        }.buttonStyle(.plain)
-+          LabeledContent(lang.title + " voice", value: selection)
-+        }
-       #endif
-     }
-   }
-@@ -160,32 +149,11 @@ struct FeedbackSettings: View {
-   @AppStorage("study.haptics") private var haptics = true
-   @AppStorage("study.motion") private var motion = true
-   var body: some View {
--    VStack(spacing: 8) {
--      Toggle(isOn: $quiet) {
--        HStack {
--          Text("Quiet practice")
--          Spacer()
--        }
--      }
--      Toggle(isOn: $sounds) {
--        HStack {
--          Text("Sound effects")
--          Spacer()
--        }
--      }
--      .disabled(quiet)
--      Toggle(isOn: $haptics) {
--        HStack {
--          Text("Haptics")
--          Spacer()
--        }
--      }
--      Toggle(isOn: $motion) {
--        HStack {
--          Text("Animations")
--          Spacer()
--        }
--      }
--    }.toggleStyle(.switch).tint(accent)
-+    Section("Feedback") {
-+      Toggle("Quiet practice", isOn: $quiet)
-+      Toggle("Sound effects", isOn: $sounds).disabled(quiet)
-+      Toggle("Haptics", isOn: $haptics)
-+      Toggle("Animations", isOn: $motion)
-+    }.tint(accent)
-   }
- }
++      Text(title).sized(17, .semibold).foregroundStyle(
+         enabled ? onAccent : Color.primary
+       )
+       .frame(maxWidth: .infinity)
 diff --git a/App/Spelling.swift b/App/Spelling.swift
-index c42284d..d384235 100644
+index c42284d..8ea3007 100644
 --- a/App/Spelling.swift
 +++ b/App/Spelling.swift
-@@ -132,7 +132,7 @@ extension Review {
+@@ -131,9 +131,7 @@ extension Review {
+     VStack(alignment: .leading, spacing: 0) {
        VStack(alignment: .leading, spacing: 8) {
          HStack {
-           Text(mode == .type ? "Translate into " + language(deck.to) : language(deck.to)).font(
+-          Text(mode == .type ? "Translate into " + language(deck.to) : language(deck.to)).font(
 -            .system(size: 16, weight: .semibold, design: .rounded)
-+            .study(16, .semibold)
-           ).foregroundStyle(accentInk)
+-          ).foregroundStyle(accentInk)
++          Text(mode == .type ? "Translate into " + language(deck.to) : language(deck.to)).sized(16, .semibold, .rounded).foregroundStyle(accentInk)
            Spacer()
            ExampleButton {
-@@ -141,7 +141,7 @@ extension Review {
+             answer = ""
+@@ -141,7 +139,7 @@ extension Review {
            }
          }
          TextField("Your answer", text: $answer, axis: .vertical).focused($focus)
 -          .font(.system(size: 24, weight: .bold, design: .rounded)).textFieldStyle(.plain)
-+          .font(.study(24, .bold)).textFieldStyle(.plain)
++          .sized(24, .bold, .rounded).textFieldStyle(.plain)
            .autocorrectionDisabled().tint(accentInk)
            #if os(iOS)
              .textInputAutocapitalization(.never)
 diff --git a/App/StoryReader.swift b/App/StoryReader.swift
-index 81415c1..3598f72 100644
+index 81415c1..43d6b0e 100644
 --- a/App/StoryReader.swift
 +++ b/App/StoryReader.swift
-@@ -33,17 +33,20 @@ struct Stories: View {
-   @AppStorage("study.motion") private var motion = true
-   private var animation: Animation? { motion && !reduceMotion ? .easeInOut(duration: 0.25) : nil }
-   #if os(iOS)
--    let close: () -> Void
--    init(close: @escaping () -> Void) {
--      self.close = close
--      _location = State(initialValue: StoryLocation())
--    }
-+    init() { _location = State(initialValue: StoryLocation()) }
-   #else
-     init(location: StoryLocation) { _location = State(initialValue: location) }
-   #endif
- 
-   var body: some View {
-     Group {
-+      #if os(iOS)
-+        catalogue.navigationDestination(isPresented: Binding { location.selection != nil } set: { if !$0 { location.select(nil) } }) {
-+          if let story = location.selection {
-+            StoryReader(story: story, bookmark: store.storyBookmark(story.id), location: location) { location.select(nil) }.id(story.id)
-+          }
-+        }
-+      #else
-       if let story = location.selection, !story.adult || showAdults {
-         StoryReader(
-           story: story, bookmark: store.storyBookmark(story.id),
-@@ -53,6 +56,7 @@ struct Stories: View {
-       } else {
-         catalogue
-       }
-+      #endif
-     }
-     .onChange(of: showAdults) {
-       if !showAdults { location.hideAdults() }
-@@ -77,16 +81,22 @@ struct Stories: View {
-     #endif
-   }
- 
-+  #if os(iOS)
-+    private var catalogue: some View {
-+      List {
-+        rows(Story.general).listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 20))
-+        if showAdults && !Story.adults.isEmpty {
-+          DisclosureGroup("Hidden stories", isExpanded: $location.expanded) { rows(Story.adults) }
-+        }
-+        if Story.general.isEmpty { Text("Stories unavailable") }
-+      }
-+      .listStyle(.plain)
-+      .navigationTitle("Stories")
-+      .toolbarTitleDisplayMode(.inlineLarge)
-+    }
-+  #else
-   private var catalogue: some View {
+@@ -81,7 +81,7 @@ struct Stories: View {
      VStack(spacing: 16) {
--      #if os(iOS)
--        HStack {
+       #if os(iOS)
+         HStack {
 -          Text("Stories").font(.system(size: 32, weight: .bold))
--          Spacer()
--          Button(action: close) { RoundSymbol(symbol: "xmark", floating: true) }
--            .buttonStyle(.plain).accessibilityLabel("Close stories").help("Back to Learn")
--        }.padding(.horizontal, 20).padding(.top, 16)
--      #endif
-       ScrollViewReader { proxy in
-         ScrollView {
-           VStack(spacing: 0) {
-@@ -121,6 +131,7 @@ struct Stories: View {
-       }
-     }.frame(maxWidth: 640)
-   }
-+  #endif
- 
-   private func rows(_ items: [Story]) -> some View {
-     ForEach(items) { story in
-@@ -138,10 +149,10 @@ struct Stories: View {
++          Text("Stories").sized(32, .bold)
+           Spacer()
+           Button(action: close) { RoundSymbol(symbol: "xmark", floating: true) }
+             .buttonStyle(.plain).accessibilityLabel("Close stories").help("Back to Learn")
+@@ -138,10 +138,10 @@ struct Stories: View {
                }
              }.frame(width: 84, height: 52)
              VStack(alignment: .leading, spacing: 4) {
 -              Text(story.title).font(.system(size: 18, weight: .semibold)).fixedSize(
-+              Text(story.title).font(.study(18, .semibold)).fixedSize(
++              Text(story.title).sized(18, .semibold).fixedSize(
                  horizontal: false, vertical: true)
                Text(story.cast.map(\.rawValue).joined(separator: story.cast.count == 2 ? " & " : ", "))
 -                .font(.system(size: 14)).foregroundStyle(.secondary)
-+                .font(.study(14)).foregroundStyle(.secondary)
++                .sized(14).foregroundStyle(.secondary)
              }
              Spacer(minLength: 0)
              if count == story.lines.count {
-@@ -172,7 +183,9 @@ struct Stories: View {
-             .help("Reset " + story.title)
-         }
-       }
--      if story.id != items.last?.id { Divider().padding(.leading, 100) }
-+      #if os(macOS)
-+        if story.id != items.last?.id { Divider().padding(.leading, 100) }
-+      #endif
-     }
-   }
- }
-@@ -212,6 +225,7 @@ struct StoryReader: View {
- 
-   var body: some View {
-     VStack(spacing: 16) {
-+      #if os(macOS)
-       HStack {
-         Button {
-           stop()
-@@ -220,7 +234,7 @@ struct StoryReader: View {
+@@ -220,7 +220,7 @@ struct StoryReader: View {
            RoundSymbol(symbol: "chevron.backward", floating: true)
          }.buttonStyle(.plain).accessibilityLabel("All stories").help("All stories")
          Spacer(minLength: 8)
 -        Text(story.title).font(.system(size: 20, weight: .bold))
-+        Text(story.title).font(.study(20, .bold))
++        Text(story.title).sized(20, .bold)
            .multilineTextAlignment(.center)
          Spacer(minLength: 8)
          Menu {
-@@ -242,6 +256,7 @@ struct StoryReader: View {
-           .help("Story progress").accessibilityLabel(
-             "Story progress, \(index + 1) of \(story.lines.count)")
-       }.padding(.horizontal, 20).padding(.top, 16)
-+      #endif
-       ScrollViewReader { proxy in
-         ScrollView {
-           VStack(spacing: 16) {
-@@ -300,13 +315,13 @@ struct StoryReader: View {
+@@ -268,9 +268,11 @@ struct StoryReader: View {
+               .transition(animate ? .opacity.combined(with: .offset(y: 8)) : .identity)
+             }
+ 
+-          }.padding(.horizontal, 16).padding(.vertical, 8)
++          }.padding(.horizontal, 16).padding(.top, 16).padding(.bottom, 8)
+         }.defaultScrollAnchor(.bottom, for: .initialOffset)
+           .defaultScrollAnchor(.top, for: .alignment)
++          // Lines fade out under the title rather than being sliced by it.
++          .mask { VStack(spacing: 0) { LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: 16); Color.black } }
+           // The new bubble must have a frame before AppKit resolves the destination.
+           // A fixed end marker still has its old position during an animated insert.
+           .onScrollGeometryChange(for: CGFloat.self) {
+@@ -300,13 +302,13 @@ struct StoryReader: View {
                Image(systemName: automatic ? "pause.fill" : "play.fill")
                Text(automatic ? "Pause" : "Autoplay")
              }
 -            .font(.system(size: 16, weight: .semibold)).foregroundStyle(ink)
-+            .font(.study(16, .semibold)).foregroundStyle(ink)
++            .sized(16, .semibold).foregroundStyle(ink)
              .frame(minWidth: 128, maxHeight: .infinity).contentShape(.capsule)
            #else
              Label(
                automatic ? "Pause" : "Autoplay", systemImage: automatic ? "pause.fill" : "play.fill"
              )
 -            .font(.system(size: 16, weight: .semibold)).frame(minWidth: 96)
-+            .font(.study(16, .semibold)).frame(minWidth: 96)
++            .sized(16, .semibold).frame(minWidth: 96)
            #endif
          }
          #if os(macOS)
-@@ -324,8 +339,26 @@ struct StoryReader: View {
-       #if os(macOS)
-         .fixedSize(horizontal: false, vertical: true)
+@@ -326,6 +328,7 @@ struct StoryReader: View {
        #endif
-+      .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
        .padding(.horizontal, 16).padding(.bottom, 16)
      }.frame(maxWidth: 640)
-+      #if os(iOS)
-+        .navigationTitle(story.title)
-+        .navigationBarTitleDisplayMode(.inline)
-+        .toolbar {
-+          ToolbarItem(placement: .topBarTrailing) {
-+            Menu {
-+              Button("Start over", systemImage: "arrow.counterclockwise") {
-+                stop()
-+                location.translations.removeAll()
-+                index = 0
-+                save()
-+              }
-+            } label: { Text("\(index + 1)/\(story.lines.count)").monospacedDigit() }
-+              .accessibilityLabel("Story progress, \(index + 1) of \(story.lines.count)")
-+          }
-+        }
-+      #endif
++      .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
        .environment(\.storyMeanings, story.adult ? Words.glossary["fi-adult"] ?? [:] : [:])
        .onAppear {
          audio.error = nil
-@@ -396,6 +429,11 @@ private struct StoryBubble: View {
+@@ -396,6 +399,7 @@ private struct StoryBubble: View {
    let replay, lookup, translate: () -> Void
    @Environment(\.accent) private var accent
    @Environment(\.accentInk) private var ink
-+  @Environment(\.dynamicTypeSize) private var textSize
-+  // At accessibility sizes the words need the whole width.
-+  private var row: AnyLayout {
-+    textSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout(alignment: .center, spacing: 0))
-+  }
++  @Environment(\.colorScheme) private var scheme
  
    private var avatar: some View {
      VStack(spacing: 0) {
-@@ -404,31 +442,33 @@ private struct StoryBubble: View {
+@@ -404,7 +408,7 @@ private struct StoryBubble: View {
        } else {
          Portrait(person: line.actor.voice, actor: line.actor)
        }
 -      Text(line.actor.rawValue).font(.system(size: 13, weight: .semibold))
-+      Text(line.actor.rawValue).font(.study(13, .semibold))
++      Text(line.actor.rawValue).sized(13, .semibold)
      }.frame(width: 56)
    }
    var body: some View {
-     HStack(alignment: .top, spacing: 8) {
-       if right { Spacer(minLength: 16) } else { avatar }
+@@ -413,22 +417,22 @@ private struct StoryBubble: View {
        VStack(alignment: .leading, spacing: 4) {
--        HStack(alignment: .center, spacing: 0) {
-+        row {
+         HStack(alignment: .center, spacing: 0) {
            WordPhrase(text: line.finnish, from: "fi-FI", to: "en-AU", interrupt: lookup)
 -            .font(.system(size: 18, weight: .semibold))
-+            .font(.study(18, .semibold))
++            .sized(18, .semibold)
              .fixedSize(horizontal: false, vertical: true)
              .padding(.trailing, 8)
-+          HStack(spacing: 0) {
            Button(action: replay) {
 -            Image(systemName: "speaker.wave.2.fill").foregroundStyle(ink).font(.system(size: 16))
-+            Image(systemName: "speaker.wave.2.fill").foregroundStyle(ink).font(.study(16))
++            Image(systemName: "speaker.wave.2.fill").foregroundStyle(ink).sized(16)
                .symbolEffect(.variableColor.iterative, isActive: active && animate)
                .frame(width: 44, height: 44).contentShape(.rect)
            }.accessibilityLabel("Replay " + line.finnish).help("Replay")
            Button(action: translate) {
 -            Image(systemName: "translate").foregroundStyle(ink).font(.system(size: 17))
-+            Image(systemName: "translate").foregroundStyle(ink).font(.study(17))
++            Image(systemName: "translate").foregroundStyle(ink).sized(17)
                .frame(width: 44, height: 44).contentShape(.rect)
            }.accessibilityLabel(translated ? "Hide English" : "Show English")
              .help(translated ? "Hide English" : "Show English")
-+          }.dynamicTypeSize(...DynamicTypeSize.xxxLarge)
          }.buttonStyle(.plain)
          if translated {
 -          Text(line.english).font(.system(size: 16))
-+          Text(line.english).font(.study(16))
++          Text(line.english).sized(16)
              .foregroundStyle(.primary.opacity(0.8)).fixedSize(horizontal: false, vertical: true)
              .padding(.trailing, 8).padding(.bottom, 8).onTapGesture(perform: replay)
          }
+@@ -440,7 +444,7 @@ private struct StoryBubble: View {
+         }.buttonStyle(.plain).accessibilityHidden(true)
+       }
+       .background(
+-        right ? accent.opacity(0.16) : Color.primary.opacity(0.064),
++        right ? accent.opacity(scheme == .dark ? 0.32 : 0.16) : Color.primary.opacity(scheme == .dark ? 0.13 : 0.064),
+         in: .rect(cornerRadius: 24)
+       )
+       .environment(\.studyVoice, line.actor.voice)
 diff --git a/Voice/Package.resolved b/Voice/Package.resolved
-index 1de0cc1..eb83370 100644
+index 1de0cc1..cbfab87 100644
 --- a/Voice/Package.resolved
 +++ b/Voice/Package.resolved
-@@ -1,6 +1,24 @@
+@@ -1,6 +1,15 @@
  {
 -  "originHash" : "6751e1498df953a17c20613d072af9a9fd97df286ffd3f805570d9ebf13d0c9a",
-+  "originHash" : "72f291e664be76d511065e53cea646458147a60104069f2574bdf6c26a28228e",
++  "originHash" : "0f9e0d71e856079c3ef8344fee84f99c6034b75959f0e20dedf6890e4b16d1df",
    "pins" : [
 +    {
 +      "identity" : "protocol",
@@ -1176,15 +735,6 @@ index 1de0cc1..eb83370 100644
 +      "state" : {
 +        "revision" : "8ee627d4a0727a30d034499ea93ba7ffecbb9da6",
 +        "version" : "0.5.3"
-+      }
-+    },
-+    {
-+      "identity" : "ui",
-+      "kind" : "remoteSourceControl",
-+      "location" : "https://github.com/plarza/ui",
-+      "state" : {
-+        "revision" : "1d805d5432ae6c536c9b9f610575b6e453250bc0",
-+        "version" : "0.17.2"
 +      }
 +    },
      {

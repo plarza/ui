@@ -1,5 +1,5 @@
 diff --git a/Aza/App/Main.swift b/Aza/App/Main.swift
-index 2d75091..1c9a926 100644
+index 2d75091..da6b711 100644
 --- a/Aza/App/Main.swift
 +++ b/Aza/App/Main.swift
 @@ -9,7 +9,7 @@ struct Main: App {
@@ -7,218 +7,152 @@ index 2d75091..1c9a926 100644
              Root()
                  .environment(identity)
 -                .azaUI(name: "aza", appearance: .dark, showsSignIn: false)
-+                .azaUI(name: "aza", appearance: .system, showsSignIn: false)
++                .azaUI(name: "aza", showsSignIn: false)
                  .onOpenURL { identity.open($0) }
          }
      }
 diff --git a/Aza/UI/AppPage.swift b/Aza/UI/AppPage.swift
-index 89b9fb9..27912f7 100644
+index 89b9fb9..4159357 100644
 --- a/Aza/UI/AppPage.swift
 +++ b/Aza/UI/AppPage.swift
-@@ -8,13 +8,13 @@ struct AppPage: View {
-     let app: String
-     @State private var signingOut: AccountState.Client?
-     @State private var removing = false
-+    @Environment(\.dynamicTypeSize) private var textSize
- 
-     var body: some View {
--        ScrollView {
--            if let access = identity.apps.first(where: { $0.app == app }) {
--                content(access)
--            }
-+        List {
-+            if let access = identity.apps.first(where: { $0.app == app }) { content(access) }
-         }
-+        .contentMargins(.top, 8, for: .scrollContent)
-         .navigationBarTitleDisplayMode(.inline)
-         .refreshable { await identity.refresh(alert: true) }
-         .onChange(of: identity.apps.contains { $0.app == app }) { _, present in if !present { dismiss() } }
-@@ -41,50 +41,34 @@ struct AppPage: View {
-     /// Revoking a client hides every record it published (protocol section 10).
-     private static let postsGo = "Its posts disappear for good."
- 
--    private func content(_ access: AppAccess) -> some View {
--        VStack(spacing: 0) {
--            AppIcon(app: app, size: 84)
--                .shadow(color: .black.opacity(0.3), radius: 16, y: 8)
--                .padding(.top, 12)
--            Text(identity.appName(app))
+@@ -47,7 +47,7 @@ struct AppPage: View {
+                 .shadow(color: .black.opacity(0.3), radius: 16, y: 8)
+                 .padding(.top, 12)
+             Text(identity.appName(app))
 -                .font(.system(size: 28, weight: .bold, design: .rounded))
--                .padding(.top, 14)
--            if let line = identity.appLine(app, nil) {
--                Text(line).font(.subheadline).foregroundStyle(.secondary).padding(.top, 2)
--            }
--            SectionTitle("Can")
--            GlassGroup {
--                let permissions = Scope.permissions(access.scopes, app: identity.appName(app))
--                ForEach(permissions, id: \.self) { permission in
--                    PermissionRow(permission: permission)
--                    if permission != permissions.last { RowDivider() }
--                }
--            }
--            SectionTitle("Signed in on")
--            GlassGroup {
--                ForEach(access.clients, id: \.client) { client in
--                    HStack(spacing: 8) {
--                        Row(title: client.label ?? AppAccess.unnamed,
--                            subtitle: [approvedLine(client),
--                                       client.scopes.sorted() == access.scopes.sorted() ? nil : Scope.summary(client.scopes)]
--                                .compactMap(\.self).joined(separator: " · ")) {
--                            RowSymbol(name: DeviceKind.symbol(client.label))
--                        }
++                .sized(28, .bold, .rounded)
+                 .padding(.top, 14)
+             if let line = identity.appLine(app, nil) {
+                 Text(line).font(.subheadline).foregroundStyle(.secondary).padding(.top, 2)
+@@ -70,10 +70,16 @@ struct AppPage: View {
+                                 .compactMap(\.self).joined(separator: " · ")) {
+                             RowSymbol(name: DeviceKind.symbol(client.label))
+                         }
 -                        Button("Sign out") { signingOut = client }
 -                            .font(.subheadline.weight(.medium))
 -                            .foregroundStyle(.red)
 -                            .buttonStyle(.glass)
--                            .accessibilityLabel("Sign out \(client.label ?? AppAccess.unnamed)")
-+    @ViewBuilder private func content(_ access: AppAccess) -> some View {
-+        Section { PageHeader(title: identity.appName(app), subtitle: identity.appLine(app, nil)) { AppIcon(app: app, size: 84) } }
-+        Section("Can") {
-+            ForEach(Scope.permissions(access.scopes, app: identity.appName(app)), id: \.self) { PermissionRow(permission: $0) }
-+        }
-+        Section("Signed in on") {
-+            ForEach(access.clients, id: \.client) { client in
-+                let layout = textSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
-+                layout {
-+                    Row(title: client.label ?? AppAccess.unnamed,
-+                        subtitle: [approvedLine(client),
-+                                   client.scopes.sorted() == access.scopes.sorted() ? nil : Scope.summary(client.scopes)]
-+                            .compactMap(\.self).joined(separator: " · ")) {
-+                        RowSymbol(name: DeviceKind.symbol(client.label))
++                        // The system's glass button, drawn the same, but answering over 44 points: its own answers only where it's drawn.
++                        Button { signingOut = client } label: {
++                            Text("Sign out")
++                                .font(.subheadline.weight(.medium))
++                                .foregroundStyle(.red)
++                                .padding(.horizontal, 12).padding(.vertical, 6.5)
++                                .glassEffect(.regular.interactive(), in: .capsule)
++                                .contentShape(Rectangle().inset(by: -8))
++                        }
++                            .buttonStyle(.plain)
+                             .accessibilityLabel("Sign out \(client.label ?? AppAccess.unnamed)")
                      }
--                    if client.client != access.clients.last?.client { RowDivider() }
-+                    if !textSize.isAccessibilitySize { Spacer(minLength: 0) }
-+                    Button("Sign out") { signingOut = client }
-+                        .buttonStyle(.bordered).tint(.primary)
-+                        .controlSize(.large)
-+                        .accessibilityLabel("Sign out \(client.label ?? AppAccess.unnamed)")
-                 }
-             }
--            DestructiveButton("Remove \(identity.appName(app))") { removing = true }
--                .padding(.top, 26)
-+        }
-+        Section {
-+            Button("Remove \(identity.appName(app))", role: .destructive) { removing = true }
-+                .frame(minHeight: 32)
-                 .accessibilityIdentifier("removeApp")
-         }
--        .padding(.horizontal, 20)
--        .padding(.bottom, 24)
-     }
- 
-     private func approvedLine(_ client: AccountState.Client) -> String? {
-@@ -99,15 +83,7 @@ struct PermissionRow: View {
-     let permission: Scope.Permission
- 
+                     if client.client != access.clients.last?.client { RowDivider() }
+@@ -101,7 +107,7 @@ struct PermissionRow: View {
      var body: some View {
--        HStack(spacing: 12) {
--            Image(systemName: permission.symbol)
+         HStack(spacing: 12) {
+             Image(systemName: permission.symbol)
 -                .font(.system(size: 18))
--                .foregroundStyle(.secondary)
--                .frame(width: 34, height: 22)
--            Text(permission.title)
--            Spacer(minLength: 0)
--        }
--        .frame(minHeight: 50)
-+        Row(title: permission.title) { RowSymbol(name: permission.symbol) }
-         .accessibilityElement(children: .combine)
-     }
- }
++                .sized(18)
+                 .foregroundStyle(.secondary)
+                 .frame(width: 34, height: 22)
+             Text(permission.title)
 diff --git a/Aza/UI/ApproveSheet.swift b/Aza/UI/ApproveSheet.swift
-index 277b8be..6be434f 100644
+index 277b8be..52454cc 100644
 --- a/Aza/UI/ApproveSheet.swift
 +++ b/Aza/UI/ApproveSheet.swift
-@@ -13,32 +13,14 @@ struct ApproveSheet: View {
- 
-     var body: some View {
+@@ -15,30 +15,34 @@ struct ApproveSheet: View {
          Asking(approve: signsIn ? "Sign in" : "Allow", answer: answer) {
--            VStack(spacing: 0) {
--                AppIcon(app: app, size: 64)
+             VStack(spacing: 0) {
+                 AppIcon(app: app, size: 64)
 -                    .shadow(color: .black.opacity(0.3), radius: 14, y: 6)
--                Text(signsIn ? "Sign in to \(identity.appName(app))?" : "Allow \(identity.appName(app))?")
++                    .shadow(color: .black.opacity(0.2), radius: 14, y: 6)
+                 Text(signsIn ? "Sign in to \(identity.appName(app))?" : "Allow \(identity.appName(app))?")
 -                    .font(.system(size: 24, weight: .bold, design: .rounded))
--                    .multilineTextAlignment(.center)
--                    .padding(.top, 14)
--                Text(app)
++                    .sized(24, .bold, .rounded)
+                     .multilineTextAlignment(.center)
+                     .padding(.top, 14)
+                 Text(app)
 -                    .font(.subheadline.weight(.medium))
 -                    .foregroundStyle(.secondary)
--                    .padding(.top, 2)
--                    .accessibilityLabel("App ID \(app)")
-+            Section {
-+                PageHeader(title: signsIn ? "Sign in to \(identity.appName(app))?" : "Allow \(identity.appName(app))?", subtitle: app) { AppIcon(app: app, size: 64) }
++                    // The name and icon are the app's own claim; this can't be, so it's set to be read.
++                    .font(.callout.weight(.medium))
++                    .foregroundStyle(.primary.opacity(0.75))
+                     .padding(.top, 2)
+                     .accessibilityLabel("App ID \(app)")
              }
--            .frame(maxWidth: .infinity)
--            GlassGroup {
-+            Section {
-                 Row(title: device.title, subtitle: device.subtitle) { RowSymbol(name: device.symbol) }
+             .frame(maxWidth: .infinity)
++            // Who asks, apart from what it may do. No headings: the account's ID has to fit without scrolling.
++            GlassGroup { Row(title: device.title, subtitle: device.subtitle ?? "Is asking") { RowSymbol(name: device.symbol) } }
++                .padding(.top, 20)
+             GlassGroup {
+-                Row(title: device.title, subtitle: device.subtitle) { RowSymbol(name: device.symbol) }
 -                RowDivider()
--                let permissions = Scope.permissions(request.info.scopes, app: identity.appName(app))
--                ForEach(permissions, id: \.self) { permission in
--                    PermissionRow(permission: permission)
--                    if permission != permissions.last { RowDivider() }
--                }
-+                ForEach(Scope.permissions(request.info.scopes, app: identity.appName(app)), id: \.self) { PermissionRow(permission: $0) }
+                 let permissions = Scope.permissions(request.info.scopes, app: identity.appName(app))
+                 ForEach(permissions, id: \.self) { permission in
+                     PermissionRow(permission: permission)
+                     if permission != permissions.last { RowDivider() }
+                 }
              }
 -            .padding(.top, 20)
--            SectionTitle("As")
++            .padding(.top, 10)
+             SectionTitle("As")
 -            identity.chip()
-+            Section("As") { AccountHeader() }
++            // Its ID stands under it, large, so the pill doesn't repeat it.
++            identity.chip(withID: false)
++            ComparableID(identity: identity.identity).padding(.top, 10)
          }
      }
  
-@@ -60,25 +42,16 @@ struct PairingSheet: View {
- 
-     var body: some View {
+@@ -62,11 +66,11 @@ struct PairingSheet: View {
          Asking(approve: "Add device", answer: answer) {
--            VStack(spacing: 0) {
--                Image(systemName: DeviceKind.symbol(pairing.label))
+             VStack(spacing: 0) {
+                 Image(systemName: DeviceKind.symbol(pairing.label))
 -                    .font(.system(size: 34, weight: .light))
--                    .frame(width: 64, height: 64)
--                    .glassEffect(.regular, in: .circle)
--                Text("Add \(pairing.label)?")
++                    .sized(34, .light)
+                     .frame(width: 64, height: 64)
+                     .glassEffect(.regular, in: .circle)
+                 Text("Add \(pairing.label)?")
 -                    .font(.system(size: 24, weight: .bold, design: .rounded))
--                    .multilineTextAlignment(.center)
--                    .padding(.top, 14)
-+            Section {
-+                PageHeader(title: "Add \(pairing.label)?") {
-+                    Image(systemName: DeviceKind.symbol(pairing.label)).font(.system(size: 52, weight: .light)).accessibilityHidden(true)
-+                }
++                    .sized(24, .bold, .rounded)
+                     .multilineTextAlignment(.center)
+                     .padding(.top, 14)
              }
--            .frame(maxWidth: .infinity)
--            GlassGroup {
-+            Section {
-                 PermissionRow(permission: .init(symbol: "key", title: "Act for your account"))
--                RowDivider()
-                 PermissionRow(permission: .init(symbol: "lock", title: "Read your apps' data"))
+@@ -78,7 +82,9 @@ struct PairingSheet: View {
              }
--            .padding(.top, 20)
--            SectionTitle("To")
+             .padding(.top, 20)
+             SectionTitle("To")
 -            identity.chip()
-+            Section("To") { AccountHeader() }
++            // Its ID stands under it, large, so the pill doesn't repeat it.
++            identity.chip(withID: false)
++            ComparableID(identity: identity.identity).padding(.top, 10)
          }
      }
  }
-@@ -90,30 +63,14 @@ private struct Asking<Content: View>: View {
+@@ -89,31 +95,45 @@ private struct Asking<Content: View>: View {
+     let answer: (Bool) -> Void
      @ViewBuilder let content: Content
  
++    @Environment(\.dynamicTypeSize) private var textSize
++    /// With bigger text the page is longer than the sheet, so the answers come after it: you pass whose account it is
++    /// before you can say yes.
++    private var after: Bool { textSize > .xLarge }
++
      var body: some View {
--        VStack(spacing: 0) {
--            ScrollView {
+         VStack(spacing: 0) {
+             ScrollView {
 -                VStack(alignment: .leading, spacing: 0) { content }
 -                    .padding(.horizontal, 20)
 -                    .padding(.top, 28)
--            }
--            .scrollBounceBehavior(.basedOnSize)
++                VStack(alignment: .leading, spacing: 0) {
++                    content
++                    if after { answers.padding(.top, 24) }
++                }
++                .padding(.horizontal, 20)
++                .padding(.top, 28)
+             }
+             .scrollBounceBehavior(.basedOnSize)
 -            VStack(spacing: 4) {
 -                Button { answer(true) } label: {
 -                    Text(approve).font(.headline).frame(maxWidth: .infinity, minHeight: 50)
-+        List { content }
-+            .contentMargins(.top, 28, for: .scrollContent)
-+            .safeAreaBar(edge: .bottom) {
-+                VStack(spacing: 8) {
-+                    primary(approve) { answer(true) }.accessibilityIdentifier("approve")
-+                    secondary("Not now") { answer(false) }.accessibilityIdentifier("deny")
-                 }
+-                }
 -                .buttonStyle(.glassProminent)
 -                .tint(.white)
 -                .foregroundStyle(.black)
@@ -228,618 +162,210 @@ index 277b8be..6be434f 100644
 -                }
 -                .buttonStyle(.plain)
 -                .accessibilityIdentifier("deny")
-+                .scenePadding(.horizontal)
++            if !after {
++                answers
++                    .padding(.horizontal, 20)
++                    .padding(.top, 12)
++                    .padding(.bottom, 8)
++            }
++        }
++    }
++
++    private var answers: some View {
++        VStack(spacing: 4) {
++            Button { answer(true) } label: {
++                Text(approve).font(.headline).frame(maxWidth: .infinity, minHeight: 50)
++            }
++            .buttonStyle(.glassProminent)
++            .tint(.primary)
++            .foregroundStyle(Color(.systemBackground))
++            .accessibilityIdentifier("approve")
++            Button { answer(false) } label: {
++                Text("Not now").font(.headline).frame(maxWidth: .infinity, minHeight: 50).contentShape(.rect)
              }
 -            .padding(.horizontal, 20)
 -            .padding(.top, 12)
 -            .padding(.bottom, 8)
--        }
++            .buttonStyle(.plain)
++            .accessibilityIdentifier("deny")
+         }
      }
  }
 diff --git a/Aza/UI/Backup.swift b/Aza/UI/Backup.swift
-index a908e7c..19e6e8e 100644
+index a908e7c..c40aae6 100644
 --- a/Aza/UI/Backup.swift
 +++ b/Aza/UI/Backup.swift
-@@ -15,12 +15,17 @@ struct Backup: View {
- 
+@@ -82,9 +82,9 @@ struct BackupPrompt: View {
      var body: some View {
-         NavigationStack {
--            ScrollView {
--                VStack(alignment: .leading, spacing: 16) {
--                    Text(explanation).foregroundStyle(.secondary)
-+            Form {
-+                Section {
-+                    if file == nil {
-+                        SecureField("Password", text: $password)
-+                        SecureField("Password again", text: $again)
-+                    }
-+                } footer: { Text(explanation).font(.subheadline) }
-+            }
-+            .safeAreaBar(edge: .bottom) {
-+                Group {
-                     if file == nil {
--                        SecureField("Password", text: $password).modifier(Field())
--                        SecureField("Password again", text: $again).modifier(Field())
-                         primary("Create backup file") {
-                             Task {
-                                 file = await identity.backup(password: password)
-@@ -29,15 +34,14 @@ struct Backup: View {
-                         }
-                         .disabled(password.count < 8 || password != again)
-                     } else {
--                        primary(working ? "Signing out…" : "Save the backup file") { exporting = true }
--                            .disabled(working)
-+                        primary(working ? "Signing out…" : "Save the backup file") { exporting = true }.disabled(working)
-                     }
-                 }
--                .padding(20)
-+                .scenePadding(.horizontal)
-             }
-             .navigationTitle(signingOut ? "Sign out" : "Back up")
-             .navigationBarTitleDisplayMode(.inline)
--            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel", systemImage: "xmark") { dismiss() } } }
-+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button(role: .cancel) { dismiss() } } }
-             .fileExporter(isPresented: $exporting, document: BackupFile(data: file ?? Data()),
-                           contentType: .data, defaultFilename: "aza backup") { result in
-                 guard case .success = result else { return }
-@@ -55,13 +59,7 @@ struct Backup: View {
-     }
- 
-     private var explanation: String {
--        file == nil ? "Choose a password." : "Anyone with this file and its password can take your account."
--    }
--}
--
--private struct Field: ViewModifier {
--    func body(content: Content) -> some View {
--        content.font(.title3).padding(16).glassEffect(.regular, in: .rect(cornerRadius: 18))
-+        file == nil ? "Choose a password of 8 characters or more." : "Anyone with this file and its password can take your account."
-     }
- }
- 
-@@ -80,11 +78,11 @@ struct BackupPrompt: View {
-     @State private var backingUp = false
- 
-     var body: some View {
--        VStack(spacing: 4) {
-+        VStack(spacing: 8) {
+         VStack(spacing: 4) {
              Spacer()
-             Image(systemName: "key.fill").font(.system(size: 56)).foregroundStyle(.secondary)
+-            Image(systemName: "key.fill").font(.system(size: 56)).foregroundStyle(.secondary)
++            Image(systemName: "key.fill").sized(56).foregroundStyle(.secondary)
              Text("Back up your account")
 -                .font(.system(size: 30, weight: .bold, design: .rounded))
-+                .font(.title.bold())
++                .sized(30, .bold, .rounded)
                  .padding(.top, 20)
              Spacer()
              primary("Back up now") { backingUp = true }
 diff --git a/Aza/UI/Design.swift b/Aza/UI/Design.swift
-index e9a54cc..7cfbe41 100644
+index e9a54cc..83715d9 100644
 --- a/Aza/UI/Design.swift
 +++ b/Aza/UI/Design.swift
-@@ -2,63 +2,48 @@ import AzaKit
- import AzaUI
- import SwiftUI
+@@ -32,6 +32,7 @@ struct GlassGroup<Content: View>: View {
  
--/// A section's title above its group, in small capitals.
--struct SectionTitle: View {
--    let title: String
--
--    init(_ title: String) { self.title = title }
--
--    var body: some View {
--        Text(title.uppercased())
--            .font(.footnote.weight(.semibold))
--            .foregroundStyle(.secondary)
--            .padding(.horizontal, 4)
--            .padding(.top, 26)
--            .padding(.bottom, 8)
--            .frame(maxWidth: .infinity, alignment: .leading)
--    }
--}
--
--/// Rows on one sheet of glass.
--struct GlassGroup<Content: View>: View {
--    @ViewBuilder let content: Content
--
--    var body: some View {
--        VStack(spacing: 0) { content }
--            .padding(.horizontal, 16)
--            .glassEffect(.regular, in: .rect(cornerRadius: 22))
--    }
--}
--
--/// One row of a group: a leading picture, then text. Pass `chevron` when it opens a page.
-+/// One row of a list: a leading picture, then text.
+ /// One row of a group: a leading picture, then text. Pass `chevron` when it opens a page.
  struct Row<Leading: View>: View {
++    @Environment(\.dynamicTypeSize) private var textSize
      let title: String
      var subtitle: String?
--    var value: String?
--    var chevron = false
-+    /// A second line that is an ID: the end that tells it apart is never cut.
-+    var id: String?
-     @ViewBuilder let leading: Leading
-+    @Environment(\.dynamicTypeSize) private var textSize
- 
-     var body: some View {
+     var value: String?
+@@ -42,8 +43,8 @@ struct Row<Leading: View>: View {
          HStack(spacing: 12) {
              leading
--            VStack(alignment: .leading, spacing: 1) {
+             VStack(alignment: .leading, spacing: 1) {
 -                Text(title).lineLimit(1)
 -                if let subtitle { Text(subtitle).font(.footnote).foregroundStyle(.secondary).lineLimit(1) }
--            }
--            Spacer(minLength: 8)
--            if let value { Text(value).font(.footnote).foregroundStyle(.secondary) }
--            if chevron {
--                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
-+            VStack(alignment: .leading, spacing: 2) {
-+                Text(title)
-+                if let subtitle { Text(subtitle).font(.subheadline).foregroundStyle(.secondary) }
-+                if let id { Text(id).font(.subheadline).foregroundStyle(.secondary).truncationMode(.middle) }
++                Text(title).lineLimit(textSize.isAccessibilitySize ? 2 : 1)
++                if let subtitle { Text(subtitle).font(.footnote).foregroundStyle(.primary.opacity(0.6)).lineLimit(2).fixedSize(horizontal: false, vertical: true) }
              }
-+            .lineLimit(textSize.isAccessibilitySize ? 3 : 1)
+             Spacer(minLength: 8)
+             if let value { Text(value).font(.footnote).foregroundStyle(.secondary) }
+@@ -51,6 +52,8 @@ struct Row<Leading: View>: View {
+                 Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+             }
          }
--        .frame(maxWidth: .infinity, minHeight: 58, alignment: .leading)
--        .contentShape(.rect)
-+        .frame(minHeight: 32)
++        // Air for a row that needs three lines; one or two stay 58 points high.
++        .padding(.vertical, 10)
+         .frame(maxWidth: .infinity, minHeight: 58, alignment: .leading)
+         .contentShape(.rect)
      }
- }
- 
--/// A thin line between rows.
--struct RowDivider: View {
--    var body: some View { Divider().opacity(0.5) }
-+/// What a page or a sheet is about, over its groups.
-+struct PageHeader<Picture: View>: View {
-+    let title: String
-+    var subtitle: String?
-+    var id: String?
-+    @ViewBuilder let picture: Picture
-+
-+    var body: some View {
-+        VStack(spacing: 4) {
-+            picture.padding(.bottom, 8)
-+            Text(title).font(.title.bold()).multilineTextAlignment(.center).accessibilityAddTraits(.isHeader)
-+            if let subtitle { Text(subtitle).foregroundStyle(.secondary) }
-+            if let id { Text(id).font(.callout.monospaced()) }
-+        }
-+        .frame(maxWidth: .infinity)
-+        .listRowBackground(Color.clear)
-+        .listRowInsets(EdgeInsets())
-+        .listRowSeparator(.hidden)
-+    }
- }
- 
- /// A symbol in the leading column of a row.
-@@ -67,33 +52,14 @@ struct RowSymbol: View {
- 
-     var body: some View {
-         Image(systemName: name)
--            .font(.system(size: 20))
-+            .font(.title3)
-+            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-             .foregroundStyle(.secondary)
--            .frame(width: 34, height: 34)
-+            .frame(width: 34)
-             .accessibilityHidden(true)
-     }
- }
- 
--/// A full-width glass button in red, for leaving or removing.
--struct DestructiveButton: View {
--    let title: String
--    let action: () -> Void
--
--    init(_ title: String, action: @escaping () -> Void) {
--        self.title = title
--        self.action = action
--    }
--
--    var body: some View {
--        Button(role: .destructive, action: action) {
--            Text(title).frame(maxWidth: .infinity, minHeight: 50).contentShape(.rect)
--        }
--        .buttonStyle(.plain)
--        .foregroundStyle(.red)
--        .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 22))
--    }
--}
--
- /// An app's icon, from its app details; until it has one, its first letter on a colour picked from its app ID.
- struct AppIcon: View {
-     @Environment(Identity.self) private var identity
-@@ -115,7 +81,7 @@ struct AppIcon: View {
+@@ -115,11 +118,33 @@ struct AppIcon: View {
          }
          .frame(width: size, height: size)
          .clipShape(.rect(cornerRadius: size * 0.225, style: .continuous))
 -        .overlay(RoundedRectangle(cornerRadius: size * 0.225, style: .continuous).strokeBorder(.white.opacity(0.12), lineWidth: 0.5))
-+        .overlay(RoundedRectangle(cornerRadius: size * 0.225, style: .continuous).strokeBorder(.primary.opacity(0.1), lineWidth: 0.5))
++        .overlay(RoundedRectangle(cornerRadius: size * 0.225, style: .continuous).strokeBorder(.primary.opacity(0.12), lineWidth: 0.5))
          .accessibilityHidden(true)
      }
  }
-@@ -133,11 +99,6 @@ extension Identity {
-         return parts.isEmpty ? nil : parts.joined(separator: " · ")
-     }
  
--    /// This account as the chip every aza app shows.
--    func chip(interactive: Bool = false) -> AccountChip<EmptyView> {
--        AccountChip(name: name ?? "Your account", handle: handle, identity: identity, picture: picture.map(Image.init(uiImage:)),
--                    interactive: interactive)
--    }
- }
- 
- /// The date something was approved: "today", "3 Nov" this year, "3 Nov 2025" before.
-diff --git a/Aza/UI/DevicePage.swift b/Aza/UI/DevicePage.swift
-index 0b365ee..26eddfa 100644
---- a/Aza/UI/DevicePage.swift
-+++ b/Aza/UI/DevicePage.swift
-@@ -14,9 +14,10 @@ struct DevicePage: View {
-     private var here: Bool { id == identity.deviceID }
- 
-     var body: some View {
--        ScrollView {
-+        List {
-             if let device { content(device) }
-         }
-+        .contentMargins(.top, 8, for: .scrollContent)
-         .navigationBarTitleDisplayMode(.inline)
-         .onChange(of: device == nil) { _, gone in if gone { dismiss() } }
-         .sheet(isPresented: $backingUp) { Backup(signingOut: true) }
-@@ -30,43 +31,28 @@ struct DevicePage: View {
-         }
-     }
- 
--    private func content(_ device: AccountState.Device) -> some View {
-+    @ViewBuilder private func content(_ device: AccountState.Device) -> some View {
-         let approved = identity.apps.filter { $0.clients.contains { $0.by == device.id } }
--        return VStack(spacing: 0) {
--            Image(systemName: DeviceKind.symbol(device.label, fallback: "iphone"))
--                .font(.system(size: 52, weight: .light))
--                .frame(width: 96, height: 96)
--                .glassEffect(.regular, in: .circle)
--                .padding(.top, 12)
--            Text(device.label ?? "Device")
--                .font(.system(size: 28, weight: .bold, design: .rounded))
--                .padding(.top, 14)
--            if here { Text("This iPhone").font(.subheadline).foregroundStyle(.secondary).padding(.top, 2) }
--            Text(AccountChip<EmptyView>.shortID(device.id))
--                .font(.caption.monospaced()).foregroundStyle(.tertiary).padding(.top, 6)
--            SectionTitle("Approved here")
--            GlassGroup {
--                if approved.isEmpty {
--                    Text("No apps yet.").foregroundStyle(.secondary).frame(maxWidth: .infinity, minHeight: 58, alignment: .leading)
--                }
--                ForEach(approved) { access in
--                    NavigationLink(value: access) {
--                        Row(title: identity.appName(access.app), subtitle: identity.appLine(access.app, Scope.summary(access.scopes)),
--                            chevron: true) {
--                            AppIcon(app: access.app)
--                        }
--                    }
--                    .buttonStyle(.plain)
--                    if access.id != approved.last?.id { RowDivider() }
-+        Section {
-+            PageHeader(title: device.label ?? "Device", subtitle: here ? "This iPhone" : nil, id: AccountChip<EmptyView>.shortID(device.id)) {
-+                Image(systemName: DeviceKind.symbol(device.label, fallback: "iphone")).font(.system(size: 64, weight: .light)).accessibilityHidden(true)
++/// An account's ID to be held against the one on the other device: large, in four even groups, each said by itself.
++struct ComparableID: View {
++    let identity: String
++    var body: some View {
++        let groups = AccountChip<EmptyView>.shortID(identity).split(separator: " ").map(String.init)
++        VStack(alignment: .leading, spacing: 8) {
++            Text("Account ID").font(.footnote).foregroundStyle(.primary.opacity(0.6))
++            HStack(spacing: 0) {
++                ForEach(Array(groups.enumerated()), id: \.offset) { i, group in
++                    Text(group).sized(20, .semibold, .monospaced).lineLimit(1).minimumScaleFactor(0.5)
++                    if i < groups.count - 1 { Spacer(minLength: 4) }
++                }
 +            }
 +        }
-+        Section("Approved here") {
-+            if approved.isEmpty { Text("No apps yet").foregroundStyle(.secondary) }
-+            ForEach(approved) { access in
-+                NavigationLink(value: access) {
-+                    Row(title: identity.appName(access.app), subtitle: Scope.summary(access.scopes),
-+                        id: identity.details[access.app]?.name == nil ? nil : access.app) { AppIcon(app: access.app) }
-                 }
-             }
--            DestructiveButton(here ? "Sign out of this iPhone" : "Sign out \(device.label ?? "this device")") {
-+        }
-+        Section {
-+            Button(here ? "Sign out of this iPhone" : "Sign out \(device.label ?? "this device")", role: .destructive) {
-                 if here && identity.holdsMaster { backingUp = true } else { confirming = true }
-             }
--            .padding(.top, 26)
-+            .frame(minHeight: 32)
-             .accessibilityIdentifier(here ? "signOutHere" : "signOutDevice")
-         }
--        .padding(.horizontal, 20)
--        .padding(.bottom, 24)
-     }
- }
-diff --git a/Aza/UI/Home.swift b/Aza/UI/Home.swift
-index 2fc6c5c..0bb1519 100644
---- a/Aza/UI/Home.swift
-+++ b/Aza/UI/Home.swift
-@@ -12,51 +12,43 @@ struct Home: View {
- 
-     var body: some View {
-         NavigationStack(path: $path) {
--            ScrollView {
--                VStack(alignment: .leading, spacing: 0) {
--                    Button { editing = true } label: { identity.chip(interactive: true).padding(.top, 8) }
--                        .buttonStyle(.plain)
-+            List {
-+                Section {
-+                    Button { editing = true } label: { AccountHeader(opens: true) }
-+                        .foregroundStyle(.primary)
-                         .accessibilityIdentifier("card")
-                         .accessibilityHint("Edits your name, picture and handle")
--                    if identity.holdsMaster { backupBanner.padding(.top, 14) }
--                    SectionTitle("Apps")
--                    GlassGroup {
--                        if identity.apps.isEmpty {
--                            Text("No apps yet")
--                                .foregroundStyle(.secondary)
--                                .frame(maxWidth: .infinity, minHeight: 58, alignment: .leading)
-+                    if identity.holdsMaster {
-+                        Button { backingUp = true } label: {
-+                            Label { Text("Back up your account") } icon: { Image(systemName: "exclamationmark.shield.fill").foregroundStyle(.orange) }
-+                                .frame(minHeight: 44)
-                         }
--                        ForEach(identity.apps) { access in
--                            NavigationLink(value: access) {
--                                Row(title: identity.appName(access.app),
--                                    subtitle: identity.appLine(access.app, access.whereSignedIn),
--                                    chevron: true) {
--                                    AppIcon(app: access.app)
--                                }
--                            }
--                            .buttonStyle(.plain)
--                            .accessibilityIdentifier("app.\(access.app)")
--                            if access.id != identity.apps.last?.id { RowDivider() }
-+                        .foregroundStyle(.primary)
-+                        .accessibilityIdentifier("backup")
-+                    }
-+                }
-+                Section("Apps") {
-+                    if identity.apps.isEmpty { Text("No apps yet").foregroundStyle(.secondary) }
-+                    ForEach(identity.apps) { access in
-+                        NavigationLink(value: access) {
-+                            Row(title: identity.appName(access.app), subtitle: access.whereSignedIn,
-+                                id: identity.details[access.app]?.name == nil ? nil : access.app) { AppIcon(app: access.app) }
-                         }
-+                        .accessibilityIdentifier("app.\(access.app)")
-                     }
--                    SectionTitle("Devices")
--                    GlassGroup {
--                        ForEach(identity.devices, id: \.id) { device in
--                            NavigationLink(value: device) {
--                                Row(title: device.id == identity.deviceID ? "This iPhone" : device.label ?? "Device",
--                                    chevron: true) {
--                                    RowSymbol(name: DeviceKind.symbol(device.label, fallback: "iphone"))
--                                }
-+                }
-+                Section("Devices") {
-+                    ForEach(identity.devices, id: \.id) { device in
-+                        NavigationLink(value: device) {
-+                            Row(title: device.id == identity.deviceID ? "This iPhone" : device.label ?? "Device") {
-+                                RowSymbol(name: DeviceKind.symbol(device.label, fallback: "iphone"))
-                             }
--                            .buttonStyle(.plain)
--                            .accessibilityIdentifier("device.\(device.id)")
--                            if device.id != identity.devices.last?.id { RowDivider() }
-                         }
-+                        .accessibilityIdentifier("device.\(device.id)")
-                     }
-                 }
--                .padding(.horizontal, 20)
--                .padding(.bottom, 24)
-             }
-+            .contentMargins(.top, 8, for: .scrollContent)
-             .refreshable { await identity.refresh(alert: true) }
-             #if DEBUG
-             .onChange(of: identity.apps.count) {
-@@ -68,18 +60,10 @@ struct Home: View {
-             #endif
-             .navigationDestination(for: AppAccess.self) { AppPage(app: $0.app) }
-             .navigationDestination(for: AccountState.Device.self) { DevicePage(id: $0.id) }
--            .safeAreaInset(edge: .bottom) {
--                Button { scanning = true } label: {
--                    Label("Scan a code", systemImage: "qrcode.viewfinder")
--                        .font(.title3.weight(.semibold))
--                        .padding(.horizontal, 10)
--                        .frame(minHeight: 50)
--                }
--                .buttonStyle(.glassProminent)
--                .tint(.white)
--                .foregroundStyle(.black)
--                .padding(.bottom, 8)
--                .accessibilityIdentifier("scan")
-+            .safeAreaBar(edge: .bottom) {
-+                primary("Scan a code", systemImage: "qrcode.viewfinder") { scanning = true }
-+                    .scenePadding(.horizontal)
-+                    .accessibilityIdentifier("scan")
-             }
-         }
-         .sheet(isPresented: $editing) { ProfileEditor() }
-@@ -92,19 +76,32 @@ struct Home: View {
-         .sheet(isPresented: $backingUp) { Backup() }
-     }
- 
--    private var backupBanner: some View {
--        Button { backingUp = true } label: {
--            HStack(spacing: 12) {
--                Image(systemName: "exclamationmark.shield.fill").font(.title2).foregroundStyle(.orange)
--                Text("Back up your account").font(.headline)
--                Spacer(minLength: 0)
--                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
++        .padding(16)
++        .glassEffect(.regular, in: .rect(cornerRadius: 22))
++        .contextMenu { Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = identity } }
++        .accessibilityElement(children: .ignore)
++        .accessibilityLabel("Account ID " + groups.map { $0.map(String.init).joined(separator: " ") }.joined(separator: ", "))
++    }
 +}
 +
-+/// Whose account this is. The ID can't be faked, so it is set to be read: it tells your account from one with the
-+/// same name and picture.
-+struct AccountHeader: View {
-+    /// Tapping it edits the profile.
-+    var opens = false
-+    @Environment(Identity.self) private var identity
-+
-+    var body: some View {
-+        HStack(spacing: 16) {
-+            Group {
-+                if let picture = identity.picture { Image(uiImage: picture).resizable().scaledToFill() } else {
-+                    Text((identity.name ?? "").prefix(1).uppercased()).font(.title.bold()).foregroundStyle(Color(.systemBackground))
-+                        .frame(maxWidth: .infinity, maxHeight: .infinity).background(.primary)
-+                }
-+            }
-+            .frame(width: 64, height: 64).clipShape(.circle)
-+            VStack(alignment: .leading, spacing: 2) {
-+                Text(identity.name ?? "Your account").font(.title2.bold())
-+                if let handle = identity.handle { Text(handle).foregroundStyle(.secondary) }
-+                Text(AccountChip<EmptyView>.shortID(identity.identity)).font(.callout.monospaced().weight(.medium))
-             }
--            .padding(16)
--            .contentShape(.rect)
-+            Spacer(minLength: 0)
-+            if opens { Image(systemName: "chevron.forward").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary).accessibilityHidden(true) }
-         }
--        .buttonStyle(.plain)
--        .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 22))
--        .accessibilityIdentifier("backup")
-+        .padding(.vertical, 4)
+ extension Identity {
+     /// What an app calls itself, or its app ID.
+     func appName(_ app: String) -> String {
+@@ -134,8 +159,8 @@ extension Identity {
+     }
+ 
+     /// This account as the chip every aza app shows.
+-    func chip(interactive: Bool = false) -> AccountChip<EmptyView> {
+-        AccountChip(name: name ?? "Your account", handle: handle, identity: identity, picture: picture.map(Image.init(uiImage:)),
++    func chip(interactive: Bool = false, withID: Bool = true) -> AccountChip<EmptyView> {
++        AccountChip(name: name ?? "Your account", handle: handle, identity: withID ? identity : nil, picture: picture.map(Image.init(uiImage:)),
+                     interactive: interactive)
      }
  }
+@@ -148,3 +173,15 @@ func approvedDate(_ seconds: UInt64?) -> String? {
+     let thisYear = Calendar.current.isDate(date, equalTo: .now, toGranularity: .year)
+     return date.formatted(thisYear ? .dateTime.day().month(.abbreviated) : .dateTime.day().month(.abbreviated).year())
+ }
++
++extension View {
++    /// Exactly this size at the normal text size, and growing with it from there.
++    func sized(_ size: CGFloat, _ weight: Font.Weight = .regular, _ design: Font.Design = .default) -> some View { modifier(Sized(size: size, weight: weight, design: design)) }
++}
++
++private struct Sized: ViewModifier {
++    @ScaledMetric(relativeTo: .body) private var percent = 100.0
++    let size: CGFloat, weight: Font.Weight, design: Font.Design
++    // By a percentage: a scaled 14.5 would be rounded to 14.67 even at the normal size.
++    func body(content: Content) -> some View { content.font(.system(size: size * percent / 100, weight: weight, design: design)) }
++}
+diff --git a/Aza/UI/DevicePage.swift b/Aza/UI/DevicePage.swift
+index 0b365ee..e7daab5 100644
+--- a/Aza/UI/DevicePage.swift
++++ b/Aza/UI/DevicePage.swift
+@@ -34,16 +34,16 @@ struct DevicePage: View {
+         let approved = identity.apps.filter { $0.clients.contains { $0.by == device.id } }
+         return VStack(spacing: 0) {
+             Image(systemName: DeviceKind.symbol(device.label, fallback: "iphone"))
+-                .font(.system(size: 52, weight: .light))
++                .sized(52, .light)
+                 .frame(width: 96, height: 96)
+                 .glassEffect(.regular, in: .circle)
+                 .padding(.top, 12)
+             Text(device.label ?? "Device")
+-                .font(.system(size: 28, weight: .bold, design: .rounded))
++                .sized(28, .bold, .rounded)
+                 .padding(.top, 14)
+             if here { Text("This iPhone").font(.subheadline).foregroundStyle(.secondary).padding(.top, 2) }
+             Text(AccountChip<EmptyView>.shortID(device.id))
+-                .font(.caption.monospaced()).foregroundStyle(.tertiary).padding(.top, 6)
++                .font(.caption.monospaced()).foregroundStyle(.primary.opacity(0.7)).padding(.top, 6)
+             SectionTitle("Approved here")
+             GlassGroup {
+                 if approved.isEmpty {
+diff --git a/Aza/UI/Home.swift b/Aza/UI/Home.swift
+index 2fc6c5c..1862f25 100644
+--- a/Aza/UI/Home.swift
++++ b/Aza/UI/Home.swift
+@@ -18,6 +18,7 @@ struct Home: View {
+                         .buttonStyle(.plain)
+                         .accessibilityIdentifier("card")
+                         .accessibilityHint("Edits your name, picture and handle")
++                        .contextMenu { Button("Copy account ID", systemImage: "doc.on.doc") { UIPasteboard.general.string = identity.identity } }
+                     if identity.holdsMaster { backupBanner.padding(.top, 14) }
+                     SectionTitle("Apps")
+                     GlassGroup {
+@@ -76,8 +77,8 @@ struct Home: View {
+                         .frame(minHeight: 50)
+                 }
+                 .buttonStyle(.glassProminent)
+-                .tint(.white)
+-                .foregroundStyle(.black)
++                .tint(.primary)
++                .foregroundStyle(Color(.systemBackground))
+                 .padding(.bottom, 8)
+                 .accessibilityIdentifier("scan")
+             }
 diff --git a/Aza/UI/ProfileEditor.swift b/Aza/UI/ProfileEditor.swift
-index eb5e6de..710c3b8 100644
+index eb5e6de..7186629 100644
 --- a/Aza/UI/ProfileEditor.swift
 +++ b/Aza/UI/ProfileEditor.swift
-@@ -13,48 +13,47 @@ struct ProfileEditor: View {
- 
-     var body: some View {
-         NavigationStack {
--            ScrollView {
-+            Form {
-                 let shown = picture.flatMap(UIImage.init(data:)) ?? identity.picture
--                VStack(spacing: 20) {
-+                Section {
-                     PhotosPicker(selection: $photo, matching: .images) {
--                        Group {
--                            if let image = shown {
--                                Image(uiImage: image).resizable().scaledToFill()
--                            } else {
--                                Image(systemName: "person.crop.circle.badge.plus").font(.system(size: 44)).foregroundStyle(.secondary)
-+                        VStack(spacing: 12) {
-+                            Group {
-+                                if let image = shown {
-+                                    Image(uiImage: image).resizable().scaledToFill()
-+                                } else {
-+                                    Image(systemName: "person.crop.circle.fill").resizable().foregroundStyle(.secondary)
-+                                }
-                             }
-+                            .frame(width: 112, height: 112)
-+                            .clipShape(.circle)
-+                            Text(shown == nil ? "Add a Photo" : "Change Photo").font(.subheadline.weight(.semibold))
-                         }
--                        .frame(width: 112, height: 112)
--                        .clipShape(.circle)
--                        .glassEffect(.regular.interactive(), in: .circle)
-+                        .frame(maxWidth: .infinity)
-                     }
--                    field("Name", text: $name)
--                    VStack(alignment: .leading, spacing: 8) {
--                        field("Handle, such as example.com", text: $handle)
--                            .textInputAutocapitalization(.never)
--                            .keyboardType(.URL)
--                        if !cleanHandle.isEmpty {
--                            Text("Add this TXT record to \(cleanHandle)")
--                                .font(.footnote)
--                                .foregroundStyle(.secondary)
--                                .padding(.horizontal, 4)
--                                .padding(.top, 6)
--                            GlassGroup {
--                                RecordRow(label: "Name", value: "_aza.\(cleanHandle)")
--                                RowDivider()
--                                RecordRow(label: "Value", value: "aza=\(identity.identity) node=\(Identity.node)")
--                            }
--                        }
-+                    .tint(.primary)
-+                    .listRowBackground(Color.clear)
-+                }
-+                Section { LabeledContent("Name") { TextField("Name", text: $name).multilineTextAlignment(.trailing).textContentType(.name) } }
-+                Section {
-+                    LabeledContent("Handle") {
-+                        TextField("example.com", text: $handle).multilineTextAlignment(.trailing)
-+                            .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
-                     }
-+                    if !cleanHandle.isEmpty {
-+                        RecordRow(label: "Name", value: "_aza.\(cleanHandle)")
-+                        RecordRow(label: "Value", value: "aza=\(identity.identity) node=\(Identity.node)")
-+                    }
-+                } footer: {
-+                    if !cleanHandle.isEmpty { Text("Add this TXT record to \(cleanHandle)") }
-                 }
--                .padding(20)
-             }
-             .navigationTitle("Profile")
-             .navigationBarTitleDisplayMode(.inline)
-             .toolbar {
--                ToolbarItem(placement: .cancellationAction) { Button("Cancel", systemImage: "xmark") { dismiss() } }
-+                ToolbarItem(placement: .cancellationAction) { Button(role: .cancel) { dismiss() } }
-                 ToolbarItem(placement: .confirmationAction) {
--                    Button("Save", systemImage: "checkmark") {
-+                    Button("Save", systemImage: "checkmark", role: .confirm) {
-                         saving = true
-                         Task {
-                             await identity.setProfile(name: name.trimmingCharacters(in: .whitespaces),
-@@ -78,12 +77,6 @@ struct ProfileEditor: View {
-     /// The handle as it's saved: trimmed and lowercase.
+@@ -79,7 +79,10 @@ struct ProfileEditor: View {
      private var cleanHandle: String { handle.trimmingCharacters(in: .whitespaces).lowercased() }
  
--    private func field(_ prompt: String, text: Binding<String>) -> some View {
+     private func field(_ prompt: String, text: Binding<String>) -> some View {
 -        TextField(prompt, text: text)
--            .font(.title3)
--            .padding(16)
--            .glassEffect(.regular, in: .rect(cornerRadius: 18))
--    }
- }
- 
- /// One part of the TXT record, with a button that copies it.
-@@ -95,7 +88,7 @@ private struct RecordRow: View {
-     var body: some View {
-         HStack(spacing: 12) {
-             VStack(alignment: .leading, spacing: 2) {
--                Text(label).font(.caption).foregroundStyle(.secondary)
-+                Text(label).font(.subheadline).foregroundStyle(.secondary)
-                 Text(value).font(.footnote.monospaced()).textSelection(.enabled)
-             }
-             Spacer(minLength: 0)
-@@ -107,14 +100,13 @@ private struct RecordRow: View {
-                     copied = false
-                 }
-             } label: {
--                Text(copied ? "Copied" : "Copy").frame(minWidth: 56, minHeight: 28)
-+                Text(copied ? "Copied" : "Copy")
-             }
--            .font(.subheadline.weight(.semibold))
--            .buttonStyle(.glass)
-+            .buttonStyle(.bordered).tint(.primary).controlSize(.large)
-             .contentTransition(.numericText())
-             .animation(.smooth, value: copied)
-             .accessibilityLabel("Copy \(label.lowercased())")
-         }
--        .padding(.vertical, 12)
-+        .padding(.vertical, 4)
-     }
- }
-diff --git a/Aza/UI/Scanner.swift b/Aza/UI/Scanner.swift
-index 767ae6e..d0da046 100644
---- a/Aza/UI/Scanner.swift
-+++ b/Aza/UI/Scanner.swift
-@@ -17,8 +17,7 @@ struct Scanner: View {
-                     VStack(spacing: 16) {
-                         TextField("Code", text: $pasted, axis: .vertical)
-                             .font(.footnote.monospaced())
--                            .padding(16)
--                            .glassEffect(.regular, in: .rect(cornerRadius: 18))
-+                            .fieldGround()
-                             .accessibilityIdentifier("code")
-                         primary("Use this code") { found(pasted.trimmingCharacters(in: .whitespacesAndNewlines)) }
-                             .disabled(pasted.isEmpty)
-@@ -29,7 +28,7 @@ struct Scanner: View {
-             }
-             .navigationTitle("Scan a code")
-             .navigationBarTitleDisplayMode(.inline)
--            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel", systemImage: "xmark") { dismiss() } } }
-+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button(role: .cancel) { dismiss() } } }
-         }
-     }
- }
++        TextField("", text: text)
++            .accessibilityLabel(prompt)
++            // Drawn here: on glass the system's own is too faint to read.
++            .overlay(alignment: .leading) { if text.wrappedValue.isEmpty { Text(prompt).foregroundStyle(.primary.opacity(0.5)).lineLimit(1).minimumScaleFactor(0.5).allowsHitTesting(false).accessibilityHidden(true) } }
+             .font(.title3)
+             .padding(16)
+             .glassEffect(.regular, in: .rect(cornerRadius: 18))
 diff --git a/Aza/UI/Welcome.swift b/Aza/UI/Welcome.swift
-index 6d9d879..ad20440 100644
+index 6d9d879..0438f4d 100644
 --- a/Aza/UI/Welcome.swift
 +++ b/Aza/UI/Welcome.swift
 @@ -34,7 +34,7 @@ struct Welcome: View {
@@ -847,97 +373,27 @@ index 6d9d879..ad20440 100644
              ChromeLogo().frame(width: step == .start ? 160 : 96, height: step == .start ? 160 : 96)
              Text(title)
 -                .font(.system(size: 30, weight: .bold, design: .rounded))
-+                .font(.title.bold())
++                .sized(30, .bold, .rounded)
                  .multilineTextAlignment(.center)
                  .padding(.top, 24)
              Spacer()
-@@ -68,7 +68,7 @@ struct Welcome: View {
-     }
- 
-     private var start: some View {
--        VStack(spacing: 4) {
-+        VStack(spacing: 8) {
-             primary("Create an account") { step = .create }
-                 .accessibilityIdentifier("create")
-             secondary("Sign in") { step = .join }
-@@ -77,13 +77,12 @@ struct Welcome: View {
-     }
- 
-     private var create: some View {
--        VStack(spacing: 4) {
-+        VStack(spacing: 8) {
-             TextField("Name", text: $name)
-                 .font(.title3)
-                 .textContentType(.name)
-                 .submitLabel(.done)
--                .padding(16)
--                .glassEffect(.regular, in: .rect(cornerRadius: 18))
-+                .fieldGround()
-                 .padding(.bottom, 12)
-                 .focused($typing)
-                 .accessibilityIdentifier("name")
-@@ -101,12 +100,11 @@ struct Welcome: View {
-     }
- 
-     private var restore: some View {
--        VStack(spacing: 4) {
-+        VStack(spacing: 8) {
-             secondary(backupFile == nil ? "Choose the backup file" : "Backup file chosen") { importing = true }
-             SecureField("Password", text: $password)
-                 .font(.title3)
--                .padding(16)
--                .glassEffect(.regular, in: .rect(cornerRadius: 18))
-+                .fieldGround()
-                 .padding(.vertical, 12)
-             primary(working ? "Restoring…" : "Restore") {
-                 guard let backupFile else { return }
-@@ -135,7 +133,7 @@ private struct Join: View {
-     @State private var attempt = 0
- 
-     var body: some View {
--        VStack(spacing: 4) {
-+        VStack(spacing: 8) {
-             if let joined {
-                 Spacer()
-                 Text("Is this your account?").font(.title3).foregroundStyle(.secondary)
-@@ -150,7 +148,7 @@ private struct Join: View {
+@@ -150,7 +150,7 @@ private struct Join: View {
                  Spacer()
                  ChromeLogo().frame(width: 96, height: 96)
                  Text("Add this iPhone")
 -                    .font(.system(size: 30, weight: .bold, design: .rounded))
-+                    .font(.title.bold())
++                    .sized(30, .bold, .rounded)
                      .padding(.top, 24)
                  Spacer()
                  Group {
-@@ -205,18 +203,23 @@ private struct Join: View {
- }
- 
- 
--func primary(_ title: String, action: @escaping () -> Void) -> some View {
-+/// The one thing to do on a screen, and the way past it.
-+func primary(_ title: String, systemImage: String? = nil, action: @escaping () -> Void) -> some View {
-     Button(action: action) {
--        Text(title).font(.title3.weight(.semibold)).frame(maxWidth: .infinity, minHeight: 50)
-+        Group { if let systemImage { Label(title, systemImage: systemImage) } else { Text(title) } }.fontWeight(.semibold)
+@@ -210,8 +210,8 @@ func primary(_ title: String, action: @escaping () -> Void) -> some View {
+         Text(title).font(.title3.weight(.semibold)).frame(maxWidth: .infinity, minHeight: 50)
      }
--    .buttonStyle(.glassProminent)
+     .buttonStyle(.glassProminent)
 -    .tint(.white)
 -    .foregroundStyle(.black)
-+    .buttonStyle(.glassProminent).controlSize(.extraLarge).buttonSizing(.flexible)
-+    .tint(.primary).foregroundStyle(Color(.systemBackground))
++    .tint(.primary)
++    .foregroundStyle(Color(.systemBackground))
  }
  
  func secondary(_ title: String, action: @escaping () -> Void) -> some View {
--    Button(action: action) {
--        Text(title).font(.title3.weight(.semibold)).frame(maxWidth: .infinity, minHeight: 50).contentShape(.rect)
-+    Button(action: action) { Text(title).fontWeight(.semibold) }
-+        .buttonStyle(.glass).controlSize(.extraLarge).buttonSizing(.flexible)
-+}
-+
-+extension View {
-+    /// A field standing on its own on a page.
-+    func fieldGround() -> some View {
-+        padding(16).background(Color(.secondarySystemBackground), in: .rect(cornerRadius: 26, style: .continuous))
-     }
--    .buttonStyle(.plain)
- }

@@ -221,7 +221,7 @@ let tint = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'tint
         start("network.aza.id", ["AZA_DEMO": "1", "AZA_SCREEN": screen, "AZA_NODE": "http://127.0.0.1:18101", "AZA_DETAILS": env["LIBRARY"]! + "/details"])
         XCTAssertTrue(any("approve").waitForExistence(timeout: 32)); shot("aza-" + screen, after: 2)
         // With bigger text the answers come after the page: the account ID is on screen, uncovered, on the way to them.
-        if !any("approve").isHittable {
+        if !any("deny").isHittable {
             for _ in 0..<6 where !any("deny").isHittable { app.swipeUp(velocity: .slow); wait(0.5) }
             shot("aza-" + screen + "end", after: 1)
         }
