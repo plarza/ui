@@ -62,6 +62,8 @@ public struct Setting: Identifiable {
     /// Asked before something that can't be undone.
     public struct Question {
         let title: String, message: String?, yes: String, red: Bool, first: String?, instead: () -> Void
+        /// Nothing to choose: it only says so.
+        var told = false
         /// - Parameters:
         ///   - red: false for one that loses nothing.
         ///   - first, instead: a better answer than losing something, offered first and loudest.

@@ -70,6 +70,13 @@ final class SystemPage: XCTestCase {
         start("states"); shot("pad-states"); XCUIDevice.shared.orientation = .portrait
     }
 
+    /// Closing at a sixteenth of its speed, to be looked at on its way; then opened again and dragged halfway.
+    func testSlowly() {
+        start("front", more: ["-accent", "FF375F", "-own", "FF375F", "-slow", "YES"]); app.buttons["profile"].firstMatch.tap(); wait(10)
+        let x = app.buttons["settings.close"].firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)); shot("slow-0", after: 0)
+        x.tap(); for i in 1...8 { shot("slow-\(i)", after: 0.6) }
+    }
+
     // Films, each one thing: `film.sh` records them with the Mac held quiet.
     private func opened() { start("front"); app.buttons["profile"].firstMatch.tap(); wait(1) }
     func testFilmOpen() {

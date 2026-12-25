@@ -44,6 +44,24 @@ public enum Motion: Sendable, CaseIterable {
     try withAnimation(motion.animation, completionCriteria: .logicallyComplete, change, completion: done)
 }
 
+public extension Motion {
+    /// For views of UIKit and AppKit: the same springs, from wherever they are now. On the Mac what changes goes through
+    /// `animator()`, or through layers.
+    @MainActor func views(_ change: @escaping () -> Void, then done: @escaping () -> Void = {}) {
+        let s = spring, reduced = Motion.reduced
+        #if os(macOS)
+        NSAnimationContext.runAnimationGroup { c in
+            c.duration = reduced ? Springs.touch.duration : s.duration; c.allowsImplicitAnimation = true
+            c.timingFunction = reduced ? CAMediaTimingFunction(name: .linear) : CAMediaTimingFunction(controlPoints: 0.25, 1, 0.5, 1)
+            change()
+        } completionHandler: { MainActor.assumeIsolated(done) }
+        #else
+        if reduced { UIView.animate(withDuration: Springs.touch.duration, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction, .curveLinear], animations: change) { _ in done() } }
+        else { UIView.animate(springDuration: s.duration, bounce: s.bounce, options: [.beginFromCurrentState, .allowUserInteraction], animations: change) { _ in done() } }
+        #endif
+    }
+}
+
 public extension View {
     func motion<V: Equatable>(_ motion: Motion, value: V) -> some View { animation(motion.animation, value: value) }
 }

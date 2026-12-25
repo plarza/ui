@@ -18,6 +18,7 @@ private struct Shade: UIViewControllerRepresentable {
         private var link: CADisplayLink?
         private var last: CGFloat = 0
         private var still = 0
+        private var leaving = false
         private var watched: [UIGestureRecognizer] = []
 
         /// The sheet this page is in.
@@ -38,7 +39,18 @@ private struct Shade: UIViewControllerRepresentable {
             while let now = v { for g in now.gestureRecognizers ?? [] where g is UIPanGestureRecognizer { g.addTarget(self, action: #selector(run)); watched.append(g) }; if now === container { break }; v = now.superview }
             run()
         }
-        override func viewWillDisappear(_ animated: Bool) { super.viewWillDisappear(animated); run() }
+        /// On the way back into its button the page's frame says nothing of the movement: the shade goes with the transition
+        /// itself then, under the finger too, and comes back with it when he lets it come back.
+        override func viewWillDisappear(_ animated: Bool) {
+            super.viewWillDisappear(animated)
+            guard let sheet, sheet.isBeingDismissed, let going = sheet.transitionCoordinator else { return run() }
+            leaving = true; link?.invalidate(); link = nil
+            going.animate(alongsideTransition: { [shade] _ in shade.alpha = 0 }) { [weak self] end in
+                guard let self else { return }
+                leaving = false
+                if end.isCancelled { last = 1; shade.alpha = Self.depth; run() }
+            }
+        }
         override func viewDidDisappear(_ animated: Bool) {
             super.viewDidDisappear(animated)
             guard sheet?.presentingViewController == nil || sheet?.isBeingDismissed == true else { return }
@@ -62,16 +74,16 @@ private struct Shade: UIViewControllerRepresentable {
         /// Goes while something moves and stops by itself: at rest it costs nothing.
         @objc private func run() {
             still = 0
-            guard link == nil else { return }
+            guard link == nil, !leaving else { return }
             let l = CADisplayLink(target: self, selector: #selector(frame)); l.add(to: .main, forMode: .common); link = l
         }
 
         @objc private func frame() {
             guard let page = sheet?.view, let container = shade.superview, let drawn = page.layer.presentation(), let room = container.layer.presentation() else { return }
             let now = drawn.convert(drawn.bounds, to: room), full = room.bounds
-            // As wide as the screen, and as high as it will stand: 1. A bubble by the button, or swept nearly away: near 0.
-            let rest = full.height - page.bounds.height
-            let grown = min(max(now.width / max(full.width, 1), 0), 1), up = min(max((full.height - now.minY) / max(full.height - rest, 1), 0), 1)
+            // As wide and as high as it will stand: 1. A bubble by the button, or swept nearly away: near 0.
+            let rest = page.convert(page.bounds, to: container).minY
+            let grown = min(max(now.width / max(page.bounds.width, 1), 0), 1), up = min(max((full.height - now.minY) / max(full.height - rest, 1), 0), 1)
             hush()
             // After a frame that came late it catches up over a few: never in one step.
             let far = last + min(max(grown * up - last, -1 / 8), 1 / 8)

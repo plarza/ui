@@ -792,7 +792,7 @@ private struct Asks: ViewModifier {
                 VStack(spacing: Space.x8) {
                     if let first = question?.first { Press(first) { shown = false; question?.instead() }.accessibilityIdentifier("first") }
                     Press(question?.yes ?? "Yes", question?.first != nil ? .red : question?.red == false ? .main : .danger) { shown = false; yes() }.accessibilityIdentifier("yes")
-                    Press("Cancel", .quiet) { shown = false }.accessibilityIdentifier("cancel")
+                    if question?.told != true { Press("Cancel", .quiet) { shown = false }.accessibilityIdentifier("cancel") }
                 }
                 .padding(.top, Space.x16)
             }
@@ -810,6 +810,18 @@ private struct Asks: ViewModifier {
     }
 }
 
+/// Asks about one thing: a book, a shelf. It keeps its words while the panel goes, when the thing is already nil.
+private struct AsksOf<T>: ViewModifier {
+    @Binding var item: T?
+    let question: (T) -> Setting.Question, yes: (T) -> Void
+    @State private var last: T?
+    func body(content: Content) -> some View {
+        let now = item ?? last
+        content.modifier(Asks(shown: Binding { item != nil } set: { if !$0 { item = nil } }, question: now.map(question), yes: { if let now { yes(now) } }))
+            .onChange(of: item.map { question($0).title }, initial: true) { if let item { last = item } }
+    }
+}
+
 /// How far, as a line in the app's colour.
 public struct Bar: View {
     let done: Double
@@ -823,6 +835,15 @@ public struct Bar: View {
 public extension View {
     /// The question before something that can't be undone, at the row that asks it.
     func asks(_ shown: Binding<Bool>, _ q: Setting.Question?, yes: @escaping () -> Void) -> some View { modifier(Asks(shown: shown, question: q, yes: yes)) }
+
+    /// The same about one thing: `.asks($removing) { Setting.Question("Remove “\($0.title)”?", yes: "Remove") } yes: { remove($0) }`.
+    func asks<T>(_ item: Binding<T?>, _ q: @escaping (T) -> Setting.Question, yes: @escaping (T) -> Void) -> some View { modifier(AsksOf(item: item, question: q, yes: yes)) }
+
+    /// Something went wrong and has to be read: the same panel with one button. What can wait goes through `Passing.say`.
+    func tells(_ problem: Binding<String?>, title: String = "That didn’t work") -> some View { tells(problem) { (title, $0) } }
+    func tells<T>(_ problem: Binding<T?>, _ says: @escaping (T) -> (title: String, message: String?)) -> some View {
+        asks(problem) { let s = says($0); var q = Setting.Question(s.title, s.message, yes: "OK", red: false); q.told = true; return q } yes: { _ in }
+    }
 }
 
 #if os(macOS)

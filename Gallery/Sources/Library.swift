@@ -19,6 +19,10 @@ import SwiftUI
             .modifier(SelfShot())
             #endif
             .azaUI(AzaApp(name: "Gallery", appID: "gallery.example"), accent: UserDefaults.standard.string(forKey: "own") ?? "A5F23C")
+            #if os(iOS)
+            // `-slow YES`: everything at a sixteenth of its speed, to look at a movement on its way.
+            .task { if UserDefaults.standard.bool(forKey: "slow") { for case let scene as UIWindowScene in UIApplication.shared.connectedScenes { for w in scene.windows { w.layer.speed = 1 / 16 } } } }
+            #endif
         }
     }
 }
