@@ -21,7 +21,7 @@ public struct SignInScreen: View {
             welcome
             #endif
         }
-        .padding(.horizontal, 20).padding(.bottom, 8)
+        .frame(maxWidth: 480).padding(.horizontal, 20).padding(.bottom, 8).frame(maxWidth: .infinity)
         .interactiveDismissDisabled()
         .signInProblems()
     }

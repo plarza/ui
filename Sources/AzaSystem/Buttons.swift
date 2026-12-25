@@ -89,7 +89,7 @@ public struct Nothing<Answers: View>: View {
             if let text { Text(text).type(.detail).foregroundStyle(Color.quiet).fixedSize(horizontal: false, vertical: true) }
             if Answers.self != EmptyView.self { VStack(spacing: Space.x8) { answers }.frame(maxWidth: 320).padding(.top, Space.x16) }
         }
-        .multilineTextAlignment(.center).padding(.horizontal, Space.x32).frame(maxWidth: .infinity).accessibilityElement(children: .contain)
+        .multilineTextAlignment(.center).frame(maxWidth: 480).padding(.horizontal, Space.x32).frame(maxWidth: .infinity).accessibilityElement(children: .contain)
     }
 }
 

@@ -80,10 +80,11 @@ private final class PassingWindow: UIWindow {
     @MainActor final class Holder {
         private var window: PassingWindow?
         func stand(in scene: UIWindowScene) {
-            guard window?.windowScene !== scene else { return }
-            let w = PassingWindow(windowScene: scene), all = scene.screen.bounds
-            // Not to the top: a window that reaches the clock has a say in its colour.
-            w.frame = CGRect(x: 0, y: all.height / 4, width: all.width, height: all.height * 3 / 4)
+            // Not to the top: a window that reaches the clock has a say in its colour. An iPad turns, and gives an app part of its screen.
+            let all = scene.coordinateSpace.bounds, frame = CGRect(x: 0, y: all.height / 4, width: all.width, height: all.height * 3 / 4)
+            if let window, window.windowScene === scene { if window.frame != frame { window.frame = frame }; return }
+            let w = PassingWindow(windowScene: scene)
+            w.frame = frame
             w.windowLevel = .normal + 1; w.backgroundColor = .clear
             let host = UIHostingController(rootView: PassingMessage()); host.view.backgroundColor = .clear
             w.rootViewController = host; w.isHidden = false; window = w
@@ -96,6 +97,7 @@ private struct SceneReader: UIViewRepresentable {
     final class Reader: UIView {
         var found: ((UIWindowScene) -> Void)?
         override func didMoveToWindow() { if let s = window?.windowScene { found?(s) } }
+        override func layoutSubviews() { super.layoutSubviews(); if let s = window?.windowScene { found?(s) } }
     }
     func makeUIView(context: Context) -> Reader { let v = Reader(); v.isUserInteractionEnabled = false; v.found = found; return v }
     func updateUIView(_ v: Reader, context: Context) {}

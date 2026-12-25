@@ -84,6 +84,19 @@ public enum TextRole: Sendable {
 
 public extension View {
     func type(_ role: TextRole) -> some View { font(role.font) }
+
+    /// On a list or a scroll view that fills the screen: on an iPad or in a wide window what's in it stands in the middle, no
+    /// wider than a page, and it still scrolls from anywhere. On a phone nothing changes. A `Page` does it by itself.
+    func readable(_ width: CGFloat = Measure.page) -> some View { modifier(Readable(most: width)) }
+}
+
+private struct Readable: ViewModifier {
+    let most: CGFloat
+    @State private var room: CGFloat = 0
+    func body(content: Content) -> some View {
+        // As safe area: AzaList lays its rows out within it, as scroll views and lists do.
+        content.safeAreaPadding(.horizontal, max(0, (room - most) / 2)).onGeometryChange(for: CGFloat.self) { $0.size.width + $0.safeAreaInsets.leading + $0.safeAreaInsets.trailing } action: { room = $0 }
+    }
 }
 
 /// The measures rows, cards and pages share: a finger's on the iPhone and iPad, a pointer's on the Mac.
