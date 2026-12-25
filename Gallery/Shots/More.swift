@@ -8,7 +8,7 @@ final class More: XCTestCase {
     private var new: Bool { env["NAME"] != "today" }
     private var app: XCUIApplication!
     /// Today's aza has no light look: asked for one, it shows a screen nobody has.
-    private var alwaysDark: Bool { !new && name.contains("Aza") }
+    private var alwaysDark: Bool { name.contains("Aza") }
     private func wait(_ s: Double) { RunLoop.current.run(until: .now + s) }
     private func shot(_ name: String, after: Double = 1) {
         wait(after)

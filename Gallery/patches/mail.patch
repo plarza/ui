@@ -238,7 +238,7 @@ index dacc569..29f54a3 100644
          a{color:\(link);text-underline-offset:2px}
          pre{white-space:pre-wrap} .plain{white-space:pre-wrap}
 diff --git a/ios/Mail/Design.swift b/ios/Mail/Design.swift
-index 02c708c..415dfde 100644
+index 02c708c..2e8d3ab 100644
 --- a/ios/Mail/Design.swift
 +++ b/ios/Mail/Design.swift
 @@ -87,13 +87,13 @@ struct Tag: View {
@@ -271,10 +271,10 @@ index 02c708c..415dfde 100644
 +}
 +
 +private struct Sized: ViewModifier {
-+    @ScaledMetric private var size: CGFloat
-+    let weight: Font.Weight, design: Font.Design
-+    init(size: CGFloat, weight: Font.Weight, design: Font.Design) { _size = ScaledMetric(wrappedValue: size, relativeTo: .body); self.weight = weight; self.design = design }
-+    func body(content: Content) -> some View { content.font(.system(size: size, weight: weight, design: design)) }
++    @ScaledMetric(relativeTo: .body) private var percent = 100.0
++    let size: CGFloat, weight: Font.Weight, design: Font.Design
++    // By a percentage: a scaled 14.5 would be rounded to 14.67 even at the normal size.
++    func body(content: Content) -> some View { content.font(.system(size: size * percent / 100, weight: weight, design: design)) }
 +}
 diff --git a/ios/Mail/Filters.swift b/ios/Mail/Filters.swift
 index 4729241..f04d498 100644

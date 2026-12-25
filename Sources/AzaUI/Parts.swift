@@ -45,8 +45,8 @@ extension View {
 }
 
 private struct Sized: ViewModifier {
-    @ScaledMetric private var size: CGFloat
-    let weight: Font.Weight, design: Font.Design
-    init(size: CGFloat, weight: Font.Weight, design: Font.Design) { _size = ScaledMetric(wrappedValue: size, relativeTo: .body); self.weight = weight; self.design = design }
-    func body(content: Content) -> some View { content.font(.system(size: size, weight: weight, design: design)) }
+    @ScaledMetric(relativeTo: .body) private var percent = 100.0
+    let size: CGFloat, weight: Font.Weight, design: Font.Design
+    // By a percentage: a scaled 14.5 would be rounded to 14.67 even at the normal size.
+    func body(content: Content) -> some View { content.font(.system(size: size * percent / 100, weight: weight, design: design)) }
 }
