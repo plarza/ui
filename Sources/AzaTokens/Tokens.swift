@@ -73,6 +73,7 @@ public enum PointerType {
     public static let strong = (size: 14.0, bold: false, semibold: true)
     public static let detail = (size: 13.0, bold: false, semibold: false)
     public static let note = (size: 12.0, bold: false, semibold: false)
+    public static let badge = (size: 10.0, bold: false, semibold: true)
 }
 
 /// What rows, cards and pages measure, for a finger and for a pointer.

@@ -70,17 +70,38 @@ public struct Says<Answers: View>: View {
     public var body: some View {
         GeometryReader { room in
             ScrollView {
-                VStack(spacing: Space.x8) {
-                    Image(systemName: symbol).font(.system(.largeTitle, weight: .medium)).foregroundStyle(Color.faint).padding(.bottom, Space.x8).accessibilityHidden(true)
-                    Text(title).type(.heading).foregroundStyle(Color.ink).accessibilityAddTraits(.isHeader)
-                    if let text { Text(text).type(.detail).foregroundStyle(Color.quiet) }
-                    VStack(spacing: Space.x8) { answers }.frame(maxWidth: 320).padding(.top, Space.x16)
-                }
-                .multilineTextAlignment(.center).padding(.horizontal, Space.x32).frame(maxWidth: .infinity, minHeight: room.size.height)
+                Nothing(symbol, title, text) { answers }.frame(minHeight: room.size.height)
             }
             .scrollBounceBehavior(.basedOnSize)
         }
         .transition(.opacity)
+    }
+}
+
+/// The same in a list that scrolls itself, where the rows would be.
+public struct Nothing<Answers: View>: View {
+    let symbol: String, title: String, text: String?, answers: Answers
+    public init(_ symbol: String, _ title: String, _ text: String? = nil, @ViewBuilder answers: () -> Answers = { EmptyView() }) { self.symbol = symbol; self.title = title; self.text = text; self.answers = answers() }
+    public var body: some View {
+        VStack(spacing: Space.x8) {
+            Image(systemName: symbol).font(.system(.largeTitle, weight: .medium)).foregroundStyle(Color.faint).padding(.bottom, Space.x8).accessibilityHidden(true)
+            Text(title).type(.heading).foregroundStyle(Color.ink).accessibilityAddTraits(.isHeader)
+            if let text { Text(text).type(.detail).foregroundStyle(Color.quiet).fixedSize(horizontal: false, vertical: true) }
+            if Answers.self != EmptyView.self { VStack(spacing: Space.x8) { answers }.frame(maxWidth: 320).padding(.top, Space.x16) }
+        }
+        .multilineTextAlignment(.center).padding(.horizontal, Space.x32).frame(maxWidth: .infinity).accessibilityElement(children: .contain)
+    }
+}
+
+/// A round piece of glass over what scrolls: search, a new one, back. 44 points; another symbol takes its place in it.
+public struct Round: View {
+    let symbol: String, label: String, colour: Color, action: () -> Void
+    public init(_ symbol: String, _ label: String, colour: Color = .ink, action: @escaping () -> Void) { self.symbol = symbol; self.label = label; self.colour = colour; self.action = action }
+    public var body: some View {
+        Button(action: action) {
+            Image(systemName: symbol).font(.system(.body, weight: .medium)).foregroundStyle(colour).contentTransition(.symbolEffect(.replace)).frame(width: 44, height: 44).contentShape(.circle)
+        }
+        .buttonStyle(.plain).glassEffect(.regular.interactive(), in: .circle).controlRow().accessibilityLabel(label).motion(.quick, value: symbol)
     }
 }
 

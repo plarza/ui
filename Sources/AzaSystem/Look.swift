@@ -60,10 +60,12 @@ public enum TextRole: Sendable {
     case detail
     /// Under a card, over a field.
     case note
+    /// A count, a mark, a name under a small picture. Never a sentence.
+    case badge
 
     var font: Font {
         #if os(macOS)
-        let t = switch self { case .title: PointerType.title; case .heading: PointerType.heading; case .label: PointerType.label; case .body: PointerType.body; case .strong: PointerType.strong; case .detail: PointerType.detail; case .note: PointerType.note }
+        let t = switch self { case .title: PointerType.title; case .heading: PointerType.heading; case .label: PointerType.label; case .body: PointerType.body; case .strong: PointerType.strong; case .detail: PointerType.detail; case .note: PointerType.note; case .badge: PointerType.badge }
         return .system(size: t.size, weight: t.bold ? .bold : t.semibold ? .semibold : .regular)
         #else
         switch self {
@@ -74,6 +76,7 @@ public enum TextRole: Sendable {
         case .strong: .system(.body, weight: .semibold)
         case .detail: .system(.subheadline)
         case .note: .system(.footnote)
+        case .badge: .system(.caption2, weight: .semibold)
         }
         #endif
     }
@@ -123,6 +126,26 @@ public struct Card<Content: View>: View {
         }
         .background(Color.card, in: .rect(cornerRadius: Measure.card, style: .continuous))
         .clipShape(.rect(cornerRadius: Measure.card, style: .continuous))
+    }
+}
+
+/// A card for as many rows as there are: only those on screen are made. In a `Page` or another scroll view.
+public struct LongCard<Item: Identifiable, Content: View>: View {
+    let items: [Item], content: (Item) -> Content
+    public init(_ items: [Item], @ViewBuilder content: @escaping (Item) -> Content) { self.items = items; self.content = content }
+    public var body: some View {
+        let first = items.first?.id, last = items.last?.id
+        LazyVStack(spacing: 0) {
+            ForEach(items) { item in
+                let top = item.id == first ? Measure.card : 0, bottom = item.id == last ? Measure.card : 0
+                let shape = UnevenRoundedRectangle(topLeadingRadius: top, bottomLeadingRadius: bottom, bottomTrailingRadius: bottom, topTrailingRadius: top, style: .continuous)
+                content(item)
+                    .overlayPreferenceValue(LineStart.self, alignment: .topTrailing) { start in
+                        if item.id != first { Hairline().padding(.leading, start ?? Measure.inset).padding(.trailing, Measure.inset).allowsHitTesting(false) }
+                    }
+                    .background(Color.card, in: shape).clipShape(shape)
+            }
+        }
     }
 }
 

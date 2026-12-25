@@ -6,6 +6,7 @@ import SwiftUI
 public struct Row<End: View>: View {
     let title: String, detail: String?, symbol: String?, picture: Image?, colour: Color, wide: Bool, end: End
     var over: String?
+    var lead: AnyView?, leadSize: CGFloat = 0
     @Environment(\.dynamicTypeSize) private var text
     @Environment(\.sought) private var sought
 
@@ -15,6 +16,10 @@ public struct Row<End: View>: View {
     /// `over`: what the title is, small above it, as over a field.
     public init(over: String, _ title: String, detail: String? = nil, symbol: String? = nil, picture: Image? = nil, @ViewBuilder end: () -> End = { EmptyView() }) {
         self.init(title, detail: detail, symbol: symbol, picture: picture, colour: .ink, end: end); self.over = over
+    }
+    /// `lead`: a view of the app's own before the name, a face with a dot on it say, `size` across.
+    public init(_ title: String, detail: String? = nil, red: Bool = false, size: CGFloat = 40, @ViewBuilder lead: () -> some View, @ViewBuilder end: () -> End = { EmptyView() }) {
+        self.init(title, detail: detail, symbol: nil, picture: nil, colour: red ? .bad : .ink, end: end); self.lead = AnyView(lead()); leadSize = size
     }
     init(_ title: String, detail: String?, symbol: String?, picture: Image?, colour: Color, wide: Bool = false, @ViewBuilder end: () -> End) {
         self.title = title; self.detail = detail; self.symbol = symbol; self.picture = picture; self.colour = colour; self.wide = wide; self.end = end()
@@ -36,10 +41,12 @@ public struct Row<End: View>: View {
             }
         }
         .padding(.horizontal, Measure.inset).padding(.vertical, 10).frame(minHeight: Measure.row).contentShape(.rect)
-        .preference(key: LineStart.self, value: Self.line(symbol: symbol != nil || picture != nil))
+        .preference(key: LineStart.self, value: lead == nil ? Self.line(symbol: symbol != nil || picture != nil) : Measure.inset + leadSize + 12)
     }
 
-    private var icon: some View { RowIcon(symbol: symbol, picture: picture, colour: colour) }
+    @ViewBuilder private var icon: some View {
+        if let lead { lead.frame(width: leadSize, height: leadSize).accessibilityHidden(true) } else { RowIcon(symbol: symbol, picture: picture, colour: colour) }
+    }
 
     /// Where the line over a row begins: under its name.
     static func line(symbol: Bool) -> CGFloat { Measure.inset + (symbol ? Measure.symbol + 12 : 0) }
