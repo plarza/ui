@@ -17,6 +17,12 @@ struct Sketch: View {
         case "timeline-calendar": TimelineSketch(page: .calendar)
         case "timeline-week": TimelineSketch(page: .week)
         case "timeline-replay": TimelineSketch(page: .replay)
+        case "mail-inbox": MailInbox()
+        case "mail-message": MailMessage()
+        case "mail-reply": MailMessage(writing: true)
+        case "chat-list": ChatList()
+        case "chat-room": ChatRoom()
+        case "chat-held": ChatRoom(menu: true)
         default: Text(name)
         }
     }
