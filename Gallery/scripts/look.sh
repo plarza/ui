@@ -1,7 +1,7 @@
 #!/bin/bash
 # Every app's first screen at the largest standard text size, then with Increase Contrast in both looks.
 S=~/aza/rebuild/.scratch/ui; U=C3191040-601F-42A3-9607-C6BE255EC3B0; cd ~/aza/ui/Gallery; ./round2.sh build 2>&1 | grep error: | sort -u
-xcrun simctl bootstatus $U -b >/dev/null; for a in timeline:Timeline mail:Mail read:Read anzi:Anzi browser:Browser app:Aza; do xcrun simctl install $U $S/next/dd-${a%%:*}/Build/Products/Debug-iphonesimulator/${a##*:}.app; done
+~/aza/rebuild/boot-sim.sh "AzaUI Design" >/dev/null; for a in timeline:Timeline mail:Mail read:Read anzi:Anzi browser:Browser app:Aza; do xcrun simctl install $U $S/next/dd-${a%%:*}/Build/Products/Debug-iphonesimulator/${a##*:}.app; done
 xcrun simctl uninstall $U network.aza.id; xcrun simctl install $U $S/next/dd-app/Build/Products/Debug-iphonesimulator/Aza.app; rm -f $S/node.db*
 $S/bin/aza-node --url http://127.0.0.1:18101 --listen 127.0.0.1:18101 --db $S/node.db >$S/node.log 2>&1 & n=$!
 pkill -x mail-showcase; (cd $S/next/mail/tests && exec $S/bin/mail-showcase --ignored --nocapture >$S/mailserver.log 2>&1) & sleep 8

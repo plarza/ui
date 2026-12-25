@@ -105,5 +105,5 @@ struct StreamMac: View {
         }
         .padding(.leading, 20).padding(.trailing, 28).frame(height: 72).glassEffect(.regular, in: .capsule)
     }
-    private func lit(_ s: String, on: Bool = false) -> some View { Image(systemName: s).font(.system(size: 15, weight: on ? .semibold : .regular)).foregroundStyle(.primary.opacity(on ? 1 : 0.5)).frame(width: 20).overlay(alignment: .bottom) { if on { Circle().fill(.primary).frame(width: 3.5, height: 3.5).offset(y: 5) } } }
+    private func lit(_ s: String, on: Bool = false) -> some View { Image(systemName: s).font(.system(size: 15, weight: on ? .semibold : .regular)).foregroundStyle(.primary.opacity(on ? 1 : 0.5)).frame(width: 20, height: 18).overlay(alignment: .bottom) { if on { Image(systemName: "circle.fill").font(.system(size: 4)).foregroundStyle(.primary).offset(y: 5) } } }
 }

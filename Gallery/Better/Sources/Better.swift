@@ -34,5 +34,13 @@ struct Sketch: View {
 func art(_ path: String) -> Image { UIImage(contentsOfFile: (ProcessInfo.processInfo.environment["ART"] ?? "") + "/covers/" + path + ".jpg").map(Image.init(uiImage:)) ?? Image(systemName: "photo") }
 
 extension View {
-    func cell() -> some View { frame(width: 44, height: 44).contentShape(.rect) }
+    func cell() -> some View { dynamicTypeSize(...DynamicTypeSize.xLarge).frame(width: 44, height: 44).contentShape(.rect) }
+}
+
+/// A design size that grows with the text size and is exact at the normal one.
+func scaled(_ size: CGFloat) -> CGFloat { size * UIFontMetrics.default.scaledValue(for: 100) / 100 }
+
+extension View {
+    /// Chips, badges, headers over columns, symbols side by side: they stop growing before they collide.
+    func small() -> some View { dynamicTypeSize(...DynamicTypeSize.xxLarge) }
 }

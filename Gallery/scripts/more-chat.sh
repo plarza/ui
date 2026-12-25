@@ -2,7 +2,7 @@
 # Use one of the other apps. more.sh <Mail|Timeline|…> <today|next> "<looks>" [large]
 S=~/aza/rebuild/.scratch/ui; U=C3191040-601F-42A3-9607-C6BE255EC3B0; l=$(tr A-Z a-z <<<$1); d=$l; b=network.aza.$l; [ $1 = Aza ] && { d=app; b=network.aza.id; }; cd ~/aza/ui/Gallery || exit
 [ $2 = today ] && A=$S/today/apps/$1.app || A=$S/next/dd-$d/Build/Products/Debug-iphonesimulator/$1.app
-xcrun simctl bootstatus $U -b >/dev/null; xcrun simctl uninstall $U $b; xcrun simctl install $U "$A"; xcrun simctl privacy $U grant location-always $b 2>/dev/null
+~/aza/rebuild/boot-sim.sh "AzaUI Design" >/dev/null; xcrun simctl uninstall $U $b; xcrun simctl install $U "$A"; xcrun simctl privacy $U grant location-always $b 2>/dev/null
 [ "$4" = large ] && export TEST_RUNNER_TEXT=UICTContentSizeCategoryAccessibilityL
 for look in $3; do
   if [ $1 = Mail ]; then pkill -x mail-showcase; m=$S/bin/mail-showcase; (cd $S/next/mail/tests && exec "$m" --ignored --nocapture >$S/mailserver.log 2>&1) & srv=$!; sleep 6; fi

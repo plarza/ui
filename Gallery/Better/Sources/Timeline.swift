@@ -8,6 +8,8 @@ private let pHome = at(-33.8925, 151.2480), pCafe = at(-33.8846, 151.2262), pWor
 struct TimelineSketch: View {
     enum Page { case day, calendar, week, replay }
     let page: Page
+    @Environment(\.colorScheme) private var scheme
+    private var dark: Bool { scheme == .dark }
     @State private var camera = MapCameraPosition.region(.init(center: at(-33.8985, 151.2265), span: .init(latitudeDelta: 0.085, longitudeDelta: 0.06)))
 
     var body: some View {
@@ -19,37 +21,42 @@ struct TimelineSketch: View {
             pin("Home", pHome, "house.fill", home); pin("Bluebird Café", pCafe, "cup.and.saucer.fill", cafe); pin("Work", pWork, "briefcase.fill", work); pin("Fitness First", pGym, "dumbbell.fill", gym); pin("Night Market", pShop, "cart.fill", shop)
             if page == .replay { Annotation("", coordinate: at(-33.8742, 151.2140)) { Circle().fill(blue).stroke(.white, lineWidth: 3).frame(width: 22, height: 22).shadow(radius: 3) } }
         }
-        .mapControlVisibility(.hidden)
+        .mapStyle(.standard(pointsOfInterest: .excludingAll)).mapControlVisibility(.hidden)
+        // Apple's mark and Legal stand clear of the buttons.
+        .safeAreaPadding(.leading, 60)
         .overlay(alignment: .topTrailing) { round("person.crop.circle", tint: blue).padding(.trailing, 16).padding(.top, 8) }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             VStack(spacing: 10) {
                 HStack(alignment: .bottom) {
-                    VStack(spacing: 0) { Image(systemName: "globe.asia.australia.fill").cell(); Image(systemName: "flame.fill").cell() }.glassEffect(.regular, in: .capsule)
+                    VStack(spacing: 0) { Image(systemName: "globe.asia.australia.fill").cell(); Rectangle().fill(.separator).frame(width: 22, height: 1); Image(systemName: "flame.fill").cell() }.glassEffect(.regular.tint(ground), in: .capsule)
                     Spacer()
-                    if page == .day || page == .replay { round("location.fill") } else { Label("Today", systemImage: "arrow.uturn.forward").font(.subheadline.weight(.semibold)).padding(.horizontal, 16).frame(height: 44).glassEffect(.regular, in: .capsule) }
+                    if page == .day || page == .replay { round("location.fill") } else { Label("Today", systemImage: "arrow.uturn.forward").font(.subheadline.weight(.semibold)).padding(.horizontal, 16).frame(height: 44).glassEffect(.regular.tint(ground), in: .capsule) }
                 }
-                .font(.body.weight(.semibold)).padding(.horizontal, 16)
+                .font(.body.weight(.semibold)).small().padding(.horizontal, 16)
                 Group { switch page { case .day: day; case .calendar: calendar; case .week: week; case .replay: replay } }
             }
         }
         .ignoresSafeArea(edges: .bottom)
     }
 
+    /// Enough of the page's own colour that no street name reads through, and no sea or park tints it.
+    private var ground: Color { Color(.systemBackground).opacity(0.8) }
+
     private func pin(_ name: String, _ c: CLLocationCoordinate2D, _ symbol: String, _ colour: Color) -> some MapContent {
-        Annotation(name, coordinate: c) { Image(systemName: symbol).font(.caption.bold()).foregroundStyle(.white).frame(width: 28, height: 28).background(colour.gradient, in: .circle).overlay(Circle().stroke(.white, lineWidth: 2)).shadow(radius: 2) }
+        Annotation(name, coordinate: c) { Image(systemName: symbol).font(.system(size: 12, weight: .bold)).foregroundStyle(.white).frame(width: 28, height: 28).background(colour.gradient, in: .circle).overlay(Circle().stroke(.white, lineWidth: 2)).shadow(radius: 2) }
     }
-    private func round(_ s: String, tint: Color = .primary) -> some View { Image(systemName: s).font(.body.weight(.semibold)).foregroundStyle(tint).cell().glassEffect(.regular.interactive(), in: .circle) }
-    private func flat(_ s: String, on: Bool = false) -> some View { Image(systemName: s).font(.subheadline.weight(.bold)).foregroundStyle(on ? .white : .primary).frame(width: 40, height: 40).background(on ? AnyShapeStyle(blue) : AnyShapeStyle(.primary.opacity(0.08)), in: .circle).frame(width: 44, height: 44) }
+    private func round(_ s: String, tint: Color = .primary) -> some View { Image(systemName: s).font(.body.weight(.semibold)).foregroundStyle(tint).cell().glassEffect(.regular.tint(ground).interactive(), in: .circle) }
+    private func flat(_ s: String, on: Bool = false) -> some View { Image(systemName: s).font(.system(size: 15, weight: .bold)).foregroundStyle(on ? .white : .primary).frame(width: 40, height: 40).background(on ? AnyShapeStyle(blue) : AnyShapeStyle(Color(.secondarySystemFill)), in: .circle) }
 
     private func card(_ height: CGFloat, @ViewBuilder _ content: () -> some View) -> some View {
-        VStack(alignment: .leading, spacing: 0) { Capsule().fill(.primary.opacity(0.25)).frame(width: 40, height: 5).frame(maxWidth: .infinity).padding(.top, 8).padding(.bottom, 8); content() }
+        VStack(alignment: .leading, spacing: 0) { Capsule().fill(Color(.tertiaryLabel)).frame(width: 40, height: 5).frame(maxWidth: .infinity).padding(.top, 8).padding(.bottom, 8); content() }
             .padding(.horizontal, 20).frame(height: height, alignment: .top).frame(maxWidth: .infinity).clipped()
-            .glassEffect(.regular.tint(Color(.systemBackground).opacity(0.65)), in: .rect(cornerRadius: 36)).padding(.horizontal, 8).padding(.bottom, 8)
+            .glassEffect(.regular.tint(Color(.systemBackground).opacity(0.875)), in: .rect(cornerRadius: 36)).padding(.horizontal, 8).padding(.bottom, 8)
     }
 
     private func header(_ title: String, _ under: String, calendar on: Bool = false, play: Bool = true) -> some View {
-        HStack {
-            VStack(alignment: .leading, spacing: 1) { Text(title).font(.title.bold()); Text(under).font(.subheadline.weight(.medium)).foregroundStyle(.primary.opacity(0.65)).monospacedDigit() }
+        HStack(spacing: 8) {
+            VStack(alignment: .leading, spacing: 1) { Text(title).font(.title.bold()).lineLimit(1); Text(under).font(.subheadline.weight(.medium)).foregroundStyle(.primary.opacity(0.65)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.6) }
             Spacer()
             if play { flat("play.fill") }
             flat("calendar", on: on)
@@ -65,9 +72,11 @@ struct TimelineSketch: View {
                     Text(d).font(.caption2.weight(.semibold)).foregroundStyle(.primary.opacity(0.55))
                     Text("\(21 + i)").font(.subheadline.weight(.semibold)).foregroundStyle(i == 4 ? .white : .primary.opacity(i > 4 ? 0.3 : 1)).frame(width: 32, height: 32).background(i == 4 ? blue : .clear, in: .circle)
                 }
-                .frame(maxWidth: .infinity)
+                if i < 6 { Spacer(minLength: 0) }
             }
         }
+        // Seven to a row: like the system's calendar, it stops growing before they collide.
+        .dynamicTypeSize(...DynamicTypeSize.xLarge)
     }
 
     private var ribbon: some View {
@@ -75,22 +84,22 @@ struct TimelineSketch: View {
             GeometryReader { g in
                 let w = g.size.width
                 ZStack(alignment: .leading) {
-                    RoundedRectangle(cornerRadius: 5).fill(.primary.opacity(0.1))
+                    Rectangle().fill(Color(.tertiarySystemFill))
                     ForEach([(0.0, 0.3, home), (0.302, 0.02, walk), (0.324, 0.035, cafe), (0.361, 0.007, work.opacity(0.5)), (0.37, 0.304, work), (0.676, 0.008, cycle), (0.686, 0.053, gym), (0.741, 0.013, walk), (0.756, 0.03, shop)], id: \.0) { x, l, c in Rectangle().fill(c).frame(width: max(2, w * l)).offset(x: w * x) }
                 }
-                .clipShape(.rect(cornerRadius: 5))
+                .clipShape(.capsule)
             }
             .frame(height: 12)
-            HStack { ForEach(["00", "06", "12", "18", "24"], id: \.self) { Text($0); if $0 != "24" { Spacer() } } }.font(.caption2.weight(.medium)).monospacedDigit().foregroundStyle(.primary.opacity(0.55))
+            HStack { ForEach(["00", "06", "12", "18", "24"], id: \.self) { Text($0); if $0 != "24" { Spacer() } } }.font(.caption2.weight(.medium)).monospacedDigit().foregroundStyle(.primary.opacity(0.55)).dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         }
     }
 
     private var day: some View {
-        card(420) {
+        card(436) {
             header("Today", "Fri, 25 Dec · 12.8 km · 1h 12m")
-            strip.padding(.top, 8)
-            ribbon.padding(.top, 10).padding(.bottom, 8)
-            spine
+            strip.padding(.top, 16)
+            ribbon.padding(.top, 14).padding(.bottom, 10)
+            spine.fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -103,30 +112,30 @@ struct TimelineSketch: View {
     }
     private func place(_ t: String, _ s: String, _ c: Color, _ n: String, _ under: String, _ len: String, live: Bool = false) -> some View {
         HStack(spacing: 12) {
-            Text(t).font(.footnote.weight(.medium)).monospacedDigit().foregroundStyle(.primary.opacity(0.65)).frame(width: 40, alignment: .trailing)
-            Image(systemName: s).font(.caption.bold()).foregroundStyle(.white).frame(width: 30, height: 30).background(c.gradient, in: .circle).overlay { if live { Circle().stroke(c.opacity(0.35), lineWidth: 5).padding(-4) } }
-            VStack(alignment: .leading, spacing: 0) { Text(n).font(.body.weight(.semibold)); if !under.isEmpty { Text(under).font(.footnote).foregroundStyle(.primary.opacity(0.65)) } }
+            Text(t).font(.footnote.weight(.medium)).monospacedDigit().foregroundStyle(.primary.opacity(0.65)).lineLimit(1).minimumScaleFactor(0.5).frame(width: 40, alignment: .trailing)
+            Image(systemName: s).font(.system(size: 12, weight: .bold)).foregroundStyle(.white).frame(width: 30, height: 30).background(c.gradient, in: .circle).background { if live { Circle().fill(c.opacity(0.3)).padding(-4) } }
+            VStack(alignment: .leading, spacing: 0) { Text(n).font(.body.weight(.semibold)).lineLimit(1); if !under.isEmpty { Text(under).font(.footnote).foregroundStyle(.primary.opacity(0.65)).lineLimit(1) } }
             Spacer(); Text(len).font(.subheadline.weight(.semibold)).monospacedDigit().foregroundStyle(live ? blue : .primary)
         }
-        .frame(height: 46)
+        .frame(minHeight: 46)
     }
     private func trip(_ s: String, _ c: Color, _ n: String, _ d: String) -> some View {
         HStack(spacing: 12) {
-            Color.clear.frame(width: 40, height: 1); Capsule().fill(c).frame(width: 4, height: 24).frame(width: 30)
-            HStack(spacing: 8) { Image(systemName: s).foregroundStyle(c).frame(width: 20); Text(n).fontWeight(.medium); Text(d).foregroundStyle(.primary.opacity(0.65)) }.font(.subheadline); Spacer()
+            Color.clear.frame(width: 40, height: 1); Capsule().fill(c).frame(width: 4).padding(.vertical, -2).frame(width: 30)
+            HStack(spacing: 8) { Image(systemName: s).font(.system(size: s == "bicycle" ? 12 : 15)).foregroundStyle(c).frame(width: 20); Text(n).fontWeight(.medium); Text(d).foregroundStyle(.primary.opacity(0.65)) }.lineLimit(1).font(.subheadline); Spacer(minLength: 0)
         }
-        .frame(height: 34)
+        .frame(minHeight: 34).fixedSize(horizontal: false, vertical: true)
     }
 
     // MARK: Calendar, in the card itself
 
     private var calendar: some View {
-        card(450) {
-            HStack {
-                VStack(alignment: .leading, spacing: 1) { Text("December").font(.title.bold()); Text("22 days recorded · 412 km").font(.subheadline.weight(.medium)).foregroundStyle(.primary.opacity(0.65)) }
+        card(404) {
+            HStack(spacing: 8) {
+                VStack(alignment: .leading, spacing: 1) { Text("December").font(.title.bold()); Text("22 days · 412 km").font(.subheadline.weight(.medium)).foregroundStyle(.primary.opacity(0.65)) }
                 Spacer(); flat("chevron.left"); flat("chevron.right").opacity(0.35); flat("xmark")
             }
-            HStack(spacing: 8) { ForEach(["Week", "Month", "Year", "All time"], id: \.self) { Text($0).font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity).frame(height: 36).background(.primary.opacity(0.08), in: .capsule) } }.padding(.vertical, 12)
+            HStack(spacing: 8) { ForEach(["Week", "Month", "Year", "All time"], id: \.self) { Text($0).font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity).frame(height: 36).background(Color(.secondarySystemFill), in: .capsule) } }.padding(.vertical, 16)
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 0), count: 7), spacing: 4) {
                 ForEach(Array(["M", "T", "W", "T", "F", "S", "S"].enumerated()), id: \.offset) { Text($1).font(.caption2.weight(.semibold)).foregroundStyle(.primary.opacity(0.55)) }
                 ForEach(0..<35, id: \.self) { i in
@@ -146,9 +155,9 @@ struct TimelineSketch: View {
     // MARK: Week
 
     private var week: some View {
-        card(450) {
+        card(470) {
             header("This week", "21–25 Dec", play: false)
-            HStack(spacing: 0) { figure("Distance", "68.5", "km", "+12"); figure("Moving", "4h 30m", "", nil); figure("Steps", "37,904", "", "-3k") }.padding(.top, 10)
+            HStack(spacing: 0) { figure("Distance", "68.5", "km", "+12"); figure("Moving", "4h 30m", "", "+18m"); figure("Steps", "37,904", "", "−3k"); figure("Floors", "45", "", "−6") }.small().padding(.top, 10)
             HStack(spacing: 6) {
                 VStack { ForEach(["00", "06", "12", "18", "24"], id: \.self) { Text($0).font(.caption2).monospacedDigit().foregroundStyle(.primary.opacity(0.55)); if $0 != "24" { Spacer() } } }.padding(.top, 34)
                 ForEach(0..<7, id: \.self) { i in
@@ -157,16 +166,16 @@ struct TimelineSketch: View {
                         GeometryReader { g in
                             let h = g.size.height
                             ZStack(alignment: .top) {
-                                Rectangle().fill(.primary.opacity(0.06))
+                                Rectangle().fill(Color(i > 4 ? .quaternarySystemFill : .tertiarySystemFill))
                                 if i == 3 { Hatch().stroke(.primary.opacity(0.3), lineWidth: 1).frame(height: h * 0.22).clipped().offset(y: h * 0.57) }
                                 if i < 5 { ForEach(blocks(i), id: \.0) { y, l, c in Rectangle().fill(c).frame(height: max(2, h * l)).offset(y: h * y) } }
                             }
-                            .clipShape(.rect(cornerRadius: 6)).overlay(RoundedRectangle(cornerRadius: 6).stroke(.primary.opacity(0.1)))
+                            .clipShape(.rect(cornerRadius: 11, style: .continuous))
                         }
                     }
                 }
             }
-            .padding(.top, 14).padding(.bottom, 20)
+            .small().padding(.top, 14).padding(.bottom, 20)
         }
     }
     private func blocks(_ i: Int) -> [(Double, Double, Color)] {
@@ -179,8 +188,9 @@ struct TimelineSketch: View {
     }
     private func figure(_ l: String, _ v: String, _ u: String, _ more: String?) -> some View {
         VStack(alignment: .leading, spacing: 1) {
-            Text(l).font(.footnote.weight(.medium)).foregroundStyle(.primary.opacity(0.65))
-            HStack(alignment: .firstTextBaseline, spacing: 3) { Text(v).font(.system(.title3, design: .rounded, weight: .semibold)); Text(u).font(.footnote.weight(.semibold)).foregroundStyle(.primary.opacity(0.65)); if let more { Text(more).font(.caption.weight(.semibold)).foregroundStyle(blue) } }.lineLimit(1).minimumScaleFactor(0.7)
+            Text(l).font(.footnote.weight(.medium)).lineLimit(1).foregroundStyle(.primary.opacity(0.65))
+            HStack(alignment: .firstTextBaseline, spacing: 3) { Text(v).font(.system(.title3, design: .rounded, weight: .semibold)); Text(u).font(.footnote.weight(.semibold)).foregroundStyle(.primary.opacity(0.65)) }.lineLimit(1).minimumScaleFactor(0.7)
+            if let more { Text(more).font(.caption.weight(.semibold)).monospacedDigit().foregroundStyle(blue) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -188,25 +198,25 @@ struct TimelineSketch: View {
     // MARK: Replay
 
     private var replay: some View {
-        VStack(spacing: 8) {
+        VStack(spacing: 14) {
             HStack(spacing: 8) {
                 flat("pause.fill", on: true)
-                VStack(alignment: .leading, spacing: 0) { Text("08:46").font(.system(.title2, design: .rounded, weight: .semibold)).monospacedDigit(); Text("Drive to Work · 29 km/h").font(.footnote.weight(.medium)).foregroundStyle(.primary.opacity(0.65)) }
+                VStack(alignment: .leading, spacing: 0) { Text("08:46").font(.system(.title2, design: .rounded, weight: .semibold)).monospacedDigit(); Text("Drive to Work · 29 km/h").font(.footnote.weight(.medium)).foregroundStyle(.primary.opacity(0.65)) }.padding(.leading, 4)
                 Spacer()
-                Text("1×").font(.system(.subheadline, design: .rounded, weight: .bold)).frame(width: 40, height: 40).background(.primary.opacity(0.08), in: .circle).frame(width: 44, height: 44); flat("xmark")
+                Text("1×").font(.system(.subheadline, design: .rounded, weight: .bold)).frame(width: 40, height: 40).background(Color(.secondarySystemFill), in: .circle); flat("xmark")
             }
             GeometryReader { g in
                 let w = g.size.width
                 ZStack(alignment: .leading) {
-                    RoundedRectangle(cornerRadius: 5).fill(.primary.opacity(0.1))
+                    Rectangle().fill(Color(.tertiarySystemFill))
                     ForEach([(0.0, 0.08, home), (0.082, 0.24, walk), (0.324, 0.08, cafe), (0.406, 0.12, work.opacity(0.6)), (0.528, 0.08, work), (0.61, 0.13, cycle), (0.742, 0.08, gym), (0.824, 0.13, walk), (0.956, 0.044, shop)], id: \.0) { x, l, c in Rectangle().fill(c).frame(width: w * l).offset(x: w * x) }
                 }
-                .clipShape(.rect(cornerRadius: 5)).overlay(alignment: .leading) { Capsule().fill(.white).frame(width: 5, height: 26).shadow(radius: 2).offset(x: w * 0.46) }
+                .clipShape(.capsule).overlay(alignment: .leading) { Capsule().fill(dark ? Color.white : .black).frame(width: 5, height: 24).padding(2).background(dark ? Color.black : .white, in: .capsule).offset(x: w * 0.46) }
             }
-            .frame(height: 14).padding(.horizontal, 6).padding(.bottom, 8)
+            .frame(height: 14)
         }
-        .padding(.horizontal, 14).padding(.top, 12).padding(.bottom, 8)
-        .glassEffect(.regular.tint(Color(.systemBackground).opacity(0.5)), in: .rect(cornerRadius: 32)).padding(.horizontal, 8).padding(.bottom, 28)
+        .padding(20)
+        .glassEffect(.regular.tint(Color(.systemBackground).opacity(0.875)), in: .rect(cornerRadius: 36)).padding(.horizontal, 8).padding(.bottom, 8)
     }
 }
 

@@ -7,3 +7,4 @@ for l in light dark; do export ROW=+append; ./crop.sh $C/stream-1-small-player-$
 ./crop.sh $C/stream-4-buttons-lyrics-$l.png $T/stream-today-lyrics-$l.png:0,590,402,284 stream-lyrics-$l:0,590,402,284
 ./crop.sh $C/stream-5-buttons-queue-$l.png $T/stream-today-queue-$l.png:0,590,402,284 stream-queue-$l:0,590,402,284
 ROW=-append ./crop.sh $C/stream-6-swipe-$l.png stream-swipe-$l:0,90,402,480; done
+for l in light dark; do magick $D/pictures/stream-mac-$l.png -crop 2480x176+0+1528 +repage $C/stream-7-mac-bar-$l.png 2>/dev/null; done

@@ -24,7 +24,7 @@ private struct Symbol: View {
 }
 
 /// The page fades to its own colour before the small player, so nothing is read through the glass.
-private struct Floor: ViewModifier {
+struct Floor: ViewModifier {
     func body(content: Content) -> some View {
         content
             .overlay(alignment: .bottom) {
@@ -248,7 +248,8 @@ struct StreamPlayer: View {
     /// On is the symbol lit, with a dot under it; off is the same symbol dimmed.
     private func lit(_ name: String, on: Bool, align: Alignment = .center) -> some View {
         Image(systemName: name).font(.system(size: 21, weight: on ? .semibold : .medium)).foregroundStyle(.white.opacity(on ? 1 : 0.55))
-            .overlay(alignment: .bottom) { if on { Circle().fill(.white).frame(width: 4, height: 4).offset(y: 10) } }
+            // Every symbol in a box of one height, so the dots of a row share a line.
+            .frame(height: 26).overlay(alignment: .bottom) { if on { Circle().fill(.white).frame(width: 4, height: 4).offset(y: 8) } }
             .frame(width: 64, height: 44, alignment: align)
     }
 

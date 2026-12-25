@@ -120,12 +120,13 @@ final class More: XCTestCase {
         app.buttons["reader.bookmark"].firstMatch.tap(); wait(1)
         app.buttons["reader.appearance"].firstMatch.tap(); shot("read-appearance", after: 1.5); closePanel()
         app.buttons["reader.contents"].firstMatch.tap(); shot("read-contents", after: 1.5)
-        let marks = app.buttons["Bookmarks"].firstMatch; marks.tap(); shot("read-bookmarks", after: 1)
+        let marks = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Bookmarks'")).firstMatch; marks.tap(); shot("read-bookmarks", after: 1)
         say("The bookmark is listed", app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'bookmark.'")).firstMatch.exists); closePanel()
         app.buttons["reader.search"].firstMatch.tap(); wait(1.5)
-        let field = new ? app.searchFields.firstMatch : app.textFields.firstMatch
+        let field = app.textFields.firstMatch.exists ? app.textFields.firstMatch : app.searchFields.firstMatch
         field.tap(); wait(1); field.typeText("ferry"); shot("read-search", after: 2.5)
         say("Search finds words", any("search.hit").exists); closePanel()
+        if new, !any("reader.scrubber").exists { middle.tap(); wait(1) }
         let line = any("reader.scrubber")
         if new, line.exists {
             let before = line.value as? String ?? "", was = size(line)
@@ -136,7 +137,17 @@ final class More: XCTestCase {
         }
         middle.tap(); wait(1); say("Tap again: the controls go", !app.buttons["reader.close"].isHittable); middle.tap(); wait(1)
         app.buttons["reader.close"].firstMatch.tap(); wait(1.5); say("Back to the library, 1 tap", app.buttons["profile"].isHittable); shot("read-continue")
-        app.buttons["profile"].firstMatch.tap(); shot("read-profile", after: 2)
+        app.buttons["profile"].firstMatch.tap(); shot("read-profile", after: 2); app.buttons["profile.close"].firstMatch.tap(); wait(1)
+        guard new else { return }
+        // Ten pages at a reading pace, then hold a word.
+        app.buttons["library.continue"].firstMatch.tap(); wait(3)
+        for _ in 0..<10 { edge.tap(); wait(4.5) }
+        shot("read-pace"); say("Minutes left in the chapter", (any("reader.remaining").label).contains("min"), any("reader.remaining").label)
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.4)).press(forDuration: 1); shot("read-word", after: 1.5)
+let tint = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'tint.'")).firstMatch, menu = app.menuItems["Look Up"].firstMatch
+        say("Look Up and the colours are both there, apart", tint.isHittable && menu.exists && !menu.frame.intersects(tint.frame.insetBy(dx: -200, dy: 0)), "\(size(tint)), menu \(size(menu))")
+        // Left in the book, it opens there.
+        app.terminate(); app.launchEnvironment["READ_ADD"] = nil; app.launch(); wait(4); say("Read opens at your page, 0 taps", any("reader.remaining").exists && !app.buttons["library.continue"].exists); shot("read-reopened")
     }
 
     private func closePanel() {
