@@ -105,17 +105,17 @@ public struct Round: View {
     }
 }
 
-/// A field on its own: its name over it, what's wrong under it.
+/// A field on its own: its name over it, what's wrong under it. `lines`: it grows with what's written, from the first to the last of them.
 public struct Field: View {
-    let title: String, prompt: String, secret: Bool, wrong: String?
+    let title: String, prompt: String, secret: Bool, lines: ClosedRange<Int>?, wrong: String?
     @Binding var text: String
     @FocusState private var typing: Bool
-    public init(_ title: String, text: Binding<String>, prompt: String = "", secret: Bool = false, wrong: String? = nil) { self.title = title; _text = text; self.prompt = prompt; self.secret = secret; self.wrong = wrong }
+    public init(_ title: String, text: Binding<String>, prompt: String = "", secret: Bool = false, lines: ClosedRange<Int>? = nil, wrong: String? = nil) { self.title = title; _text = text; self.prompt = prompt; self.secret = secret; self.lines = lines; self.wrong = wrong }
     public var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 6) {
                 Text(title).type(.body).foregroundStyle(Color.ink)
-                Group { if secret { SecureField(title, text: $text, prompt: Text(prompt).foregroundStyle(Color.quiet)) } else { TextField(title, text: $text, prompt: Text(prompt).foregroundStyle(Color.quiet)) } }
+                Group { if secret { SecureField(title, text: $text, prompt: Text(prompt).foregroundStyle(Color.quiet)) } else if let lines { TextField(title, text: $text, prompt: Text(prompt).foregroundStyle(Color.quiet), axis: .vertical).lineLimit(lines) } else { TextField(title, text: $text, prompt: Text(prompt).foregroundStyle(Color.quiet)) } }
                     .textFieldStyle(.plain).labelsHidden().type(.body).foregroundStyle(Color.ink).tint(Appearance.shared.tint).focused($typing)
                     .padding(.horizontal, 14).padding(.vertical, 6).frame(maxWidth: .infinity, minHeight: Measure.token, alignment: .leading).background(Color.raised, in: .rect(cornerRadius: Measure.token / 2, style: .continuous))
             }
