@@ -141,7 +141,7 @@ public struct AccountRow: View {
         AsksAza { ask in
             Button(action: ask) {
                 HStack(spacing: 12) {
-                    AzaLogo().fill(accent, style: FillStyle(eoFill: true)).frame(width: 28, height: 28).frame(width: 48, height: 48).background(Circle().fill(accent.opacity(0.15)))
+                    AzaLogo().fill(Appearance.shared.tint, style: FillStyle(eoFill: true)).frame(width: 28, height: 28).frame(width: 48, height: 48).background(Circle().fill(accent.opacity(0.15)))
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Sign in with aza").sized(20, .bold, .rounded)
                         Text(state).font(.subheadline).foregroundStyle(.primary.opacity(0.6)).lineLimit(1)

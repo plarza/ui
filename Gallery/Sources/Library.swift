@@ -13,6 +13,7 @@ import SwiftUI
     }
 }
 
+
 /// The settings page every app has: its account, its own rows, the theme.
 private struct Settings: View {
     var body: some View {
@@ -22,6 +23,7 @@ private struct Settings: View {
                 Section("Reading") { Toggle("Two pages", isOn: .constant(true)) }
                 Section("Appearance") { AppearanceSection().listRowInsets(EdgeInsets()).listRowBackground(Color.clear) }
             }
+            .formStyle(.grouped)
             .navigationTitle("Settings")
         }
     }
@@ -45,10 +47,12 @@ private struct Parts: View {
                 }
                 .scenePadding()
             }
+            #if os(iOS)
             .background(Color(.systemGroupedBackground))
+            #endif
             .safeAreaBar(edge: .bottom) { Button("Done") {}.mainAction().scenePadding(.horizontal) }
             .navigationTitle("Parts")
-            .toolbar { ProfileButton {} }
+            .toolbar { ProfileButton(size: 36) {} }
         }
     }
 }

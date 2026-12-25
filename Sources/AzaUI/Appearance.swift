@@ -122,7 +122,7 @@ public struct AppearanceSection: View {
     private func swatch(_ hex: String, _ name: String) -> some View {
         let chosen = appearance.accent == hex
         return Button { withAnimation(.spring(duration: 0.4, bounce: 0.3)) { appearance.accent = hex } } label: {
-            Circle().fill(hex == Appearance.standard ? .primary : Color(RGBA(hex: hex) ?? .black)).frame(width: 30, height: 30).padding(4)
+            Circle().fill(hex == Appearance.standard ? Color.primary : Color(RGBA(hex: hex) ?? .black)).frame(width: 30, height: 30).padding(4)
                 .overlay { if chosen { Circle().stroke(.primary, lineWidth: 2).matchedGeometryEffect(id: "ring", in: ring) } }
                 .frame(maxWidth: .infinity).contentShape(Rectangle().inset(by: -3))
         }

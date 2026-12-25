@@ -38,7 +38,7 @@ final class More: XCTestCase {
         XCTAssertTrue(row("Brand refresh: round two").waitForExistence(timeout: 64)); shot("mail-inbox", after: 4)
         // Just above what's drawn: its 44 points reach past it.
         let chip = app.buttons["filter.unread"].firstMatch
-        chip.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0)).withOffset(CGVector(dx: 0, dy: -4)).tap(); wait(1)
+        chip.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0)).withOffset(CGVector(dx: 0, dy: 2)).tap(); wait(1)
         say("Filter to unread, 1 tap at the chip's edge", chip.isSelected, size(chip))
         if !chip.isSelected { chip.tap(); wait(1) }
         say("Only unread are left", !row("Photos from the weekend").exists && row("Lease for Harbour").exists); shot("mail-unread")
@@ -53,7 +53,7 @@ final class More: XCTestCase {
         say("Undo is offered", any("toast").waitForExistence(timeout: 2), any("toast").exists ? size(any("toast")) : ""); shot("mail-undo", after: 0.1)
         any("mailboxes").tap(); shot("mail-mailboxes", after: 1.5); app.buttons["mailbox.Inbox"].firstMatch.tap(); wait(1.5)
         for _ in 0..<6 where !row("Brand refresh: round two").exists { app.swipeDown(velocity: .fast); wait(0.5) }
-        row("Brand refresh: round two").tap(); shot("mail-message", after: 4)
+        row("Brand refresh: round two").tap(); shot("mail-message", after: 12)
         reach("Reply, 1 tap", any("reply"), bar: true); reach("Trash, 1 tap", any("trash"), bar: true); reach("Star, 1 tap", any("star"), bar: true)
         app.buttons["More"].firstMatch.tap(); shot("mail-more", after: 1); app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12)).tap(); wait(1)
         any("reply").tap(); wait(2); any("compose.body").typeText("The warm one, definitely."); shot("mail-reply", after: 1.5)
@@ -86,6 +86,7 @@ final class More: XCTestCase {
             let from = first.label
             below.press(forDuration: 0.05, thenDragTo: below.withOffset(CGVector(dx: 0, dy: 100)), withVelocity: .slow, thenHoldForDuration: 0.5); wait(3)
             say("Drag down across days: a range", !app.staticTexts["This week"].exists && app.buttons["Calendar"].exists, "from \(from)"); shot("timeline-range", after: 1)
+            let back = app.buttons["Back to Today"].firstMatch; if back.exists { back.tap(); wait(2) }
             app.buttons["Calendar"].firstMatch.tap(); wait(2)
         }
         let week = app.buttons["Week"].firstMatch; reach("A whole week, 2 taps", week); week.tap(); wait(3)

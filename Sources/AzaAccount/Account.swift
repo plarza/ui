@@ -89,6 +89,14 @@ public enum SignInProblem: Error, Equatable, Sendable {
     public func configure(_ app: AzaApp) async {
         self.app = app
         if Self.invented != nil { return }
+        #if DEBUG
+        // For pictures of the two pages between scanning and signing in.
+        switch ProcessInfo.processInfo.environment["SAMPLE_STATE"] {
+        case "asking": state = .asking(qr: "https://gallery.example/aza?sample"); return
+        case "confirming": state = .confirming(Profile(name: "Mira Osei", handle: "mira.example", identity: "9557a8a81f0c44d2b7e19a3c5d6e7f80")); return
+        default: break
+        }
+        #endif
         let saved = defaults.data(forKey: Self.profileKey).flatMap { try? JSONDecoder().decode(Profile.self, from: $0) }
         guard let appID = app.appID else { state = saved?.isSample == true ? .signedIn(.sample) : .signedOut; return }
         // Without a saved profile, Keychain items are from an install that was deleted: not signed in.

@@ -17,6 +17,13 @@ targets:
       INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
       INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
       INFOPLIST_KEY_CADisableMinimumFrameDurationOnPhone: YES
+  GalleryMac:
+    type: application
+    platform: macOS
+    deploymentTarget: "27.0"
+    sources: [Sources]
+    dependencies: [{ package: AzaUI }]
+    settings: { PRODUCT_BUNDLE_IDENTIFIER: network.aza.ui.gallery, PRODUCT_NAME: GalleryMac }
   Shots:
     type: bundle.ui-testing
     platform: iOS
@@ -24,6 +31,8 @@ targets:
     dependencies: [{ target: Gallery }]
     settings: { PRODUCT_BUNDLE_IDENTIFIER: network.aza.ui.gallery.shots, TEST_TARGET_NAME: Gallery, SWIFT_VERSION: "5.0", SWIFT_DEFAULT_ACTOR_ISOLATION: nonisolated }
 schemes:
+  GalleryMac:
+    build: { targets: { GalleryMac: all } }
   Gallery:
     build: { targets: { Gallery: all, Shots: [test] } }
     test: { targets: [Shots] }
