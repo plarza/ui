@@ -22,6 +22,9 @@ public struct RGBA: Hashable, Sendable {
 
     /// Black or white, whichever reads better on this colour.
     public var ink: RGBA { contrast(.black) >= contrast(.white) ? .black : .white }
+    /// The label on a button or a chosen day filled with this colour: white wherever it has 3 to 1, Apple's and WCAG's
+    /// minimum for bold and large text, and black only on lighter colours. So blue and pink keep white, lime takes black.
+    public var label: RGBA { contrast(.white) >= 3 ? .white : .black }
     public static let black = RGBA(0x0000_00FF), white = RGBA(0xFFFF_FFFF)
 
     /// WCAG contrast, ignoring alpha.

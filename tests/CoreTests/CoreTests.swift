@@ -8,6 +8,8 @@ import Testing
     @Test func inkReads() {
         for theme in Theme.light + Theme.dark { #expect(theme.palette.accent.contrast(theme.palette.accent.ink) >= 4.5) }
         #expect(RGBA(hex: "A4F53C")!.ink == .black)
+        for white in ["0A84FF", "FF375F", "5E5CE6", "3355FF"] { #expect(RGBA(hex: white)!.label == .white) }
+        for black in ["A4F53C", "FF9F0A", "30D158", "FFFFFF"] { #expect(RGBA(hex: black)!.label == .black) }
         #expect(RGBA(hex: "#5865f2")?.hex == "5865F2")
         #expect(RGBA(hex: "fff") == .white)
         #expect(RGBA(hex: "nope") == nil)

@@ -47,7 +47,7 @@ import SwiftUI
     }
     /// For a large fill, as it was picked. `onFill` is what reads on it.
     public var fill: Color { accent == Self.standard ? .primary : Color(RGBA(hex: accent) ?? .black) }
-    public var onFill: Color { accent == Self.standard ? ground : Color((RGBA(hex: accent) ?? .black).ink) }
+    public var onFill: Color { accent == Self.standard ? ground : Color((RGBA(hex: accent) ?? .black).label) }
     var ground: Color {
         #if os(macOS)
         Color(nsColor: .windowBackgroundColor)
