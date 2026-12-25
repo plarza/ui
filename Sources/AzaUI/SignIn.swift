@@ -34,7 +34,7 @@ public struct SignInScreen: View {
             Avatar(name: person.name, id: person.identity ?? person.name, picture: person.picture, size: 96)
             Text(person.name).font(.title.bold())
             if let handle = person.handle { Text(handle).foregroundStyle(.secondary) }
-            if let id = person.shortID { Text(id).font(.title3.monospaced()).textSelection(.enabled).accessibilityIdentifier("signIn.id") }
+            if let id = person.identity { AccountID(id).padding(.top, 8) }
             Spacer(minLength: 0)
             Text("Is this your account?").font(.headline)
             Button("Yes, sign in") { account.accept() }.mainAction().keyboardShortcut(.defaultAction).accessibilityIdentifier("signIn.accept")

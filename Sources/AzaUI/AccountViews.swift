@@ -92,6 +92,47 @@ public struct AccountChip<Trailing: View>: View {
 /// The first 16 characters of an ID, in groups of four: `9557 a8a8 b00e d7ed`.
 public func shortID(_ id: String) -> String { Profile(name: "", identity: id).shortID ?? id }
 
+/// An account's ID, large and in four groups, to be held against another screen: in the aza app before an answer, and on
+/// the Mac when a sign-in comes back. At the largest text sizes the groups stand two by two.
+public struct AccountID: View {
+    let identity: String
+    @Environment(\.dynamicTypeSize) private var textSize
+    /// - Parameter identity: the account's ID as hex.
+    public init(_ identity: String) { self.identity = identity }
+
+    private var groups: [String] { shortID(identity).split(separator: " ").map(String.init) }
+
+    public var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Account ID").font(.footnote).foregroundStyle(.primary.opacity(0.6))
+            if textSize.isAccessibilitySize { row(groups.prefix(2)); row(groups.dropFirst(2)) } else { row(groups[...]) }
+        }
+        .padding(16)
+        .glassEffect(.regular, in: .rect(cornerRadius: 22))
+        .contextMenu { Button("Copy", systemImage: "doc.on.doc") { copy() } }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Account ID " + groups.map { $0.map(String.init).joined(separator: " ") }.joined(separator: ", "))
+        .accessibilityIdentifier("signIn.id")
+    }
+
+    private func row(_ part: ArraySlice<String>) -> some View {
+        HStack(spacing: 0) {
+            ForEach(part.indices, id: \.self) { i in
+                if i > part.startIndex { Spacer(minLength: 8) }
+                Text(part[i]).sized(20, .semibold, .monospaced).lineLimit(1).minimumScaleFactor(0.5)
+            }
+        }
+    }
+
+    private func copy() {
+        #if os(macOS)
+        NSPasteboard.general.clearContents(); NSPasteboard.general.setString(identity, forType: .string)
+        #else
+        UIPasteboard.general.string = identity
+        #endif
+    }
+}
+
 /// An account's picture; without one, the name's initials on the app's colour. The sample account is a grey person, so
 /// it never passes for a real one.
 struct AccountPicture: View {
