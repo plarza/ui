@@ -10,6 +10,8 @@ struct Sketch: View {
         switch name {
         case "stream-home": StreamHome()
         case "stream-album": StreamAlbum()
+        case "stream-swiping": StreamAlbum(swipe: 136)
+        case "stream-swipe": StreamSwipe()
         case "stream-player": StreamPlayer(mode: .cover)
         case "stream-lyrics": StreamPlayer(mode: .lyrics)
         case "stream-queue": StreamPlayer(mode: .queue)

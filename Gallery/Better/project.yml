@@ -9,3 +9,9 @@ targets:
     platform: iOS
     sources: [Sources]
     settings: { PRODUCT_BUNDLE_IDENTIFIER: network.aza.ui.better, TARGETED_DEVICE_FAMILY: "1", INFOPLIST_KEY_UILaunchScreen_Generation: YES, INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES }
+  BetterMac:
+    type: application
+    platform: macOS
+    deploymentTarget: "27.0"
+    sources: [Mac]
+    settings: { PRODUCT_BUNDLE_IDENTIFIER: network.aza.ui.better, PRODUCT_NAME: BetterMac }
