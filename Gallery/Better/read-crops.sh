@@ -6,3 +6,4 @@ c 1-library-top continue 0,50,402,420; c 2-library-foot library 0,640,402,234; c
 ./crop.sh $C/read-7-word-$l.png $T/readnext-word-$l.png:0,220,402,300 $T/readnext-pace-$l.png:0,640,402,234
 for s in library continue page controls contents bookmarks search word pace appearance profile; do cp $T/readnext-$s-$l.png $D/pictures/read-$s-$l.png; done; done
 for s in library continue controls contents page; do cp $T/readnext-$s-light-large.png $D/checks/read-$s-large-light.png; done
+for l in light dark; do ./crop.sh $C/read-0-page-$l.png $T/read-today-page-$l.png:0,40,402,834 $T/readnext-page-$l.png:0,40,402,834; done

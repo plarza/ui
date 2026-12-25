@@ -22,6 +22,44 @@ index fd2419f..a4027ef 100644
          #if DEBUG || BENCH
          Bench.mark("model made")
          if Bench.on { Task { await Bench.run(self) } }
+diff --git a/Shared/Core/Pace.swift b/Shared/Core/Pace.swift
+new file mode 100644
+index 0000000..201b43d
+--- /dev/null
++++ b/Shared/Core/Pace.swift
+@@ -0,0 +1,32 @@
++import Foundation
++
++/// How long you take over a page, from your own page turns: the middle of the last 32, so a page left open or one
++/// flicked past counts for nothing. Starts again when the text's size or shape changes what a page is.
++@MainActor @Observable final class Pace {
++    static let shared = Pace()
++    private var turns: [Double]
++    private var last: (page: Int, at: Date)?
++    private static let key = "pace", keep = 32, enough = 8
++
++    private init() { turns = AppModel.defaults.array(forKey: Self.key) as? [Double] ?? [] }
++
++    /// A page came up. Only the next one after the one before counts, after 4 seconds to 4 minutes on it.
++    func turned(to page: Int, at now: Date = .now) {
++        defer { last = (page, now) }
++        guard let last, page == last.page + 1 else { return }
++        let seconds = now.timeIntervalSince(last.at)
++        guard (4...256).contains(seconds) else { return }
++        turns = Array((turns + [seconds]).suffix(Self.keep))
++        AppModel.defaults.set(turns, forKey: Self.key)
++    }
++
++    func pause() { last = nil }
++    func reset() { turns = []; last = nil; AppModel.defaults.removeObject(forKey: Self.key) }
++
++    /// "About 12 min left in the chapter", once there is enough to go on.
++    func left(_ pages: Int) -> String? {
++        guard turns.count >= Self.enough, pages > 0 else { return nil }
++        let minutes = Int((turns.sorted()[turns.count / 2] * Double(pages) / 60).rounded(.up))
++        return minutes >= 60 ? "\(minutes / 60) h \(minutes % 60) min left in the chapter" : "\(minutes) min left in the chapter"
++    }
++}
 diff --git a/Shared/Reader/OpenBook.swift b/Shared/Reader/OpenBook.swift
 index b069138..07b4282 100644
 --- a/Shared/Reader/OpenBook.swift
@@ -42,10 +80,18 @@ index b069138..07b4282 100644
      var ready: Bool {
          switch self {
 diff --git a/Shared/Views/Design.swift b/Shared/Views/Design.swift
-index e465161..dfef53d 100644
+index e465161..19ed68a 100644
 --- a/Shared/Views/Design.swift
 +++ b/Shared/Views/Design.swift
-@@ -42,7 +42,7 @@ struct Tabs<Value: Hashable>: View {
+@@ -32,6 +32,7 @@ struct Tabs<Value: Hashable>: View {
+     @Binding var selection: Value
+     var identifier: String = ""
+     @Namespace private var space
++    @Environment(\.colorScheme) private var scheme
+ 
+     var body: some View {
+         HStack(spacing: 2) {
+@@ -42,23 +43,25 @@ struct Tabs<Value: Hashable>: View {
                  } label: {
                      Text(title)
                          .font(.subheadline.weight(chosen ? .semibold : .medium))
@@ -54,7 +100,14 @@ index e465161..dfef53d 100644
                          .lineLimit(1)
                          .frame(maxWidth: .infinity)
                          .frame(height: Self.height - 4)
-@@ -55,10 +55,11 @@ struct Tabs<Value: Hashable>: View {
+                         .background {
+                             if chosen {
+-                                Capsule().fill(.background).shadow(color: .black.opacity(0.12), radius: 3, y: 1)
++                                // Raised in dark too: lighter than its track, not a hole in it.
++                                Capsule().fill(scheme == .dark ? AnyShapeStyle(Color(white: 0.36)) : AnyShapeStyle(.background)).shadow(color: .black.opacity(0.12), radius: 3, y: 1)
+                                     .matchedGeometryEffect(id: "chosen", in: space)
+                             }
+                         }
                          .contentShape(.capsule)
                  }
                  .buttonStyle(.plain)
@@ -67,7 +120,7 @@ index e465161..dfef53d 100644
          .padding(2)
          .background(.fill.tertiary, in: .capsule)
      }
-@@ -84,7 +85,7 @@ struct SectionTitle<Trailing: View>: View {
+@@ -84,7 +87,7 @@ struct SectionTitle<Trailing: View>: View {
              Spacer(minLength: 8)
              trailing
                  .font(.footnote)
@@ -76,7 +129,7 @@ index e465161..dfef53d 100644
                  .monospacedDigit()
          }
      }
-@@ -143,7 +144,7 @@ struct Empty: View {
+@@ -143,7 +146,7 @@ struct Empty: View {
      var body: some View {
          VStack(spacing: 6) {
              Text(title).font(.headline).foregroundStyle(.secondary)
@@ -85,7 +138,7 @@ index e465161..dfef53d 100644
          }
          .multilineTextAlignment(.center)
          .padding(32)
-@@ -202,7 +203,8 @@ struct ProgressLine: View {
+@@ -202,7 +205,8 @@ struct ProgressLine: View {
  
  extension Double {
      /// "24%".
@@ -355,7 +408,7 @@ index 835def7..0645fdb 100644
                          .frame(maxWidth: .infinity)
                          .frame(height: 62)
 diff --git a/Shared/Views/ReaderScreen.swift b/Shared/Views/ReaderScreen.swift
-index 969db82..8bd42e5 100644
+index 969db82..c51ecdd 100644
 --- a/Shared/Views/ReaderScreen.swift
 +++ b/Shared/Views/ReaderScreen.swift
 @@ -36,12 +36,16 @@ struct ReaderScreen: View {
@@ -369,7 +422,8 @@ index 969db82..8bd42e5 100644
                  VStack(spacing: 0) {
                      ReaderHeader(open: open, title: book?.title.value ?? "", colors: colors, accent: accent, controls: controls, height: top)
                      page(open)
-                     ReaderFooter(open: open, colors: colors, controls: controls, height: bottom)
+-                    ReaderFooter(open: open, colors: colors, controls: controls, height: bottom)
++                    ReaderFooter(open: open, colors: colors, controls: controls, height: bottom, margin: isPDF ? 24 : typography.margin)
                  }
 +                .modifier(StepsBack(on: controls, colors: colors))
                  .overlay { placed(marker(open), near: open.markRect) }
@@ -512,16 +566,22 @@ index 969db82..8bd42e5 100644
              #endif
      }
  }
-@@ -505,7 +559,7 @@ private struct ReaderHeader: View {
+@@ -505,7 +559,8 @@ private struct ReaderHeader: View {
          Text(open.heading ?? title)
              .font(.caption.weight(.medium))
              .lineLimit(1)
 -            .foregroundStyle(colors.inkColor.opacity(0.42))
-+            .foregroundStyle(colors.inkColor.opacity(0.625))
++            .dynamicTypeSize(...DynamicTypeSize.xxLarge)
++            .foregroundStyle(colors.inkColor.opacity(0.5))
              .frame(maxWidth: .infinity)
              .padding(.horizontal, 90)
              .frame(height: height, alignment: .center)
-@@ -539,15 +593,17 @@ private struct ReaderFooter: View {
+@@ -536,18 +591,22 @@ private struct ReaderFooter: View {
+     let colors: PaperColors
+     let controls: Bool
+     let height: CGFloat
++    /// The text's own margins, so the ends of the line under it stand under its ends.
++    let margin: CGFloat
  
      var body: some View {
          HStack {
@@ -535,10 +595,11 @@ index 969db82..8bd42e5 100644
 +        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
          .monospacedDigit()
 -        .foregroundStyle(colors.inkColor.opacity(0.42))
-+        .foregroundStyle(colors.inkColor.opacity(0.625))
++        .foregroundStyle(colors.inkColor.opacity(0.5))
          .frame(height: height)
-         .padding(.horizontal, 24)
+-        .padding(.horizontal, 24)
 -        .opacity(controls || !open.ready ? 0 : 1)
++        .padding(.horizontal, margin)
 +        .opacity(controls || !open.ready || open.cameFrom != nil || open.progress >= 1 ? 0 : 1)
      }
  }
