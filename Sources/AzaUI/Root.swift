@@ -2,7 +2,11 @@
 @_exported import AzaTokens
 import SwiftUI
 
-extension EnvironmentValues { @Entry var azaApp = AzaApp(name: "", appID: nil) }
+extension EnvironmentValues {
+    @Entry var azaApp = AzaApp(name: "", appID: nil)
+    /// Where the settings grow out of and go back into.
+    @Entry var azaDoor: Namespace.ID?
+}
 
 public extension View {
     /// On the window's root view: theme, accent, account, the sign-in screen and the aza app's answer.
@@ -17,14 +21,17 @@ private struct Root: ViewModifier {
     @State private var account = Account.shared
     @State private var appearance = Appearance.shared
     @Environment(\.scenePhase) private var phase
+    @Namespace private var door
 
     func body(content: Content) -> some View {
         content
+            .environment(\.azaDoor, door)
             .tint(appearance.tint)
             .environment(\.accent, Appearance.shared.fill).environment(\.onAccent, Appearance.shared.onFill).environment(account).environment(\.azaApp, app)
             .task { appearance.start(accent: own); await account.configure(app) }
             // Before the first unlock the Keychain can't be read: look again when the app is in front.
-            .onChange(of: phase) { if phase == .active, account.state == .unknown { Task { await account.configure(app) } } }
+            // And back from the aza app: a new name, picture or sign-out shows without a tap.
+            .onChange(of: phase) { if phase == .active { Task { if account.state == .unknown { await account.configure(app) } else { await account.refresh() } } } }
             .onOpenURL { url in Task { _ = await account.receive(url) } }
             .modifier(SignInCover(icon: icon, asks: asks))
             .modifier(Shared(app: app, account: account, tint: appearance.tint))

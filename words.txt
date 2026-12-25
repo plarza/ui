@@ -1,0 +1,14 @@
+Normalize	Normalise
+Color	Colour
+Favorite	Favourite
+Canceled	Cancelled
+Log out	Sign out
+Log in	Sign in
+Login	Sign in
+Preferences	Settings
+Retry	Try again
+Try Again	Try again
+Oops	say what happened
+Successfully	say what is done
+Invalid	say what is wrong with it
+Please	leave it out

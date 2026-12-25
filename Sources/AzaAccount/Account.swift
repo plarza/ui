@@ -77,6 +77,13 @@ public enum SignInProblem: Error, Equatable, Sendable {
         if let sample = Self.invented { state = .signedIn(sample); answered = true }
     }
 
+    /// The picture is kept with the app's data, so it's there in the first frame, offline too.
+    private nonisolated static func file(_ name: String) -> URL {
+        let folder = URL.applicationSupportDirectory.appending(path: "aza")
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        return folder.appending(path: name)
+    }
+
     // MARK: Launch
 
     private nonisolated static let invented: Profile? = ProcessInfo.processInfo.environment["SAMPLE_ACCOUNT"].map {
@@ -97,7 +104,9 @@ public enum SignInProblem: Error, Equatable, Sendable {
         default: break
         }
         #endif
-        let saved = defaults.data(forKey: Self.profileKey).flatMap { try? JSONDecoder().decode(Profile.self, from: $0) }
+        var saved = defaults.data(forKey: Self.profileKey).flatMap { try? JSONDecoder().decode(Profile.self, from: $0) }
+        // An update moves the app's folder: only the file's name is worth keeping.
+        if let old = saved?.picture, old.isFileURL { saved?.picture = Self.file(old.lastPathComponent) }
         guard let appID = app.appID else { state = saved?.isSample == true ? .signedIn(.sample) : .signedOut; return }
         // Without a saved profile, Keychain items are from an install that was deleted: not signed in.
         guard let saved, !saved.isSample else { state = .signedOut; return }
@@ -222,7 +231,7 @@ public enum SignInProblem: Error, Equatable, Sendable {
         let was = state, info = try? await client.profile()
         var profile = Profile(name: info?.name ?? "aza account", handle: info?.handle, identity: identity)
         if let hash = info?.pictureHash, let image = try? await client.picture() {
-            let file = URL.cachesDirectory.appending(path: "aza-picture-\(hash)")
+            let file = Self.file("aza-picture-\(hash)")
             if (try? await Self.write(image, to: file)) != nil { profile.picture = file }
         }
         guard turn == now else { return true }
@@ -305,7 +314,7 @@ public enum SignInProblem: Error, Equatable, Sendable {
             let info = try await client.profile()
             var picture = was.picture
             if let hash = info.pictureHash {
-                let file = URL.cachesDirectory.appending(path: "aza-picture-\(hash)")
+                let file = Self.file("aza-picture-\(hash)")
                 if file != was.picture || !FileManager.default.fileExists(atPath: file.path()) {
                     if let image = try await client.picture() { try await Self.write(image, to: file); picture = file }
                 }

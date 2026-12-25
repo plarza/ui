@@ -24,6 +24,7 @@ import SwiftUI
     public var accent: String { didSet { if accent != oldValue { defaults.set(accent, forKey: "accent") } } }
     public static let standard = "FFFFFF"
     private(set) var own = standard
+    public static let presets = Accents.all.map(\.hex)
 
     private let defaults: UserDefaults
     public init(defaults: UserDefaults = .standard) {
@@ -72,9 +73,28 @@ import SwiftUI
         NSApplication.shared.appearance = switch mode { case .system: nil; case .light: NSAppearance(named: .aqua); case .dark, .oledDark: NSAppearance(named: .darkAqua) }
         #else
         let style: UIUserInterfaceStyle = switch mode { case .system: .unspecified; case .light: .light; case .dark, .oledDark: .dark }
-        for case let scene as UIWindowScene in UIApplication.shared.connectedScenes { for window in scene.windows { window.overrideUserInterfaceStyle = style } }
+        for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
+            for window in scene.windows where window.overrideUserInterfaceStyle != style {
+                // One movement over the whole window: a picture of the old look lies over the new one and clears. Without
+                // it the bars and fields flip in one frame and the cards after them.
+                let old = window.isHidden || window.windowScene?.activationState != .foregroundActive ? nil : window.snapshotView(afterScreenUpdates: false)
+                window.viewWithTag(Self.old)?.removeFromSuperview()
+                if let old { old.tag = Self.old; old.frame = window.bounds; old.isUserInteractionEnabled = false; window.addSubview(old) }
+                UIView.performWithoutAnimation { window.overrideUserInterfaceStyle = style; window.layoutIfNeeded() }
+                guard let old else { continue }
+                // From the next frame, when the new look is drawn under it.
+                DispatchQueue.main.async {
+                    UIView.animate(springDuration: Springs.move.duration, bounce: 0, options: [.allowUserInteraction]) {
+                        old.alpha = 0; window.rootViewController?.setNeedsStatusBarAppearanceUpdate()
+                    } completion: { _ in old.removeFromSuperview() }
+                }
+            }
+        }
         #endif
     }
+    #if os(iOS)
+    private static let old = 0x4F1D
+    #endif
 }
 
 public extension Color {
@@ -133,7 +153,8 @@ public struct AppearanceSection: View {
     private var choices: [(String, String)] { (Self.presets.contains { $0.0 == appearance.own } ? [] : [(appearance.own, "The app’s own")]) + Self.presets }
 }
 
-extension Color {
+public extension Color {
+    /// Six hex digits, as a colour is kept.
     var hex: String {
         let c = resolve(in: EnvironmentValues()), byte = { (x: Float) in UInt32((min(max(x, 0), 1) * 255).rounded()) }
         return RGBA(byte(c.red) << 24 | byte(c.green) << 16 | byte(c.blue) << 8 | 0xFF).hex

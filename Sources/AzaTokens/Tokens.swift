@@ -52,6 +52,65 @@ public enum Space {
     public static let x64: Double = 64
 }
 
+/// Corners. A shape inside another is rounder by nothing and smaller by the gap between them.
+public enum Corner {
+    public static let small: Double = 8
+    public static let medium: Double = 16
+    public static let large: Double = 32
+}
+
+/// The colours an app can be given, in the order they're offered. The first is black on light and white on dark.
+public enum Accents {
+    public static let all = [(hex: "FFFFFF", name: "Black and white"), (hex: "FF375F", name: "Pink"), (hex: "FF9F0A", name: "Orange"), (hex: "30D158", name: "Green"), (hex: "12B8B4", name: "Teal"), (hex: "0A84FF", name: "Blue"), (hex: "5E5CE6", name: "Indigo")]
+}
+
+/// Sizes for a pointer; a finger's are iOS's own text styles, which grow with the text size.
+public enum PointerType {
+    public static let title = (size: 26.0, bold: true, semibold: false)
+    public static let heading = (size: 17.0, bold: false, semibold: true)
+    public static let label = (size: 12.0, bold: false, semibold: true)
+    public static let body = (size: 14.0, bold: false, semibold: false)
+    public static let strong = (size: 14.0, bold: false, semibold: true)
+    public static let detail = (size: 13.0, bold: false, semibold: false)
+    public static let note = (size: 12.0, bold: false, semibold: false)
+}
+
+/// What rows, cards and pages measure, for a finger and for a pointer.
+public enum Measures {
+    public static let edge = (finger: 16.0, pointer: 24.0)
+    public static let inset = (finger: 16.0, pointer: 16.0)
+    public static let row = (finger: 56.0, pointer: 40.0)
+    public static let symbol = (finger: 28.0, pointer: 20.0)
+    public static let card = (finger: 28.0, pointer: 16.0)
+    public static let token = (finger: 36.0, pointer: 26.0)
+    public static let gap = (finger: 24.0, pointer: 24.0)
+    public static let page = (finger: 640.0, pointer: 640.0)
+}
+
+/// The springs everything moves with: how long, and how far past.
+public enum Springs {
+    public static let touch = (duration: 0.128, bounce: 0.00)
+    public static let quick = (duration: 0.256, bounce: 0.00)
+    public static let move = (duration: 0.512, bounce: 0.00)
+    public static let lively = (duration: 0.512, bounce: 0.25)
+}
+
+/// The system's colours: light; dim, the Mac's and the web's dark; and dark, on black.
+public enum SystemColours {
+    public static let ground = (light: RGBA(0xFFFFFFFF), dim: RGBA(0x18181AFF), dark: RGBA(0x000000FF))
+    public static let card = (light: RGBA(0xEFEFF2FF), dim: RGBA(0x26262AFF), dark: RGBA(0x1D1D21FF))
+    public static let raised = (light: RGBA(0xFFFFFFFF), dim: RGBA(0x343438FF), dark: RGBA(0x2C2C30FF))
+    public static let ink = (light: RGBA(0x1D1D1FFF), dim: RGBA(0xF5F5F7FF), dark: RGBA(0xF5F5F7FF))
+    public static let quiet = (light: RGBA(0x606066FF), dim: RGBA(0xA1A1A8FF), dark: RGBA(0xA1A1A8FF))
+    public static let faint = (light: RGBA(0xB4B4BAFF), dim: RGBA(0x636369FF), dark: RGBA(0x5A5A61FF))
+    public static let line = (light: RGBA(0x0000001A), dim: RGBA(0xFFFFFF1F), dark: RGBA(0xFFFFFF1F))
+    public static let press = (light: RGBA(0x00000012), dim: RGBA(0xFFFFFF1A), dark: RGBA(0xFFFFFF1A))
+    public static let good = (light: RGBA(0x17742FFF), dim: RGBA(0x3FCE67FF), dark: RGBA(0x3FCE67FF))
+    public static let warn = (light: RGBA(0x9A5B00FF), dim: RGBA(0xFFB340FF), dark: RGBA(0xFFB340FF))
+    public static let bad = (light: RGBA(0xC4231AFF), dim: RGBA(0xFF5F57FF), dark: RGBA(0xFF5F57FF))
+    public static let sheet = (light: RGBA(0xFFFFFFFF), dim: RGBA(0x1F1F22FF), dark: RGBA(0x111113FF))
+}
+
 /// Seconds a change takes.
 public enum Time {
     public static let quick: Double = 0.128

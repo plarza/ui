@@ -6,13 +6,31 @@ import SwiftUI
     var body: some Scene {
         WindowGroup {
             Group {
-                if UserDefaults.standard.string(forKey: "screen") == "parts" { Parts() } else { Settings() }
+                switch UserDefaults.standard.string(forKey: "screen") {
+                case "parts": Parts()
+                case "form": Settings()
+                case "settings": SampleSettings()
+                default: Front()
+                }
             }
             .azaUI(AzaApp(name: "Gallery", appID: "gallery.example"), accent: UserDefaults.standard.string(forKey: "own") ?? "A5F23C")
         }
     }
 }
 
+
+/// An app's first screen, with the way into its settings.
+private struct Front: View {
+    @State private var settings = false
+    var body: some View {
+        NavigationStack {
+            ScrollView { VStack(spacing: 12) { ForEach(0..<12) { Row("Song \($0 + 1)", detail: "Paper Harbour", symbol: "music.note") } } }
+                .navigationTitle("Home")
+                .toolbar { ToolbarItem(placement: .primaryAction) { ProfileButton() { settings = true } } }
+        }
+        .settings($settings) { SampleSettings() }
+    }
+}
 
 /// The settings page every app has: its account, its own rows, the theme.
 private struct Settings: View {
@@ -52,7 +70,7 @@ private struct Parts: View {
             #endif
             .safeAreaBar(edge: .bottom) { Button("Done") {}.mainAction().scenePadding(.horizontal) }
             .navigationTitle("Parts")
-            .toolbar { ProfileButton(size: 36) {} }
+            .toolbar { ProfileButton() {} }
         }
     }
 }

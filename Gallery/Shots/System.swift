@@ -1,0 +1,63 @@
+import XCTest
+
+/// The settings page, photographed and used. $LIST light or dark, $TEXT a text size, $OWN an accent.
+final class SystemPage: XCTestCase {
+    private var env: [String: String] { ProcessInfo.processInfo.environment }
+    private var look: String { env["LIST"] ?? "light" }
+    private var app: XCUIApplication!
+    private func wait(_ s: Double) { RunLoop.current.run(until: .now + s) }
+    private func shot(_ name: String, after: Double = 0.8) {
+        wait(after)
+        try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(filePath: env["SHOTS"]!).appending(path: "sys-\(name)-\(look)\(env["TEXT"] == nil ? "" : "-large").png"))
+    }
+    private func start(_ screen: String, account: String? = "Mira Osei|mira.example|9557a8a81f0c44d2b7e19a3c5d6e7f80") {
+        continueAfterFailure = true
+        XCUIDevice.shared.appearance = look == "dark" ? .dark : .light
+        app = XCUIApplication(bundleIdentifier: "network.aza.ui.gallery")
+        app.launchArguments = (env["TEXT"].map { ["-UIPreferredContentSizeCategoryName", $0] } ?? []) + ["-signInAnswered", "YES", "-screen", screen, "-appearance", "system"] + (env["OWN"].map { ["-own", $0, "-accent", $0] } ?? ["-accent", "FF375F", "-own", "FF375F"])
+        if let account { app.launchEnvironment["SAMPLE_ACCOUNT"] = account }
+        app.launch(); wait(1.5)
+    }
+    private func text(_ t: String) -> XCUIElement { app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", t)).firstMatch }
+
+    func testPictures() {
+        start("front"); shot("front")
+        app.buttons["profile"].firstMatch.tap(); shot("first", after: 1.2)
+        app.swipeUp(); shot("first-end", after: 1.2)
+        app.scrollViews.firstMatch.swipeDown(velocity: .fast); wait(1)
+        text("Playback").tap(); shot("playback", after: 1)
+        app.navigationBars.buttons.firstMatch.tap(); wait(0.8)
+        text("You").tap(); shot("you", after: 1); text("Voice").tap(); shot("voice", after: 1)
+        app.navigationBars.buttons.firstMatch.tap(); wait(0.6); app.navigationBars.buttons.firstMatch.tap(); wait(0.6)
+        text("Services").tap(); wait(0.8); text("Spotify").tap(); shot("steps", after: 1)
+        app.navigationBars.buttons.firstMatch.tap(); wait(0.6); app.navigationBars.buttons.firstMatch.tap(); wait(0.6)
+        text("Browsing").tap(); shot("browsing", after: 1); text("Keep cookies from").tap(); shot("list", after: 1)
+        app.navigationBars.buttons.firstMatch.tap(); wait(0.6); app.navigationBars.buttons.firstMatch.tap(); wait(0.6)
+        let search = app.searchFields.firstMatch; search.tap(); search.typeText("so"); shot("search", after: 1)
+    }
+    func testSignedOut() { start("front", account: nil); app.buttons["profile"].firstMatch.tap(); shot("signed-out", after: 1.2) }
+
+    /// For the film: slowly enough to follow, quickly enough to break something.
+    func testFilm() {
+        start("front")
+        let door = app.buttons["profile"].firstMatch
+        door.tap(); wait(1)
+        let list = app.scrollViews.firstMatch
+        list.swipeUp(velocity: .fast); wait(0.6); list.swipeDown(velocity: .fast); wait(0.8)
+        text("Playback").tap(); wait(0.8)
+        let autoplay = app.switches["Autoplay similar songs"].firstMatch; autoplay.tap(); autoplay.tap(); wait(0.5); autoplay.tap(); wait(0.6); autoplay.tap(); wait(0.6)
+        app.sliders.firstMatch.adjust(toNormalizedSliderPosition: 0.8); wait(0.5)
+        // Halfway back, and not.
+        let edge = app.coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: 0.5)), half = app.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.5))
+        edge.press(forDuration: 0.02, thenDragTo: half, withVelocity: 200, thenHoldForDuration: 0.3); wait(0.8)
+        if app.navigationBars.buttons.count > 0, app.switches["Normalise loudness"].exists { app.navigationBars.buttons.firstMatch.tap() }; wait(0.8)
+        list.swipeUp(velocity: .slow); wait(0.6)
+        for c in ["0A84FF", "30D158", "5E5CE6", "FF375F"] { app.buttons["accent.\(c)"].firstMatch.tap(); wait(0.45) }
+        for t in ["Dark", "Light", "System"] { app.buttons[t].firstMatch.tap(); wait(0.7) }
+        list.swipeDown(velocity: .fast); wait(0.6)
+        // Down halfway and caught, then away.
+        let top = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.09)), mid = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2))
+        top.press(forDuration: 0.02, thenDragTo: mid, withVelocity: 160, thenHoldForDuration: 0.4); wait(1)
+        if app.buttons["settings.close"].firstMatch.exists { app.buttons["settings.close"].firstMatch.tap() }; wait(1)
+    }
+}

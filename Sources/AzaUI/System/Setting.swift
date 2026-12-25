@@ -1,0 +1,191 @@
+import SwiftUI
+
+/// One setting, as data. AzaUI decides how it's drawn, on the iPhone, the iPad and the Mac alike.
+///
+///     .toggle("Autoplay similar songs", $autoplay)
+///     .choice("Undo a send", $seconds, [5, 10, 20, 30]) { "\($0) seconds" }
+///     .page("Notifications", symbol: "bell") { SettingGroup("By default") { … } }
+public struct Setting: Identifiable {
+    public let id: String
+    public let title: String
+    var kind: Kind
+    var symbol: String?, picture: Image?, detail: String?, words: [String] = [], problem: String?
+    var enabled = true, asks: Question?
+
+    enum Kind {
+        case toggle(Binding<Bool>)
+        /// Kept somewhere that can refuse: it moves at once, and slides back if it was.
+        case asked(Bool, (Bool) async throws -> Void)
+        case choice(Choice)
+        case slider(Slide)
+        case number(Number)
+        case text(Words)
+        case shortcut(Binding<KeyShortcut?>)
+        case colour(Binding<String>, choices: [String], custom: Bool, standard: String?, named: Bool)
+        case icon([AppIcon])
+        case list(Strings)
+        case page(value: String?, () -> [SettingGroup])
+        case link(URL)
+        case action(red: Bool, value: String?, () async throws -> Void)
+        case status(String, Tone)
+        case progress(Double?, note: String?)
+        /// Something only this app has: a chart, a record, a preview. Full width, on the card or on the page.
+        case own(card: Bool, AnyView)
+        /// Its own page, inside the frame.
+        case ownPage(value: String?, () -> AnyView)
+    }
+
+    public enum Tone: Sendable { case plain, good, warn, bad, working, done, todo }
+
+    struct Choice {
+        struct Option: Identifiable { let id: Int; let title: String, detail: String?, symbol: String?, picture: Image?, preview: (@MainActor () -> Void)? }
+        let options: [Option], chosen: () -> Int?, choose: (Int) -> Void
+        var style: ChoiceStyle
+    }
+    /// How a choice is offered. `automatic` is right unless the options need seeing before they're chosen.
+    public enum ChoiceStyle: Sendable { case automatic, inline, menu, page }
+
+    struct Slide { let value: Binding<Double>, range: ClosedRange<Double>, step: Double?, says: (Double) -> String }
+    struct Number { let value: Binding<Double?>, unit: String, range: ClosedRange<Double>, decimals: Int }
+    struct Words { let value: Binding<String>, prompt: String, kind: Entry; let submit: ((String) async throws -> Void)? }
+    public enum Entry: Sendable { case plain, address, email, secret, code, lines }
+    struct Strings { let items: Binding<[String]>, prompt: String, clean: (String) -> String?, picture: ((String) -> Image?)?, asks: ((String) -> Question)? }
+
+    /// Asked before something that can't be undone.
+    public struct Question {
+        let title: String, message: String?, yes: String
+        public init(_ title: String, _ message: String? = nil, yes: String) { self.title = title; self.message = message; self.yes = yes }
+    }
+
+    private init(_ title: String, _ kind: Kind, symbol: String? = nil, id: String? = nil) { self.id = id ?? title; self.title = title; self.kind = kind; self.symbol = symbol }
+}
+
+public extension Setting {
+    static func toggle(_ title: String, symbol: String? = nil, _ on: Binding<Bool>) -> Setting { .init(title, .toggle(on), symbol: symbol) }
+
+    /// For what a server keeps. It moves at once; refused, it slides back and the row says why.
+    static func toggle(_ title: String, symbol: String? = nil, isOn: Bool, set: @escaping (Bool) async throws -> Void) -> Setting { .init(title, .asked(isOn, set), symbol: symbol) }
+
+    static func choice<V: Hashable>(_ title: String, symbol: String? = nil, _ value: Binding<V>, _ options: [V], style: ChoiceStyle = .automatic, name: (V) -> String) -> Setting {
+        choice(title, symbol: symbol, value, options.map { Option($0, name($0)) }, style: style)
+    }
+    static func choice<V: Hashable>(_ title: String, symbol: String? = nil, _ value: Binding<V>, _ options: [Option<V>], style: ChoiceStyle = .automatic) -> Setting {
+        .init(title, .choice(Choice(
+            options: options.enumerated().map { .init(id: $0, title: $1.title, detail: $1.detail, symbol: $1.symbol, picture: $1.picture, preview: $1.preview) },
+            chosen: { options.firstIndex { $0.value == value.wrappedValue } }, choose: { value.wrappedValue = options[$0].value }, style: style)), symbol: symbol)
+    }
+    struct Option<V: Hashable> {
+        let value: V, title: String, detail: String?, symbol: String?, picture: Image?, preview: (@MainActor () -> Void)?
+        /// `preview` plays or shows the option without choosing it.
+        public init(_ value: V, _ title: String, detail: String? = nil, symbol: String? = nil, picture: Image? = nil, preview: (@MainActor () -> Void)? = nil) {
+            self.value = value; self.title = title; self.detail = detail; self.symbol = symbol; self.picture = picture; self.preview = preview
+        }
+    }
+
+    static func slider(_ title: String, symbol: String? = nil, _ value: Binding<Double>, in range: ClosedRange<Double>, step: Double? = nil, says: @escaping (Double) -> String) -> Setting {
+        .init(title, .slider(Slide(value: value, range: range, step: step, says: says)), symbol: symbol)
+    }
+    static func number(_ title: String, symbol: String? = nil, _ value: Binding<Double?>, unit: String = "", in range: ClosedRange<Double>, decimals: Int = 0) -> Setting {
+        .init(title, .number(Number(value: value, unit: unit, range: range, decimals: decimals)), symbol: symbol)
+    }
+    /// `submit` throws what's wrong with it: that is shown under the field, and nothing is lost.
+    static func text(_ title: String, _ value: Binding<String>, prompt: String = "", _ kind: Entry = .plain, submit: ((String) async throws -> Void)? = nil) -> Setting {
+        .init(title, .text(Words(value: value, prompt: prompt, kind: kind, submit: submit)))
+    }
+    /// The Mac's only. The iPhone leaves it out.
+    static func shortcut(_ title: String, symbol: String? = nil, _ keys: Binding<KeyShortcut?>) -> Setting { .init(title, .shortcut(keys), symbol: symbol) }
+    /// Six hex digits. `standard` is what the app has without a choice. `named: false` leaves the title to VoiceOver and search.
+    static func colour(_ title: String, _ hex: Binding<String>, _ choices: [String] = Appearance.presets, custom: Bool = true, standard: String? = nil, named: Bool = true) -> Setting {
+        .init(title, .colour(hex, choices: choices, custom: custom, standard: standard, named: named))
+    }
+    /// The Home Screen icon. The iPhone's only.
+    static func icon(_ choices: [AppIcon]) -> Setting { .init("App icon", .icon(choices)) }
+    /// Short texts he adds and removes: domains, keywords. `clean` gives the text as it's kept, or nil for one that isn't valid.
+    static func list(_ title: String, _ items: Binding<[String]>, prompt: String, clean: @escaping (String) -> String? = { $0 }, picture: ((String) -> Image?)? = nil, asks: ((String) -> Question)? = nil) -> Setting {
+        .init(title, .list(Strings(items: items, prompt: prompt, clean: clean, picture: picture, asks: asks)))
+    }
+    static func page(_ title: String, symbol: String? = nil, value: String? = nil, @SettingsBuilder _ groups: @escaping () -> [SettingGroup]) -> Setting { .init(title, .page(value: value, groups), symbol: symbol) }
+    static func page(_ title: String, symbol: String? = nil, value: String? = nil, view: @escaping () -> some View) -> Setting { .init(title, .ownPage(value: value) { AnyView(view()) }, symbol: symbol) }
+    static func link(_ title: String, symbol: String? = "globe", _ url: URL) -> Setting { .init(title, .link(url), symbol: symbol) }
+    /// Done when it's tapped. While it runs the row says so in its place; what it throws is shown under it.
+    static func action(_ title: String, symbol: String? = nil, value: String? = nil, red: Bool = false, asks: Question? = nil, _ run: @escaping () async throws -> Void) -> Setting {
+        var s = Setting(title, .action(red: red, value: value, run), symbol: symbol); s.asks = asks; return s
+    }
+    static func status(_ title: String, symbol: String? = nil, _ value: String = "", _ tone: Tone = .plain) -> Setting { .init(title, .status(value, tone), symbol: symbol) }
+    /// 0 to 1; nil when nobody knows how far it is.
+    static func progress(_ title: String, _ done: Double?, note: String? = nil) -> Setting { .init(title, .progress(done, note: note)) }
+    /// What no other app has. `card: false` lies straight on the page.
+    static func own(_ title: String, card: Bool = true, @ViewBuilder _ view: () -> some View) -> Setting { .init(title, .own(card: card, AnyView(view()))) }
+
+    /// A second line under the name.
+    func detail(_ text: String?) -> Setting { with { $0.detail = text } }
+    func symbol(_ name: String?) -> Setting { with { $0.symbol = name } }
+    /// A picture where the symbol stands: a service's or an app's icon.
+    func picture(_ image: Image?) -> Setting { with { $0.picture = image } }
+    /// Other words that find it.
+    func words(_ words: String...) -> Setting { with { $0.words = words } }
+    func enabled(_ on: Bool) -> Setting { with { $0.enabled = on } }
+    /// What's wrong, under the row, in red.
+    func problem(_ text: String?) -> Setting { with { $0.problem = text } }
+    /// For two settings of one name on a page, and for tests.
+    func id(_ id: String) -> Setting { var s = Setting(title, kind, symbol: symbol, id: id); (s.picture, s.detail, s.words, s.problem, s.enabled, s.asks) = (picture, detail, words, problem, enabled, asks); return s }
+    private func with(_ change: (inout Setting) -> Void) -> Setting { var s = self; change(&s); return s }
+}
+
+public struct AppIcon: Identifiable {
+    /// The alternate icon's name; nil is the app's own.
+    public let id: String?
+    let title: String, picture: Image
+    public init(_ id: String?, _ title: String, _ picture: Image) { self.id = id; self.title = title; self.picture = picture }
+}
+
+/// A heading, a card of settings and a line under it.
+public struct SettingGroup: Identifiable {
+    public let id: String
+    let title: String?, symbol: String, value: String?, note: String?, settings: [Setting]
+    /// `symbol` stands beside the title in the Mac's and iPad's index. On an iPhone whose first page would be long the
+    /// group is a row with that symbol and `value`, and its settings are behind it. AzaUI decides that, not the app.
+    public init(_ title: String? = nil, symbol: String = "slider.horizontal.3", value: String? = nil, note: String? = nil, @SettingsBuilder _ settings: () -> [Setting]) {
+        self.settings = settings(); self.title = title; self.symbol = symbol; self.value = value; self.note = note; id = title ?? self.settings.first?.id ?? ""
+    }
+}
+
+@resultBuilder public enum SettingsBuilder {
+    public static func buildExpression(_ s: Setting) -> [Setting] { [s] }
+    public static func buildExpression(_ s: [Setting]) -> [Setting] { s }
+    public static func buildExpression(_ g: SettingGroup) -> [SettingGroup] { [g] }
+    public static func buildExpression(_ g: [SettingGroup]) -> [SettingGroup] { g }
+    public static func buildBlock<T>(_ parts: [T]...) -> [T] { parts.flatMap { $0 } }
+    public static func buildOptional<T>(_ part: [T]?) -> [T] { part ?? [] }
+    public static func buildEither<T>(first: [T]) -> [T] { first }
+    public static func buildEither<T>(second: [T]) -> [T] { second }
+    public static func buildArray<T>(_ parts: [[T]]) -> [T] { parts.flatMap { $0 } }
+    public static func buildLimitedAvailability<T>(_ part: [T]) -> [T] { part }
+}
+
+/// How the app's data stands with the account.
+public struct SyncStatus {
+    public enum State: Equatable {
+        case done(Date?), syncing, offline, full
+        /// What's wrong, in words he can use.
+        case problem(String)
+    }
+    var state: State, waiting: Int, inAccount: Int64?, onDevice: Int64?
+    /// - Parameters:
+    ///   - waiting: changes and files only this device has.
+    ///   - inAccount, onDevice: bytes; nil leaves the row out.
+    public init(_ state: State, waiting: Int = 0, inAccount: Int64? = nil, onDevice: Int64? = nil) { self.state = state; self.waiting = waiting; self.inAccount = inAccount; self.onDevice = onDevice }
+}
+
+/// A key and its modifiers, for a global shortcut.
+public struct KeyShortcut: Hashable, Codable, Sendable {
+    public var key: UInt16, modifiers: UInt, name: String
+    /// - Parameters:
+    ///   - key: the key code.
+    ///   - modifiers: `NSEvent.ModifierFlags`, raw.
+    ///   - name: the key as it's printed: `K`, `Space`, `↩`.
+    public init(key: UInt16, modifiers: UInt, name: String) { self.key = key; self.modifiers = modifiers; self.name = name }
+    public var text: String {
+        [(1 << 18, "⌃"), (1 << 19, "⌥"), (1 << 17, "⇧"), (1 << 20, "⌘")].filter { modifiers & UInt($0.0) != 0 }.map(\.1).joined() + name
+    }
+}
