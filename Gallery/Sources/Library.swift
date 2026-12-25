@@ -31,6 +31,7 @@ import SwiftUI
 /// An app's first screen, with the way into its settings.
 private struct Front: View {
     @State private var settings = false
+    @State private var plain = false
     private let whose = UserDefaults.standard.string(forKey: "whose")
     var body: some View {
         NavigationStack {
@@ -38,6 +39,12 @@ private struct Front: View {
                 .firstPage("Home")
                 .toolbar { ProfileItem { settings = true } }
         }
+        #if os(macOS)
+        .task { if UserDefaults.standard.bool(forKey: "opens") { settings = true } }
+        // The way an app might do it itself.
+        .sheet(isPresented: $plain) { SampleSettings().frame(width: 860, height: 640) }
+        .task { if UserDefaults.standard.bool(forKey: "plain") { plain = true } }
+        #endif
         .settings($settings) { switch whose { case "browser": BrowserSettings(); case "chat": ChatSettings(); case "coach": CoachSettings(); default: SampleSettings() } }
     }
 }

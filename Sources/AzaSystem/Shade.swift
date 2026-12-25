@@ -43,13 +43,14 @@ private struct Shade: UIViewControllerRepresentable {
         /// itself then, under the finger too, and comes back with it when he lets it come back.
         override func viewWillDisappear(_ animated: Bool) {
             super.viewWillDisappear(animated)
-            guard let sheet, sheet.isBeingDismissed, let going = sheet.transitionCoordinator else { return run() }
             leaving = true; link?.invalidate(); link = nil
-            going.animate(alongsideTransition: { [shade] _ in shade.alpha = 0 }) { [weak self] end in
+            let taken = sheet?.transitionCoordinator?.animate(alongsideTransition: { [shade] _ in shade.alpha = 0 }) { [weak self] end in
                 guard let self else { return }
                 leaving = false
                 if end.isCancelled { last = 1; shade.alpha = Self.depth; run() }
             }
+            // It doesn't always take one along. Never full until the sheet is gone, then away at once.
+            if taken != true { leaving = false; last = 0; Motion.move.views { [shade] in shade.alpha = 0 } }
         }
         override func viewDidDisappear(_ animated: Bool) {
             super.viewDidDisappear(animated)

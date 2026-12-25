@@ -144,6 +144,9 @@ public struct SettingsPage: View {
             }
             .onChange(of: isWide, initial: true) { beside = isWide }
         }
+        #if os(macOS)
+        .modifier(WayOut())
+        #endif
         .background((presented ? Color.sheet : .ground).ignoresSafeArea())
         .environment(\.settingsGround, presented ? .sheet : .ground).environment(\.settingsClose, presented ? { dismiss() } : nil)
         .environment(\.settingsGo) { step in move(.move) { steps.append(step) } }

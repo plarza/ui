@@ -31,7 +31,7 @@ private struct SettingsSheet<Page: View>: ViewModifier {
             // On an iPad as wide as the index and a page beside it.
             if let door { page().shaded().presentationSizing(Roomy()).navigationTransition(.zoom(sourceID: Door.tapped, in: door)) } else { page().shaded().presentationSizing(Roomy()) }
             #else
-            page().frame(minWidth: 480, idealWidth: 860, minHeight: 480, idealHeight: 640)
+            page().modifier(WayOut(sheet: true)).frame(minWidth: 480, idealWidth: 860, minHeight: 480, idealHeight: 640)
             #endif
         }
     }
