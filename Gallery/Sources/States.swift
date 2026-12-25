@@ -20,7 +20,7 @@ struct States: View {
                 Card { Field("Backup password", text: $name, prompt: "At least 8 letters", secret: true, wrong: "The two aren’t the same") }
                 VStack(spacing: 8) {
                     Press("Sign in", stage: stage) { stage = .working; Task { try? await Task.sleep(for: .seconds(1.5)); stage = .done; try? await Task.sleep(for: .seconds(1)); stage = .ready } }
-                    Press("Not now", .quiet) { Passing.say("Trashed", undo: {}) }
+                    Press("Not now", .quiet) { Passing.say("Deleted", undo: {}) }
                     Press("Remove Stream", .red) { Passing.say("Not sent: no network", button: "Open", stays: true) }
                     HStack { Press("Try again", .small) {}; Token(red: true) { Text("Sign out") }; Token(working: true) { Text("Sign out") } }
                 }

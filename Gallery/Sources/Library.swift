@@ -27,13 +27,14 @@ import SwiftUI
 /// An app's first screen, with the way into its settings.
 private struct Front: View {
     @State private var settings = false
+    private let whose = UserDefaults.standard.string(forKey: "whose")
     var body: some View {
         NavigationStack {
             ScrollView { VStack(spacing: 12) { ForEach(0..<12) { Row("Song \($0 + 1)", detail: "Paper Harbour", symbol: "music.note") } } }
                 .firstPage("Home")
                 .toolbar { ProfileItem { settings = true } }
         }
-        .settings($settings) { SampleSettings() }
+        .settings($settings) { switch whose { case "browser": BrowserSettings(); case "chat": ChatSettings(); case "coach": CoachSettings(); default: SampleSettings() } }
     }
 }
 

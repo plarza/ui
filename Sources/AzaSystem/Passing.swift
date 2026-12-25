@@ -10,6 +10,8 @@ import SwiftUI
     @ObservationIgnored var act: (() -> Void)?
     @ObservationIgnored private var count = 0
     @ObservationIgnored private var leaving: Task<Void, Never>?
+    /// Where it is, in its own window.
+    @ObservationIgnored var place = CGRect.zero
     /// How far above the bottom edge: a tab bar's or a field's height.
     public var above: CGFloat = 0
 
@@ -27,13 +29,24 @@ import SwiftUI
     func hide() { leaving?.cancel(); move(.move) { message = nil } }
 }
 
-/// Where passing messages stand. `.azaUI` puts it on the app's root.
+/// Where passing messages stand. The app's root has it; on the iPhone it's a window of its own over the lower part of the
+/// screen, so a sheet or a cover never hides a message, and the clock at the top is left alone.
 package struct PassingLayer: ViewModifier {
     package init() {}
+    #if os(iOS)
+    @State private var window = PassingWindow.Holder()
+    package func body(content: Content) -> some View { content.background { SceneReader { window.stand(in: $0) }.accessibilityHidden(true) } }
+    #else
+    package func body(content: Content) -> some View { content.overlay(alignment: .bottom) { PassingMessage() } }
+    #endif
+}
+
+private struct PassingMessage: View {
     @State private var passing = Passing.shared
     @State private var down: CGFloat = 0
-    package func body(content: Content) -> some View {
-        content.overlay(alignment: .bottom) {
+    var body: some View {
+        ZStack(alignment: .bottom) {
+            Color.clear.allowsHitTesting(false)
             if let m = passing.message {
                 HStack(spacing: 12) {
                     if let s = m.symbol { Image(systemName: s).font(.system(.body, weight: .medium)).accessibilityHidden(true) }
@@ -43,6 +56,7 @@ package struct PassingLayer: ViewModifier {
                 .foregroundStyle(Color.ink).padding(.horizontal, 20).frame(minHeight: 48)
                 .background(Color.raised.opacity(0.875), in: .capsule).glassEffect(.regular.interactive(), in: .capsule)
                 .contentTransition(.opacity).offset(y: down)
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { passing.place = $0 }
                 .gesture(DragGesture().onChanged { down = max($0.translation.height, $0.translation.height / 8) }.onEnded { d in
                     if Motion.rest(from: d.translation.height, speed: d.velocity.height) > 40 { passing.hide() }
                     withAnimation(Motion.quick.released(at: d.velocity.height, over: -d.translation.height)) { down = 0 }
@@ -54,6 +68,39 @@ package struct PassingLayer: ViewModifier {
         .motion(.move, value: passing.message)
     }
 }
+
+#if os(iOS)
+private final class PassingWindow: UIWindow {
+    /// Only the message itself takes a touch.
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        guard Passing.shared.message != nil, Passing.shared.place.insetBy(dx: -4, dy: -4).contains(point) else { return nil }
+        return super.hitTest(point, with: event)
+    }
+
+    @MainActor final class Holder {
+        private var window: PassingWindow?
+        func stand(in scene: UIWindowScene) {
+            guard window?.windowScene !== scene else { return }
+            let w = PassingWindow(windowScene: scene), all = scene.screen.bounds
+            // Not to the top: a window that reaches the clock has a say in its colour.
+            w.frame = CGRect(x: 0, y: all.height / 4, width: all.width, height: all.height * 3 / 4)
+            w.windowLevel = .normal + 1; w.backgroundColor = .clear
+            let host = UIHostingController(rootView: PassingMessage()); host.view.backgroundColor = .clear
+            w.rootViewController = host; w.isHidden = false; window = w
+        }
+    }
+}
+
+private struct SceneReader: UIViewRepresentable {
+    let found: (UIWindowScene) -> Void
+    final class Reader: UIView {
+        var found: ((UIWindowScene) -> Void)?
+        override func didMoveToWindow() { if let s = window?.windowScene { found?(s) } }
+    }
+    func makeUIView(context: Context) -> Reader { let v = Reader(); v.isUserInteractionEnabled = false; v.found = found; return v }
+    func updateUIView(_ v: Reader, context: Context) {}
+}
+#endif
 
 /// How the network stands, in one small quiet place beside a title. Being offline is normal: nothing waits for it.
 public struct Offline: View {

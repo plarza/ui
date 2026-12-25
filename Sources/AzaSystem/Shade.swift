@@ -1,0 +1,67 @@
+#if os(iOS)
+import SwiftUI
+
+public extension View {
+    /// On a sheet's page: the page behind darkens exactly as far as the sheet has grown, frame for frame, on its way in,
+    /// under the finger and on its way out. The system's own shade comes in one step.
+    func shaded() -> some View { background { Shade().frame(width: 0, height: 0).accessibilityHidden(true) }.presentationBackgroundInteraction(.enabled) }
+}
+
+private struct Shade: UIViewControllerRepresentable {
+    func makeUIViewController(context: Context) -> Driver { Driver() }
+    func updateUIViewController(_ c: Driver, context: Context) {}
+
+    final class Driver: UIViewController {
+        /// How dark at full size, as the system's.
+        private static let depth: CGFloat = 0.2
+        private let shade = UIView()
+        private var link: CADisplayLink?
+        private var last: CGFloat = -1
+        private var still = 0
+        private var watched: [UIGestureRecognizer] = []
+
+        /// The sheet this page is in.
+        private var sheet: UIViewController? {
+            var c: UIViewController? = self
+            while let up = c?.parent { c = up }
+            return c
+        }
+
+        override func viewIsAppearing(_ animated: Bool) {
+            super.viewIsAppearing(animated)
+            guard let container = sheet?.presentationController?.containerView, shade.superview !== container else { return run() }
+            // It also takes the touches the page behind would get.
+            shade.backgroundColor = .black; shade.alpha = 0; shade.frame = container.bounds; shade.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            container.insertSubview(shade, at: 0)
+            var v: UIView? = sheet?.view
+            while let now = v { for g in now.gestureRecognizers ?? [] where g is UIPanGestureRecognizer { g.addTarget(self, action: #selector(run)); watched.append(g) }; if now === container { break }; v = now.superview }
+            run()
+        }
+        override func viewWillDisappear(_ animated: Bool) { super.viewWillDisappear(animated); run() }
+        override func viewDidDisappear(_ animated: Bool) {
+            super.viewDidDisappear(animated)
+            guard sheet?.presentingViewController == nil || sheet?.isBeingDismissed == true else { return }
+            link?.invalidate(); link = nil; shade.removeFromSuperview()
+            for g in watched { g.removeTarget(self, action: #selector(run)) }
+        }
+
+        /// Goes while something moves and stops by itself: at rest it costs nothing.
+        @objc private func run() {
+            still = 0
+            guard link == nil else { return }
+            let l = CADisplayLink(target: self, selector: #selector(frame)); l.add(to: .main, forMode: .common); link = l
+        }
+
+        @objc private func frame() {
+            guard let page = sheet?.view, let container = shade.superview, let drawn = page.layer.presentation(), let room = container.layer.presentation() else { return }
+            let now = drawn.convert(drawn.bounds, to: room), full = room.bounds
+            // As wide as the screen, and as high as it will stand: 1. A bubble by the button, or swept nearly away: near 0.
+            let rest = full.height - page.bounds.height
+            let grown = min(max(now.width / max(full.width, 1), 0), 1), up = min(max((full.height - now.minY) / max(full.height - rest, 1), 0), 1)
+            let far = grown * up
+            if abs(far - last) > 0.001 { last = far; still = 0; shade.alpha = far * Self.depth } else { still += 1 }
+            if still > 32 { link?.invalidate(); link = nil }
+        }
+    }
+}
+#endif

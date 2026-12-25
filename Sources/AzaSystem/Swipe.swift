@@ -2,9 +2,11 @@ import SwiftUI
 
 /// What a pull to the side does.
 public struct SwipeAction {
-    let title: String, symbol: String, red: Bool, run: () -> Void
-    /// - Parameter red: it takes the row away: the row leaves with the finger's speed and the rest closes up.
-    public init(_ title: String, _ symbol: String, red: Bool = false, _ run: @escaping () -> Void) { self.title = title; self.symbol = symbol; self.red = red; self.run = run }
+    let title: String, symbol: String, red: Bool, run: () async throws -> Void
+    /// - Parameters:
+    ///   - red: it takes the row away: the row leaves with the finger's speed and the rest closes up.
+    ///   - run: what it throws is said, and a row that had left comes back.
+    public init(_ title: String, _ symbol: String, red: Bool = false, _ run: @escaping () async throws -> Void) { self.title = title; self.symbol = symbol; self.red = red; self.run = run }
 }
 
 public extension View {
@@ -30,10 +32,23 @@ private struct Swipes: ViewModifier {
             #if os(iOS)
             .gesture(Pull(right: right != nil, left: left != nil, began: { from = seen.at }, moved: { moved(from + $0) }, ended: { ended(from + $0, $1) }))
             #else
-            .contextMenu { ForEach([right, left].compactMap(\.self), id: \.title) { a in Button(a.title, systemImage: a.symbol, role: a.red ? .destructive : nil, action: a.run) } }
+            .contextMenu { ForEach([right, left].compactMap(\.self), id: \.title) { a in Button(a.title, systemImage: a.symbol, role: a.red ? .destructive : nil) { perform(a) } } }
             #endif
             .onChange(of: abs(at) >= Self.mark && !done) { was, now in if now, !was { Haptic.grab.play() } }
-            .accessibilityActions { ForEach([right, left].compactMap(\.self), id: \.title) { a in Button(a.title, action: a.run) } }
+            .accessibilityActions { ForEach([right, left].compactMap(\.self), id: \.title) { a in Button(a.title) { perform(a) } } }
+    }
+
+    private func perform(_ a: SwipeAction) {
+        Task {
+            do {
+                try await a.run()
+                // Still here a moment later: the row's place went to another one, or it wasn't taken away after all.
+                if a.red { try? await Task.sleep(for: .seconds(0.512)); at = 0; done = false }
+            } catch {
+                move(.move) { at = 0 }; done = false; Haptic.no.play()
+                Passing.say(error.localizedDescription, symbol: "exclamationmark.circle.fill")
+            }
+        }
     }
 
     private func moved(_ x: CGFloat) {
@@ -50,9 +65,9 @@ private struct Swipes: ViewModifier {
         done = true
         if action.red {
             let out = (x > 0 ? 1 : -1) * width
-            withAnimation(Motion.quick.released(at: speed, over: out - x), completionCriteria: .logicallyComplete) { at = out } completion: { move(.move) { action.run() } }
+            withAnimation(Motion.quick.released(at: speed, over: out - x), completionCriteria: .logicallyComplete) { at = out } completion: { perform(action) }
         } else {
-            action.run()
+            perform(action)
             withAnimation(Motion.move.released(at: speed, over: -x)) { at = 0 } completion: { done = false }
         }
     }

@@ -19,7 +19,16 @@ import SwiftUI
         }
     }
 
-    public var mode: Mode { didSet { if mode != oldValue { defaults.set(mode.rawValue, forKey: "appearance"); apply() } } }
+    public var mode: Mode { didSet {
+        guard mode != oldValue else { return }
+        defaults.set(mode.rawValue, forKey: "appearance")
+        #if os(iOS)
+        // Chosen on a control: its thumb lands first, and the look opens from where it lies.
+        if touched != nil { landing?.cancel(); landing = Task { try? await Task.sleep(for: .seconds(Springs.quick.duration)); if !Task.isCancelled { apply() } }; return }
+        #endif
+        apply()
+    } }
+    @ObservationIgnored private var landing: Task<Void, Never>?
     /// Six hex digits. `standard` is black on light and white on dark.
     public var accent: String { didSet { if accent != oldValue { defaults.set(accent, forKey: "accent") } } }
     public static let standard = "FFFFFF"
@@ -77,9 +86,14 @@ import SwiftUI
         for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
             let windows = scene.windows.filter { !($0 is Reveal) && $0.overrideUserInterfaceStyle != style }
             guard !windows.isEmpty else { continue }
-            let reveal = scene.activationState == .foregroundActive ? Reveal(over: scene, from: touched) : nil
-            UIView.performWithoutAnimation { for window in windows { window.overrideUserInterfaceStyle = style; window.layoutIfNeeded() } }
-            reveal?.open()
+            let reveal = scene.activationState == .foregroundActive ? Reveal(over: scene, from: touched, dark: (style == .unspecified ? scene.screen.traitCollection.userInterfaceStyle : style) == .dark) : nil
+            let change = { UIView.performWithoutAnimation { 
+                for window in windows { window.overrideUserInterfaceStyle = style; window.layoutIfNeeded() }
+            } }
+            guard let reveal else { change(); continue }
+            // The old look has to be on the screen before the new one is made: in one go the new one shows for a frame.
+            CATransaction.flush()
+            DispatchQueue.main.async { change(); reveal.open() }
         }
         touched = nil
         #endif
@@ -89,19 +103,20 @@ import SwiftUI
 }
 
 #if os(iOS)
-/// The old look, status bar and all, lying over the new one, with a hole in it that grows from where it was asked for.
+/// The old look lying over the new one, with a hole in it that grows from where it was asked for.
 /// On both sides of the edge everything is solid and can be read. It takes no touches, and another change starts from it.
 private final class Reveal: UIWindow {
     private static var now: Reveal?
-    private let hole = CAShapeLayer(), centre: CGPoint
+    private let hole = CAShapeLayer(), centre: CGPoint, still: Still
 
-    init?(over scene: UIWindowScene, from: CGPoint?) {
+    init?(over scene: UIWindowScene, from: CGPoint?, dark: Bool) {
+        still = Still(scene.statusBarManager?.statusBarStyle ?? .default, then: dark ? .lightContent : .darkContent)
         let size = scene.screen.bounds.size
         centre = from ?? CGPoint(x: size.width / 2, y: 0)
         super.init(windowScene: scene)
         let old = scene.screen.snapshotView(afterScreenUpdates: false)
-        windowLevel = .statusBar + 1; isUserInteractionEnabled = false; frame = scene.screen.bounds; backgroundColor = .clear
-        rootViewController = Still(); rootViewController?.view.backgroundColor = .clear; rootViewController?.view.addSubview(old)
+        windowLevel = .alert; isUserInteractionEnabled = false; frame = scene.screen.bounds; backgroundColor = .clear
+        rootViewController = still; still.view.backgroundColor = .clear; still.view.addSubview(old)
         hole.fillRule = .evenOdd; hole.path = path(0); old.layer.mask = hole
         Reveal.now?.isHidden = true
         Reveal.now = self; isHidden = false
@@ -116,18 +131,28 @@ private final class Reveal: UIWindow {
             if Motion.reduced {
                 let a = CABasicAnimation(keyPath: "opacity"); a.fromValue = 1; a.toValue = 0; a.duration = Springs.quick.duration; layer.opacity = 0; layer.add(a, forKey: nil)
             } else {
+                // Twice as far as it has to go: it leaves the screen at speed, and slows down where nobody sees it.
                 let a = CASpringAnimation(perceptualDuration: Springs.move.duration, bounce: 0)
-                a.keyPath = "path"; a.fromValue = hole.path; a.toValue = path(far); a.duration = a.settlingDuration
-                hole.path = path(far); hole.add(a, forKey: nil)
+                a.keyPath = "path"; a.fromValue = hole.path; a.toValue = path(far * 2); a.duration = a.settlingDuration
+                hole.path = path(far * 2); hole.add(a, forKey: nil)
             }
             CATransaction.commit()
+            // The clock lies above every window: it turns as the edge goes over it.
+            UIView.animate(withDuration: Springs.touch.duration, delay: Springs.touch.duration) { self.still.turn() }
         }
     }
     private func path(_ r: CGFloat) -> CGPath {
         let p = CGMutablePath(); p.addRect(bounds); p.addEllipse(in: CGRect(x: centre.x - r, y: centre.y - r, width: 2 * r, height: 2 * r)); return p
     }
-    /// It must not have a say in the status bar.
-    private final class Still: UIViewController { override var childForStatusBarStyle: UIViewController? { nil } }
+    /// Holds the clock's old colour, then the new one, so it never fades away and back.
+    private final class Still: UIViewController {
+        private var now: UIStatusBarStyle
+        private let new: UIStatusBarStyle
+        init(_ now: UIStatusBarStyle, then new: UIStatusBarStyle) { self.now = now; self.new = new; super.init(nibName: nil, bundle: nil) }
+        required init?(coder: NSCoder) { nil }
+        override var preferredStatusBarStyle: UIStatusBarStyle { now }
+        func turn() { now = new; setNeedsStatusBarAppearanceUpdate() }
+    }
 }
 #endif
 

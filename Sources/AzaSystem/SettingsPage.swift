@@ -9,7 +9,7 @@ package struct SettingsStep: Hashable { package let path: [String]; package init
 public struct SettingsPage: View {
     private let own: () -> [SettingGroup], sync: SyncStatus?
     private var appearance: () -> [Setting] = { [] }, storage: () -> [Setting] = { [] }, notifications: (() -> [Setting])?, about: () -> [Setting] = { [] }
-    private var person: SettingsPerson?, unsent: () async -> Int = { 0 }, leave: (() async throws -> Void)?, question: (() -> Setting.Question?)?
+    private var person: SettingsPerson?, unsent: () async -> Int = { 0 }, leave: (() async throws -> Void)?, send: (() async throws -> Void)?, question: (() -> Setting.Question?)?
     private var accountPage: (() -> [SettingGroup])?
     private var open: Binding<[String]>?
 
@@ -22,7 +22,15 @@ public struct SettingsPage: View {
     /// Whether the app may notify.
     @State private var allowed: Bool?
     @Environment(\.scenePhase) private var phase
-    @Environment(\.isPresented) private var presented
+    @Environment(\.isPresented) private var isPresented
+    /// Over another page. On a Mac every window says it's presented: there it's a page of its own.
+    private var presented: Bool {
+        #if os(macOS)
+        false
+        #else
+        isPresented
+        #endif
+    }
     @Environment(\.dismiss) private var dismiss
     /// None in an app that has no account at all.
     @Environment(\.accountSlot) private var account
@@ -39,7 +47,8 @@ public struct SettingsPage: View {
     public func notifications(@SettingsBuilder _ s: @escaping () -> [Setting]) -> Self { with { $0.notifications = s } }
     public func about(@SettingsBuilder _ s: @escaping () -> [Setting]) -> Self { with { $0.about = s } }
     /// `unsent`: how many changes only this device has. They are named before he signs out.
-    public func signsOut(unsent: @escaping () async -> Int = { 0 }, _ leave: @escaping () async throws -> Void) -> Self { with { $0.unsent = unsent; $0.leave = leave } }
+    /// `send`: sends them now; offered first while any are left.
+    public func signsOut(unsent: @escaping () async -> Int = { 0 }, send: (() async throws -> Void)? = nil, _ leave: @escaping () async throws -> Void) -> Self { with { $0.unsent = unsent; $0.send = send; $0.leave = leave } }
     /// With a question of the app's own; nil asks nothing. What `leave` throws stands under the row.
     public func signsOut(asks: @escaping () -> Setting.Question?, _ leave: @escaping () async throws -> Void) -> Self { with { $0.question = asks; $0.leave = leave } }
     /// What the account's card opens, for an app that can change it: a name, a picture, a handle.
@@ -64,9 +73,9 @@ public struct SettingsPage: View {
         })
         if let notifications { all.append(SettingGroup("Notifications", symbol: "bell", value: allowed.map { $0 ? "On" : "Off" }) { Setting.own("Notifications") { NotificationAccess() }; notifications() }) }
         let kept = storage()
-        if sync != nil || !kept.isEmpty { all.append(SettingGroup("Sync and storage", symbol: "arrow.triangle.2.circlepath", value: stands) { if let sync { state(sync) }; kept }) }
+        if sync != nil || !kept.isEmpty { all.append(SettingGroup("Sync and storage", symbol: "arrow.triangle.2.circlepath", value: stands, warns: sync.map { s in if case .problem = s.state { true } else { s.state == .full } } ?? false) { if let sync { state(sync) }; kept }) }
         all.append(SettingGroup("About", symbol: "info.circle") { about(); Setting.status("Version", symbol: "info.circle", Bundle.main.version) })
-        return all.map { g in SettingGroup(g.title, symbol: g.symbol, value: g.value, note: g.note) { g.settings.filter(\.drawn) } }.filter { !$0.settings.isEmpty }
+        return all.map { g in SettingGroup(g.title, symbol: g.symbol, value: g.value, warns: g.warns, note: g.note) { g.settings.filter(\.drawn) } }.filter { !$0.settings.isEmpty }
     }
 
     /// The iPhone's first page is one look, not a scroll: past 16 rows every group but Appearance and About is a row.
@@ -76,7 +85,7 @@ public struct SettingsPage: View {
         var out: [SettingGroup] = []
         for g in all {
             guard let title = g.title, title != "Appearance", title != "About" else { out.append(g); continue }
-            let row = Setting.page(title, symbol: g.symbol, value: g.value) { SettingGroup(note: g.note) { g.settings } }
+            let row = Setting.page(title, symbol: g.symbol, value: g.value, { SettingGroup(note: g.note) { g.settings } }).warns(g.warns)
             if let last = out.last, last.title == nil { out[out.count - 1] = SettingGroup { last.settings; row } } else { out.append(SettingGroup { row }) }
         }
         return out
@@ -97,7 +106,7 @@ public struct SettingsPage: View {
     @SettingsBuilder private func state(_ s: SyncStatus) -> [Setting] {
         if !signedIn { Setting.status("Sync", symbol: "arrow.triangle.2.circlepath", "Sign in to sync") } else {
             switch s.state {
-            case .done(let when): Setting.status("Sync", symbol: "arrow.triangle.2.circlepath", when.map { "Up to date · " + $0.formatted(.relative(presentation: .named)) } ?? "Up to date")
+            case .done(let when): Setting.status("Sync", symbol: "arrow.triangle.2.circlepath", when.map { Date.now.timeIntervalSince($0) < 60 ? "Up to date" : $0.formatted(.relative(presentation: .numeric, unitsStyle: .abbreviated)) } ?? "Up to date")
             case .syncing: Setting.status("Sync", symbol: "arrow.triangle.2.circlepath", "Syncing", .working)
             case .offline: Setting.status("Sync", symbol: "arrow.triangle.2.circlepath", "Offline").detail(s.waiting > 0 ? "Changes are kept and sent when you’re back" : nil)
             case .full: Setting.status("Sync", symbol: "arrow.triangle.2.circlepath", "Your account is full", .bad).detail("Nothing is lost: what’s new stays on this device")
@@ -148,8 +157,10 @@ public struct SettingsPage: View {
         }
     }
     #if os(macOS)
+    private static let top = Space.x16, indicators = ScrollIndicatorVisibility.never
     private static let wide: CGFloat = 640
     #else
+    private static let top = Space.x8, indicators = ScrollIndicatorVisibility.automatic
     private static let wide: CGFloat = 768
     #endif
 
@@ -159,11 +170,12 @@ public struct SettingsPage: View {
                     if query.isEmpty { everything(shown) } else { Found(groups: groups, query: query) }
                 }
                 .scrollTargetLayout()
-                .padding(.horizontal, Measure.edge).padding(.top, Space.x8).padding(.bottom, Space.x64)
-                .frame(maxWidth: Measure.page).frame(maxWidth: .infinity)
+                .padding(.horizontal, Measure.edge).padding(.top, Self.top).padding(.bottom, Space.x64)
+                // Beside its index, not adrift in a wide window.
+                .frame(maxWidth: Measure.page).frame(maxWidth: .infinity, alignment: beside ? .leading : .center)
                 .motion(.quick, value: query.isEmpty)
             }
-            .scrollPosition(id: $at, anchor: .top)
+            .scrollPosition(id: $at, anchor: .top).scrollIndicators(Self.indicators)
             .pageEdges(search: true)
             .scrollDismissesKeyboard(.interactively)
             .onScrollPhaseChange { _, phase in if phase == .interacting || phase == .tracking { chosen = nil } }
@@ -175,7 +187,7 @@ public struct SettingsPage: View {
         let symbols = shown.allSatisfy { $0.settings.allSatisfy(\.hasSymbol) }
         if person != nil || account != nil { SettingsAccount(person: person).id("account").transition(.opacity) }
         ForEach(shown) { GroupView(group: $0, path: [], symbols: symbols).id($0.id) }.transition(.opacity)
-        if person != nil || account?.known == true { SignOut(app: app, symbol: symbols, unsent: unsent, question: question) { try await leave?(); if person == nil { account?.leave() } }.id("sign out").transition(.opacity) }
+        if person != nil || account?.known == true { SignOut(app: app, symbol: symbols, unsent: unsent, send: send, question: question) { try await leave?(); if person == nil { account?.leave() } }.id("sign out").transition(.opacity) }
     }
 
     private func find(_ path: [String]) -> Setting? {
@@ -244,7 +256,7 @@ private struct SettingsAccount: View {
     var body: some View {
         // The aza account's own card comes with the account itself.
         if let person {
-            Button { go(SettingsStep(path: ["account"])) } label: { PersonCard(name: person.name, line: person.detail) { if let p = person.picture { p.resizable().scaledToFill() } else { Avatar(name: person.name, id: person.id, size: 56) } } end: { if person.page != nil { Onward() } } }.buttonStyle(CardPress()).disabled(person.page == nil).accessibilityIdentifier("account")
+            Button { go(SettingsStep(path: ["account"])) } label: { PersonCard(name: person.name, line: person.detail, mark: false) { if let p = person.picture { p.resizable().scaledToFill() } else { Avatar(name: person.name, id: person.id, size: 56) } } end: { if person.page != nil { Onward() } } }.buttonStyle(CardPress()).disabled(person.page == nil).accessibilityIdentifier("account")
         } else if let slot { slot.card(SettingsStep(path: ["account"])) }
     }
 }
@@ -325,7 +337,7 @@ private struct BackBar: View {
             Text(title).type(.heading).foregroundStyle(Color.ink).accessibilityAddTraits(.isHeader)
             Spacer()
         }
-        .padding(.horizontal, Measure.edge - 8).padding(.vertical, 12).frame(maxWidth: Measure.page).frame(maxWidth: .infinity)
+        .padding(.horizontal, Measure.edge - 8).padding(.vertical, 12).frame(maxWidth: Measure.page).frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -405,7 +417,7 @@ private struct Found: View {
 }
 
 private struct SignOut: View {
-    let app: String, symbol: Bool, unsent: () async -> Int, question: (() -> Setting.Question?)?, leave: () async throws -> Void
+    let app: String, symbol: Bool, unsent: () async -> Int, send: (() async throws -> Void)?, question: (() -> Setting.Question?)?, leave: () async throws -> Void
     @State private var wrong: String?
     @State private var asked: Setting.Question?
     @State private var asks = false
@@ -425,13 +437,14 @@ private struct SignOut: View {
         if let question { asked = question() } else {
             left = await unsent()
             asked = Setting.Question("Sign out of \(app)?", left == 0 ? nil : left == 1 ? "1 change isn’t in your account yet and would be lost." : "\(left.formatted()) changes aren’t in your account yet and would be lost.",
-                                     yes: left == 0 ? "Sign out" : "Sign out and lose \(left == 1 ? "it" : "them")")
+                                     yes: left == 0 ? "Sign out" : "Sign out and lose \(left == 1 ? "it" : "them")",
+                                     first: left > 0 && send != nil ? "Send \(left == 1 ? "it" : "them"), then sign out" : nil) { go(sending: true) }
         }
         if asked == nil { go() } else { asks = true }
     }
-    private func go() {
+    private func go(sending: Bool = false) {
         working = true; wrong = nil
-        Task { do { try await leave() } catch { wrong = error.localizedDescription; Haptic.no.play() }; working = false }
+        Task { do { if sending { try await send?() }; try await leave() } catch { wrong = error.localizedDescription; Haptic.no.play() }; working = false }
     }
 }
 
@@ -540,9 +553,10 @@ package struct AccountSlot {
 
 /// Who it is: picture, name, a line, over the pressed mark. The account's card and a person's are this one.
 package struct PersonCard<Picture: View, End: View>: View {
-    let name: String, line: String?, picture: Picture, end: End
+    let name: String, line: String?, mark: Bool, picture: Picture, end: End
     @Environment(\.dynamicTypeSize) private var text
-    package init(name: String, line: String?, @ViewBuilder picture: () -> Picture, @ViewBuilder end: () -> End) { self.name = name; self.line = line; self.picture = picture(); self.end = end() }
+    /// `mark`: it's an aza account. The pressed mark says that and nothing else.
+    package init(name: String, line: String?, mark: Bool = true, @ViewBuilder picture: () -> Picture, @ViewBuilder end: () -> End) { self.name = name; self.line = line; self.mark = mark; self.picture = picture(); self.end = end() }
     package var body: some View {
         let shape = RoundedRectangle(cornerRadius: Measure.card, style: .continuous), large = text.isAccessibilitySize
         HStack(spacing: 14) {
@@ -555,7 +569,7 @@ package struct PersonCard<Picture: View, End: View>: View {
             end
         }
         .padding(12).padding(.trailing, 4).frame(maxWidth: .infinity, minHeight: 80, alignment: .leading)
-        .background(alignment: .trailing) { EngravedMark().frame(width: 104, height: 104).padding(.trailing, 28) }
+        .background(alignment: .trailing) { if mark { EngravedMark().frame(width: 104, height: 104).padding(.trailing, 28) } }
         .background(Color.card).clipShape(shape).contentShape(shape)
     }
 }

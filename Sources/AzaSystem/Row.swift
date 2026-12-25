@@ -115,7 +115,7 @@ private struct OnwardRow: View {
     @Environment(\.dynamicTypeSize) private var text
     var body: some View {
         let under = text.isAccessibilitySize && value != nil
-        Row(setting.title, detail: under ? value : setting.detail, symbol: setting.symbol, picture: setting.picture) { HStack(spacing: Space.x8) { if !under, let value { Value(value) }; Onward() } }
+        Row(setting.title, detail: under ? value : setting.detail, symbol: setting.symbol, picture: setting.picture) { HStack(spacing: Space.x8) { if setting.needsHim { Image(systemName: "exclamationmark.triangle.fill").font(.system(.footnote)).foregroundStyle(Color.warn).padding(.trailing, -2) }; if !under, let value { Value(value, setting.needsHim ? .warn : .quiet) }; Onward() } }
     }
 }
 
@@ -325,8 +325,14 @@ private struct ChoiceRow: View {
     }
 
     private var segments: some View {
-        Picker(setting.title, selection: chosen) { ForEach(choice.options) { Text($0.title).tag(Optional($0.id)) } }
-            .pickerStyle(.segmented).labelsHidden().controlRow()
+        Group {
+            #if os(macOS)
+            Segments(names: choice.options.map(\.title), chosen: chosen)
+            #else
+            Picker(setting.title, selection: chosen) { ForEach(choice.options) { Text($0.title).tag(Optional($0.id)) } }.pickerStyle(.segmented).labelsHidden().controlRow()
+            #endif
+        }
+            .accessibilityElement(children: .contain).accessibilityLabel(setting.title)
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { place = $0 }
     }
     /// At the largest text sizes the choices stand under each other, as large as the text asks.
@@ -366,6 +372,33 @@ struct ChoicePage: View {
         }
     }
 }
+
+#if os(macOS)
+/// The iPhone's round choices for the Mac, whose own are square. Click or drag: the thumb goes where the pointer is.
+private struct Segments: View {
+    let names: [String]
+    @Binding var chosen: Int?
+    @Namespace private var thumb
+    @State private var width: CGFloat = 1
+
+    var body: some View {
+        HStack(spacing: 0) {
+            ForEach(names.indices, id: \.self) { i in
+                Text(names[i]).font(.system(size: 13, weight: chosen == i ? .semibold : .regular)).foregroundStyle(Color.ink).lineLimit(1)
+                    .padding(.horizontal, 12).frame(maxWidth: .infinity, minHeight: 24)
+                    .background { if chosen == i { Capsule().fill(Color.raised).shadow(color: .black.opacity(0.125), radius: 2, y: 1).matchedGeometryEffect(id: "thumb", in: thumb) } }
+                    .contentShape(.rect).accessibilityElement().accessibilityLabel(names[i]).accessibilityAddTraits(chosen == i ? [.isButton, .isSelected] : .isButton).accessibilityAction { chosen = i }
+            }
+        }
+        .padding(2).background(Color.pressed, in: .capsule).onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .gesture(DragGesture(minimumDistance: 0).onChanged { d in
+            let i = min(max(Int(d.location.x / width * CGFloat(names.count)), 0), names.count - 1)
+            if i != chosen { move(.quick) { chosen = i } }
+        })
+        .motion(.quick, value: chosen)
+    }
+}
+#endif
 
 // MARK: Amounts
 
@@ -540,13 +573,24 @@ private struct ListRows: View {
 private struct ColourRow: View {
     let title: String, named: Bool, hex: Binding<String>, choices: [String], custom: Bool, standard: String?
     @Namespace private var ring
-    private var all: [String] { (standard.map { choices.contains($0) ? [] : [$0] } ?? []) + choices }
+    #if os(macOS)
+    private static let pointer = true
+    #else
+    private static let pointer = false
+    #endif
+    /// The app's own colour comes first, so it can always be had back; or in the place of one that looks the same.
+    private var all: [String] {
+        guard let standard, !choices.contains(standard), let own = RGBA(hex: standard) else { return choices }
+        let near = choices.firstIndex { c in RGBA(hex: c).map { abs($0.red - own.red) + abs($0.green - own.green) + abs($0.blue - own.blue) < 0.1875 } ?? false }
+        guard let near else { return [standard] + choices }
+        var all = choices; all[near] = standard; return all
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.x8) {
             if named { Text(title).type(.body).foregroundStyle(Color.ink) }
             // By themselves they stand spread over the whole card, the first and last at its margins.
-            let row = named ? AnyLayout(Flow(spacing: 4)) : AnyLayout(Spread())
+            let row = named || Self.pointer ? AnyLayout(Flow(spacing: 4)) : AnyLayout(Spread())
             row {
                 ForEach(all, id: \.self) { swatch($0) }
                 if custom {
@@ -730,15 +774,16 @@ private struct Asks: ViewModifier {
                 Text(question?.title ?? "").type(.heading).foregroundStyle(Color.ink).accessibilityAddTraits(.isHeader)
                 if let m = question?.message { Text(m).type(.detail).foregroundStyle(Color.quiet) }
                 VStack(spacing: Space.x8) {
-                    Press(question?.yes ?? "Yes", question?.red == false ? .main : .danger) { shown = false; yes() }.accessibilityIdentifier("yes")
+                    if let first = question?.first { Press(first) { shown = false; question?.instead() }.accessibilityIdentifier("first") }
+                    Press(question?.yes ?? "Yes", question?.first != nil ? .red : question?.red == false ? .main : .danger) { shown = false; yes() }.accessibilityIdentifier("yes")
                     Press("Cancel", .quiet) { shown = false }.accessibilityIdentifier("cancel")
                 }
                 .padding(.top, Space.x16)
             }
             .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
-            .padding(.horizontal, Measure.edge).padding(.top, 28).padding(.bottom, Space.x16)
+            .padding(.horizontal, Measure.edge).padding(.top, 28)
             #if os(macOS)
-            .frame(width: 320)
+            .padding(.bottom, Space.x16).frame(width: 320)
             #else
             .frame(maxWidth: .infinity).onGeometryChange(for: CGFloat.self) { $0.size.height } action: { tall = $0 }
             .presentationDetents([.height(tall)]).presentationDragIndicator(.hidden).presentationBackground(Color.sheet)
@@ -816,7 +861,10 @@ extension Appearance {
         return hue > -45 && hue < 25 ? .ink : tint
     }
     /// For a switch or a slider: its thumb is white, so white can't be the track.
-    var switched: Color { accent == Self.standard ? Color(light: RGBA(0x1D1D1FFF), dark: RGBA(0x7C7C86FF)) : fill }
+    var switched: Color { 
+        guard accent != Self.standard, let c = RGBA(hex: accent) else { return Color(light: RGBA(0x1D1D1FFF), dark: RGBA(0x7C7C86FF)) }
+        return Color(c.readable(on: .white, 2))
+    }
     static func swatch(_ hex: String) -> Color { hex == standard ? Color(light: .black, dark: .white) : Color(RGBA(hex: hex) ?? .black) }
     static func name(_ hex: String) -> String { Accents.all.first { $0.hex == hex }?.name ?? "Colour \(hex)" }
 }

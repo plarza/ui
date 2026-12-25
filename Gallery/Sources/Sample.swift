@@ -70,7 +70,7 @@ struct SampleSettings: View {
             Setting.toggle("Send read receipts", $receipts)
         }
         .about { Setting.link("What’s new", symbol: "sparkles", URL(string: "https://example.com")!) }
-        .signsOut(unsent: { 3 }) {}
+        .signsOut(unsent: { 3 }, send: { try await Task.sleep(for: .seconds(1)) }) {}
         .opens($path)
     }
     private struct Refused: LocalizedError { let errorDescription: String? }

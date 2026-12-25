@@ -10,11 +10,12 @@ final class SystemPage: XCTestCase {
         wait(after)
         try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(filePath: env["SHOTS"]!).appending(path: "sys-\(name)-\(look)\(env["TEXT"] == nil ? "" : "-large").png"))
     }
-    private func start(_ screen: String, account: String? = "Mira Osei|mira.example|9557a8a81f0c44d2b7e19a3c5d6e7f80") {
+    private func start(_ screen: String, account: String? = "Mira Osei|mira.example|9557a8a81f0c44d2b7e19a3c5d6e7f80", more: [String] = []) {
         continueAfterFailure = true
         XCUIDevice.shared.appearance = look == "dark" ? .dark : .light
         app = XCUIApplication(bundleIdentifier: "network.aza.ui.gallery")
         app.launchArguments = (env["TEXT"].map { ["-UIPreferredContentSizeCategoryName", $0] } ?? []) + ["-signInAnswered", "YES", "-screen", screen, "-appearance", "system"] + (env["OWN"].map { ["-own", $0, "-accent", $0] } ?? ["-accent", "FF375F", "-own", "FF375F"])
+        if !more.isEmpty { app.launchArguments = app.launchArguments.dropLast(4) + more }
         if let account { app.launchEnvironment["SAMPLE_ACCOUNT"] = account }
         app.launch(); wait(1.5)
     }
@@ -50,6 +51,12 @@ final class SystemPage: XCTestCase {
     }
     func testEmpty() { start("empty"); shot("empty") }
 
+    func testThree() {
+        for (who, own) in [("browser", "0A84FF"), ("chat", "5865F2"), ("coach", "A5F23C")] {
+            start("front", more: ["-whose", who, "-own", own, "-accent", own]); app.buttons["profile"].firstMatch.tap(); shot(who, after: 1.2); app.swipeUp(); shot(who + "-end", after: 1)
+        }
+    }
+
     // Films, each one thing: `film.sh` records them with the Mac held quiet.
     private func opened() { start("front"); app.buttons["profile"].firstMatch.tap(); wait(1) }
     func testFilmOpen() {
@@ -75,6 +82,9 @@ final class SystemPage: XCTestCase {
     func testFilmLooks() {
         opened(); app.scrollViews.firstMatch.swipeUp(velocity: .slow); wait(0.8)
         for c in ["0A84FF", "12B8B4", "FF375F"] { app.buttons["accent.\(c)"].firstMatch.tap(); wait(0.6) }
-        for t in ["Dark", "Light", "Dark", "System"] { app.buttons[t].firstMatch.tap(); wait(0.9) }
+        // All six ways between the three, then twice quickly while the circle still opens.
+        for t in ["Dark", "Light", "System", "Light", "Dark", "System"] { app.buttons[t].firstMatch.tap(); wait(1) }
+        let dark = app.buttons["Dark"].firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)), light = app.buttons["Light"].firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        dark.tap(); wait(0.35); light.tap(); wait(0.2); dark.tap(); wait(1.2); light.tap(); wait(1)
     }
 }

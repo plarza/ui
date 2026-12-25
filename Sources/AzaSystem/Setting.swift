@@ -10,7 +10,7 @@ public struct Setting: Identifiable {
     public let title: String
     var kind: Kind
     var symbol: String?, picture: Image?, detail: String?, words: [String] = [], problem: String?
-    var enabled = true, asks: Question?
+    var enabled = true, asks: Question?, needsHim = false
 
     enum Kind {
         case toggle(Binding<Bool>)
@@ -61,9 +61,11 @@ public struct Setting: Identifiable {
 
     /// Asked before something that can't be undone.
     public struct Question {
-        let title: String, message: String?, yes: String, red: Bool
-        /// `red` false for one that loses nothing.
-        public init(_ title: String, _ message: String? = nil, yes: String, red: Bool = true) { self.title = title; self.message = message; self.yes = yes; self.red = red }
+        let title: String, message: String?, yes: String, red: Bool, first: String?, instead: () -> Void
+        /// - Parameters:
+        ///   - red: false for one that loses nothing.
+        ///   - first, instead: a better answer than losing something, offered first and loudest.
+        public init(_ title: String, _ message: String? = nil, yes: String, red: Bool = true, first: String? = nil, instead: @escaping () -> Void = {}) { self.title = title; self.message = message; self.yes = yes; self.red = red; self.first = first; self.instead = instead }
     }
 
     private init(_ title: String, _ kind: Kind, symbol: String? = nil, id: String? = nil) { self.id = id ?? title; self.title = title; self.kind = kind; self.symbol = symbol }
@@ -148,11 +150,13 @@ public extension Setting {
     /// Other words that find it.
     func words(_ words: String...) -> Setting { with { $0.words = words } }
     func words(_ words: [String]) -> Setting { with { $0.words = words } }
+    /// Its value needs him: "Not verified". It stands in the colour of a warning, with its sign.
+    func warns(_ on: Bool = true) -> Setting { with { $0.needsHim = on } }
     func enabled(_ on: Bool) -> Setting { with { $0.enabled = on } }
     /// What's wrong, under the row, in red.
     func problem(_ text: String?) -> Setting { with { $0.problem = text } }
     /// For two settings of one name on a page, and for tests.
-    func id(_ id: String) -> Setting { var s = Setting(title, kind, symbol: symbol, id: id); (s.picture, s.detail, s.words, s.problem, s.enabled, s.asks) = (picture, detail, words, problem, enabled, asks); return s }
+    func id(_ id: String) -> Setting { var s = Setting(title, kind, symbol: symbol, id: id); (s.picture, s.detail, s.words, s.problem, s.enabled, s.asks, s.needsHim) = (picture, detail, words, problem, enabled, asks, needsHim); return s }
     private func with(_ change: (inout Setting) -> Void) -> Setting { var s = self; change(&s); return s }
 }
 
@@ -166,11 +170,11 @@ public struct AppIcon: Identifiable {
 /// A heading, a card of settings and a line under it.
 public struct SettingGroup: Identifiable {
     public let id: String
-    let title: String?, symbol: String, value: String?, note: String?, settings: [Setting]
+    let title: String?, symbol: String, value: String?, warns: Bool, note: String?, settings: [Setting]
     /// `symbol` stands beside the title in the Mac's and iPad's index. On an iPhone whose first page would be long the
-    /// group is a row with that symbol and `value`, and its settings are behind it. AzaUI decides that, not the app.
-    public init(_ title: String? = nil, symbol: String = "slider.horizontal.3", value: String? = nil, note: String? = nil, @SettingsBuilder _ settings: () -> [Setting]) {
-        self.settings = settings(); self.title = title; self.symbol = symbol; self.value = value; self.note = note; id = title ?? self.settings.first?.id ?? ""
+    /// group is a row with that symbol and `value`, and its settings are behind it; `warns` when that value needs him. AzaUI decides that, not the app.
+    public init(_ title: String? = nil, symbol: String = "slider.horizontal.3", value: String? = nil, warns: Bool = false, note: String? = nil, @SettingsBuilder _ settings: () -> [Setting]) {
+        self.settings = settings(); self.title = title; self.symbol = symbol; self.value = value; self.warns = warns; self.note = note; id = title ?? self.settings.first?.id ?? ""
     }
 }
 

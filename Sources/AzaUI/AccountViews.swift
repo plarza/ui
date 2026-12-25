@@ -125,7 +125,7 @@ public struct AccountRow: View {
             case .signedIn(let profile):
                 let card = AccountChip(profile) { HStack(spacing: 10) { if profile.isSample { PreviewLabel() }; Onward() } }
                 Group { if let step { Button { go(step) } label: { card } } else { NavigationLink { AccountPage() } label: { card } } }.accessibilityIdentifier("account")
-            case .revoked(let was): signIn("Sign in again", "\(was.name) was signed out in the aza app")
+            case .revoked: signIn("Sign in again", "Signed out in the aza app")
             default: signIn("Sign in with aza", account.asking ? "Waiting for the aza app" : "Not signed in")
             }
         }
@@ -211,7 +211,7 @@ public struct ProfileButton: View {
         .accessibilityLabel("Settings").accessibilityIdentifier("profile")
         #if os(iOS)
         // The page grows out of a plain circle behind the picture, which stays: stretched, a face is a coloured cloud.
-        if let door { button.background { Circle().fill(Color.card).matchedTransitionSource(id: id, in: door) { $0.clipShape(.rect(cornerRadius: size / 2)) } } } else { button }
+        if let door { button.background { Circle().fill(Color.sheet).matchedTransitionSource(id: id, in: door) { $0.background(Color.sheet).clipShape(.rect(cornerRadius: size / 2)) } } } else { button }
         #else
         button
         #endif
@@ -225,7 +225,6 @@ public struct ProfileItem: ToolbarContent {
     public var body: some ToolbarContent { ToolbarItem(placement: .primaryAction) { ProfileButton(action: action) }.sharedBackgroundVisibility(.hidden) }
 }
 
-#if DEBUG
 /// The account's card in every state it has, for looking at them together.
 public struct AccountStates: View {
     public init() {}
@@ -234,7 +233,7 @@ public struct AccountStates: View {
         VStack(spacing: Space.x8) {
             AccountChip(asks: "Sign in with aza", "Not signed in") { Onward() }
             AccountChip(asks: "Sign in with aza", "Waiting for the aza app") { Onward().opacity(0) }
-            AccountChip(asks: "Sign in again", "Mira Osei was signed out in the aza app") { Onward() }
+            AccountChip(asks: "Sign in again", "Signed out in the aza app") { Onward() }
             AccountChip(mira) { Onward() }
             AccountChip(Profile(name: "Mira Osei", identity: mira.identity)) { Onward() }
             AccountChip(Profile(name: "Bartholomew Featherstonehaugh-Cholmondeley", handle: "bartholomew.featherstonehaugh.example", identity: mira.identity)) { Onward() }
@@ -242,4 +241,3 @@ public struct AccountStates: View {
         }
     }
 }
-#endif

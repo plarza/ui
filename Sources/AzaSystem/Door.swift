@@ -28,7 +28,7 @@ private struct SettingsSheet<Page: View>: ViewModifier {
     func body(content: Content) -> some View {
         content.sheet(isPresented: $shown) {
             #if os(iOS)
-            if let door { page().navigationTransition(.zoom(sourceID: Door.tapped, in: door)) } else { page() }
+            if let door { page().shaded().navigationTransition(.zoom(sourceID: Door.tapped, in: door)) } else { page().shaded() }
             #else
             page().frame(minWidth: 480, idealWidth: 860, minHeight: 480, idealHeight: 640)
             #endif
