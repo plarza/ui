@@ -193,7 +193,7 @@ struct SettingRow: View {
         case .asked(let on, let set): AskedRow(setting: setting, on: on, set: set)
         case .choice(let c): ChoiceRow(setting: setting, choice: c, path: path)
         case .slider(let s): led { SliderRow(title: setting.title, detail: setting.detail, slide: s) }
-        case .number(let n): row(wide: true) { NumberToken(title: setting.title, number: n) }
+        case .number(let n): NumberRow(setting: setting, number: n)
         case .text(let w): led { TextRow(title: setting.title, detail: setting.detail, words: w) }
         case .shortcut(let keys, let standard, let held):
             #if os(macOS)
@@ -442,9 +442,23 @@ private struct SliderRow: View {
     }
 }
 
+private struct NumberRow: View {
+    let setting: Setting, number: Setting.Number
+    @State private var wrong: String?
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Row(setting.title, detail: setting.detail, symbol: setting.symbol, picture: setting.picture, wide: true) { NumberToken(title: setting.title, number: number, wrong: $wrong) }
+            if let wrong { Wrong(wrong) }
+        }
+        .motion(.quick, value: wrong)
+    }
+}
+
 /// Typed where it stands. The old value stays as the hint until there is a new one.
+/// A number outside the range isn't taken: the one there was stays, and the row says why.
 private struct NumberToken: View {
     let title: String, number: Setting.Number
+    @Binding var wrong: String?
     @State private var typed = ""
     @FocusState private var typing: Bool
 
@@ -453,7 +467,7 @@ private struct NumberToken: View {
     var body: some View {
         Token(on: false) {
             HStack(spacing: 4) {
-                TextField(title, text: $typed, prompt: Text(said ?? "Add").foregroundStyle(Color.quiet)).textFieldStyle(.plain).labelsHidden().focused($typing).multilineTextAlignment(.trailing).fixedSize()
+                TextField(title, text: $typed, prompt: Text(said ?? (typing ? "0" : "Add")).foregroundStyle(Color.quiet)).textFieldStyle(.plain).labelsHidden().focused($typing).multilineTextAlignment(.trailing).fixedSize()
                     #if os(iOS)
                     .keyboardType(number.decimals > 0 ? .decimalPad : .numberPad)
                     #endif
@@ -465,8 +479,8 @@ private struct NumberToken: View {
         .onAppear { typed = said ?? "" }
         .onChange(of: said) { if !typing { typed = said ?? "" } }
         .onChange(of: typing) {
-            if typing { typed = "" } else {
-                if let n = try? Double(typed, format: .number) { number.value.wrappedValue = min(max(n, number.range.lowerBound), number.range.upperBound); Haptic.tick.play() }
+            if typing { typed = ""; wrong = nil } else {
+                if !typed.isEmpty { take() }
                 typed = said ?? ""
             }
         }
@@ -475,6 +489,13 @@ private struct NumberToken: View {
         .toolbar { if typing { ToolbarItemGroup(placement: .keyboard) { Spacer(); Button("Done") { typing = false }.fontWeight(.semibold) } } }
         #endif
         .accessibilityLabel(title)
+    }
+
+    private func take() {
+        if let n = try? Double(typed, format: .number), number.range.contains(n) { number.value.wrappedValue = n; Haptic.tick.play(); return }
+        let (low, high) = (number.range.lowerBound.formatted(), number.range.upperBound.formatted())
+        wrong = "\(typed) wasn’t saved. It has to be from \(low) to \(high)\(number.unit.isEmpty ? "" : " " + number.unit)."
+        Haptic.no.play()
     }
 }
 
