@@ -32,3 +32,21 @@ public extension View {
     /// Symbols side by side in a fixed row grow with the text up to the largest standard size, as the system's bars do.
     func controlRow() -> some View { dynamicTypeSize(...DynamicTypeSize.xxxLarge) }
 }
+
+public extension EnvironmentValues {
+    /// The app's colour as it was picked, and what reads on it. Set by `.azaUI`, and in its sheets and covers.
+    @Entry var accent: Color = .accentColor
+    @Entry var onAccent: Color = .white
+}
+
+extension View {
+    /// Exactly this size at the normal text size, and growing with it from there.
+    public func sized(_ size: CGFloat, _ weight: Font.Weight = .regular, _ design: Font.Design = .default) -> some View { modifier(Sized(size: size, weight: weight, design: design)) }
+}
+
+private struct Sized: ViewModifier {
+    @ScaledMetric private var size: CGFloat
+    let weight: Font.Weight, design: Font.Design
+    init(size: CGFloat, weight: Font.Weight, design: Font.Design) { _size = ScaledMetric(wrappedValue: size, relativeTo: .body); self.weight = weight; self.design = design }
+    func body(content: Content) -> some View { content.font(.system(size: size, weight: weight, design: design)) }
+}

@@ -25,85 +25,208 @@ public struct Avatar: View {
     }
 }
 
-/// The first row of the app's settings `Form`: who you are, or signing in.
+/// An aza account in one element, the same in every app and in the aza app: the picture, the name, then the handle and
+/// the start of the account's ID, with the aza mark pressed into the glass behind them on the right. The ID can't be
+/// faked, so it's how you tell your account from one with the same name and picture.
+public struct AccountChip<Trailing: View>: View {
+    let name: String, handle: String?, identity: String?, picture: Image?, url: URL?, sample: Bool, interactive: Bool, trailing: Trailing
+    @Environment(\.accent) private var accent
+    @Environment(\.onAccent) private var onAccent
+    @Environment(\.dynamicTypeSize) private var textSize
+
+    /// - Parameters:
+    ///   - identity: The account's ID as hex. Its first 16 characters are shown in groups of four.
+    ///   - picture: Nil shows the name's initials on the app's colour.
+    ///   - interactive: True when it's a button or link, so it answers a press.
+    ///   - trailing: Anything after the text, such as a chevron.
+    public init(name: String, handle: String? = nil, identity: String?, picture: Image?, interactive: Bool = false, @ViewBuilder trailing: () -> Trailing = { EmptyView() }) {
+        self.name = name; self.handle = handle; self.identity = identity; self.picture = picture; url = nil; sample = false; self.interactive = interactive; self.trailing = trailing()
+    }
+
+    init(_ p: Profile, interactive: Bool, @ViewBuilder trailing: () -> Trailing) {
+        name = p.name; handle = p.handle; identity = p.identity; picture = nil; url = p.isSample ? nil : p.picture; sample = p.isSample; self.interactive = interactive; self.trailing = trailing()
+    }
+
+    public var body: some View {
+        HStack(spacing: 12) {
+            face
+            VStack(alignment: .leading, spacing: 2) {
+                Text(name).sized(22, .bold, .rounded).lineLimit(1)
+                Group {
+                // With bigger text the ID has a line of its own: it is never cut.
+                if textSize > .xxLarge {
+                    if let handle { Text(handle).lineLimit(1) }
+                    if let identity { Text(shortID(identity)).monospaced().minimumScaleFactor(0.5) }
+                } else if handle != nil || identity != nil { detail.lineLimit(1).minimumScaleFactor(0.75) }
+                }
+                .foregroundStyle(.primary.opacity(0.7))
+            }
+            .font(.caption)
+            Spacer(minLength: 8)
+            trailing
+        }
+        .padding(.leading, 10).padding(.trailing, 20).padding(.vertical, 10)
+        .frame(maxWidth: .infinity, minHeight: 76, alignment: .leading)
+        .background(alignment: .trailing) { EngravedMark().frame(width: 120, height: 120).offset(x: 22) }
+        .clipShape(shape).contentShape(shape)
+        .glassEffect(interactive ? .regular.interactive() : .regular, in: shape)
+    }
+
+    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: 38, style: .continuous) }
+
+    private var detail: Text {
+        let id = identity.map { Text(shortID($0)).monospaced() }
+        return switch (handle, id) {
+        case let (handle?, id?): Text("\(handle) · \(id)")
+        case let (handle?, nil): Text(handle)
+        case let (nil, id?): id
+        case (nil, nil): Text("")
+        }
+    }
+
+    @ViewBuilder private var face: some View {
+        if let picture { picture.resizable().scaledToFill().frame(width: 52, height: 52).clipShape(.circle).accessibilityHidden(true) } else { AccountPicture(name: name, url: url, sample: sample, size: 52) }
+    }
+}
+
+/// The first 16 characters of an ID, in groups of four: `9557 a8a8 b00e d7ed`.
+public func shortID(_ id: String) -> String { Profile(name: "", identity: id).shortID ?? id }
+
+/// An account's picture; without one, the name's initials on the app's colour. The sample account is a grey person, so
+/// it never passes for a real one.
+struct AccountPicture: View {
+    let name: String, url: URL?, sample: Bool, size: CGFloat
+    @Environment(\.accent) private var accent
+    @Environment(\.onAccent) private var onAccent
+
+    var body: some View {
+        Group {
+            if sample {
+                Image(systemName: "person.fill").font(.system(size: size * 0.45, weight: .semibold)).foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity).background(Circle().fill(.quaternary))
+            } else {
+                AsyncImage(url: url) { $0.resizable().scaledToFill() } placeholder: {
+                    let initials = Avatar.initials(name)
+                    Group { if initials.isEmpty { Image(systemName: "person.fill") } else { Text(initials) } }
+                        .font(.system(size: size * 0.4, weight: .semibold, design: .rounded)).foregroundStyle(onAccent)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity).background(Circle().fill(accent.gradient))
+                }
+            }
+        }
+        .frame(width: size, height: size).clipShape(.circle).accessibilityHidden(true)
+    }
+}
+
+/// The first row of the app's profile page. Signed in, it opens the account page; signed out, it signs in. In a `Form`,
+/// give it clear insets and background: it brings its own glass.
 public struct AccountRow: View {
     @Environment(Account.self) private var account
+    @Environment(\.accent) private var accent
     public init() {}
 
     public var body: some View {
-        Section {
+        Group {
             switch account.state {
-            case .signedIn(let profile), .revoked(let profile):
-                NavigationLink { AccountPage() } label: { identity(profile) }.accessibilityIdentifier("account")
-                if case .revoked = account.state { LabeledContent("Signed out in the aza app") { AsksAza { ask in Button("Sign in", action: ask) } } }
-            default: signIn
+            case .signedIn(let profile): NavigationLink { AccountPage() } label: { AccountChip(profile, interactive: true) { if profile.isSample { PreviewLabel() } } }.accessibilityIdentifier("account")
+            case .revoked: signIn("Signed out in the aza app")
+            default: signIn(account.asking ? "Waiting for the aza app" : "Not signed in")
             }
         }
+        .buttonStyle(.plain)
+        .sensoryFeedback(.success, trigger: account.profile != nil) { _, signedIn in signedIn }
         .signInProblems()
     }
 
-    /// A row like the ones under it: not glass, and not the page's main button.
-    private var signIn: some View {
+    private func signIn(_ state: String) -> some View {
         AsksAza { ask in
             Button(action: ask) {
                 HStack(spacing: 12) {
-                    Image(systemName: "person.crop.circle.fill").font(.largeTitle).foregroundStyle(.secondary)
-                    Text(account.asking ? "Waiting for aza" : "Sign in with aza").font(.headline)
-                    Spacer(minLength: 0)
-                    if account.asking { ProgressView().controlSize(.small) } else { Image(systemName: "chevron.forward").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary) }
+                    AzaLogo().fill(accent, style: FillStyle(eoFill: true)).frame(width: 28, height: 28).frame(width: 48, height: 48).background(Circle().fill(accent.opacity(0.15)))
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Sign in with aza").sized(20, .bold, .rounded)
+                        Text(state).font(.subheadline).foregroundStyle(.primary.opacity(0.6)).lineLimit(1)
+                    }
+                    Spacer(minLength: 8)
+                    Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
                 }
-                .contentShape(.rect)
+                .padding(.leading, 8).padding(.trailing, 20).padding(.vertical, 8)
+                .frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)
+                .contentShape(.capsule).glassEffect(.regular.interactive(), in: .capsule)
             }
-            .buttonStyle(.plain).accessibilityIdentifier("signIn")
-        }
-    }
-
-    private func identity(_ p: Profile) -> some View {
-        HStack(spacing: 12) {
-            if p.isSample { Image(systemName: "person.crop.circle.fill").font(.system(size: 56)).foregroundStyle(.secondary) } else { Avatar(name: p.name, id: p.identity ?? p.name, picture: p.picture, size: 56) }
-            VStack(alignment: .leading, spacing: 2) {
-                Text(p.name).font(.title2.weight(.semibold))
-                if let handle = p.handle { Text(handle).foregroundStyle(.secondary) }
-                // Whole at any size: it tells your account from one with the same name.
-                if let id = p.shortID { Text(id).font(.callout.monospaced()).lineLimit(nil) }
-            }
-            .lineLimit(1)
+            .accessibilityIdentifier("signIn")
         }
     }
 }
 
+/// Marks the sample account, so it never passes for a real one.
+struct PreviewLabel: View {
+    var body: some View {
+        Text("Preview").font(.footnote.weight(.semibold)).padding(.horizontal, 10).padding(.vertical, 4)
+            .background(Capsule().fill(.quaternary)).foregroundStyle(.secondary).accessibilityIdentifier("preview")
+    }
+}
+
+/// Who you're signed in as, and signing out.
 struct AccountPage: View {
     @Environment(Account.self) private var account
     @Environment(\.azaApp) private var app
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.openURL) private var openURL
     @State private var asks = false
 
     var body: some View {
-        Form {
-            if let p = account.profile {
-                Section { VStack(spacing: 8) { Avatar(name: p.name, id: p.identity ?? p.name, picture: p.picture, size: 96); Text(p.name).font(.title.bold()); if let h = p.handle { Text(h).foregroundStyle(.secondary) } }.frame(maxWidth: .infinity) }.listRowBackground(Color.clear)
-                if let id = p.shortID { LabeledContent("ID") { Text(id).monospaced().textSelection(.enabled) } }
+        ScrollView {
+            VStack(spacing: 12) {
+                if let p = account.profile { AccountChip(p, interactive: false) { if p.isSample { PreviewLabel() } }.textSelection(.enabled).padding(.top, 12) }
+                VStack(spacing: 0) {
+                    #if os(iOS)
+                    if account.profile?.isSample == false {
+                        Button { openURL(URL(string: "aza:")!) } label: {
+                            HStack {
+                                Text("Devices and apps")
+                                Spacer()
+                                Text("In the aza app").foregroundStyle(.secondary)
+                                Image(systemName: "arrow.up.forward").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+                            }
+                            .frame(minHeight: 50).contentShape(.rect)
+                        }
+                        .buttonStyle(.plain).accessibilityIdentifier("openAza")
+                        Divider().opacity(0.5)
+                    }
+                    #endif
+                    Button(role: .destructive) { asks = true } label: { Text("Sign out of \(app.name)").frame(maxWidth: .infinity, minHeight: 50, alignment: .leading).contentShape(.rect) }
+                        .buttonStyle(.plain).foregroundStyle(.red).accessibilityIdentifier("signOut")
+                }
+                .padding(.horizontal, 16).glassEffect(.regular, in: .rect(cornerRadius: 24)).padding(.top, 12)
             }
-            #if os(iOS)
-            if account.profile?.isSample == false { Link("Devices and apps", destination: URL(string: "aza:")!).accessibilityIdentifier("openAza") }
-            #endif
-            Button("Sign out of \(app.name)", role: .destructive) { asks = true }.accessibilityIdentifier("signOut")
-                .confirmationDialog("Sign out of \(app.name)?", isPresented: $asks, titleVisibility: .visible) { Button("Sign out", role: .destructive) { account.signOut(); dismiss() } }
+            .padding(.horizontal, 20)
         }
-        .formStyle(.grouped).navigationTitle("Account")
+        .navigationTitle("Account")
+        #if os(iOS)
+        .navigationBarTitleDisplayMode(.inline)
+        #endif
+        .alert("Sign out of \(app.name)?", isPresented: $asks) { Button("Cancel", role: .cancel) {}; Button("Sign out", role: .destructive) { account.signOut(); dismiss() } }
     }
 }
 
-/// For a toolbar: your picture, or a person when signed out.
+/// Top right of the app's main screen; opens its profile page. Signed in, your picture in a glass ring; signed out, a
+/// glass person button in the app's colour.
 public struct ProfileButton: View {
     @Environment(Account.self) private var account
-    let action: () -> Void
-    public init(action: @escaping () -> Void) { self.action = action }
+    @Environment(\.accent) private var accent
+    let size: CGFloat, action: () -> Void
+    public init(size: CGFloat = 48, action: @escaping () -> Void) { self.size = size; self.action = action }
+
     public var body: some View {
         Button(action: action) {
-            if let p = account.profile, !p.isSample { Avatar(name: p.name, id: p.identity ?? p.name, picture: p.picture, size: 36) } else { Image(systemName: "person.crop.circle") }
+            Group {
+                if let p = account.profile { AccountPicture(name: p.name, url: p.picture, sample: p.isSample, size: size - 6) } else {
+                    Image(systemName: "person.crop.circle").font(.system(size: size * 0.5, weight: .semibold)).foregroundStyle(accent)
+                }
+            }
+            .frame(width: size, height: size).contentShape(.circle).transition(.blurReplace)
         }
-        .tint(.primary) // an account is no action of the screen: the accent is for those
+        .buttonStyle(.plain).glassEffect(.regular.interactive(), in: .circle).animation(.smooth, value: account.profile)
         .accessibilityLabel("Profile").accessibilityIdentifier("profile")
     }
 }

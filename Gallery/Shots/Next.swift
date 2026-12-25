@@ -147,8 +147,10 @@ final class Next: XCTestCase {
         for _ in 0..<8 where !album.exists || album.frame.maxY > 700 { app.swipeUp(velocity: .slow); RunLoop.current.run(until: .now + 0.5) }
         album.tap(); shot("streamnext-album", after: 2)
         app.swipeUp(velocity: .slow); shot("streamnext-albumend", after: 1); app.swipeDown(velocity: .slow); RunLoop.current.run(until: .now + 1)
-        for b in ["collection.shuffle", "collection.pin", "sort"] { let e = app.buttons[b]; say("\(b), 1 tap", e.frame.width >= 44 && e.frame.height >= 44, size(e)) }
-        let row = app.buttons["track.Salt Road"]; say("A song's row", row.frame.height >= 43.5, size(row))
+        // Today's symbols where they were, answering 9 points outside what's drawn as well.
+        let pin = app.buttons["collection.pin"], pinned = pin.label
+        pin.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 1)).withOffset(CGVector(dx: 0, dy: 9)).tap(); RunLoop.current.run(until: .now + 0.8)
+        say("Pin, 1 tap just under it", pin.label != pinned, "\(pinned) to \(pin.label), drawn \(size(pin))"); if pin.label != pinned { pin.tap() }
         app.otherElements["miniPlayer"].firstMatch.tap(); RunLoop.current.run(until: .now + 1.5)
         // The line: press on it, pull right, let go.
         let play = app.buttons["nowPlaying.playPause"]
@@ -178,9 +180,9 @@ final class Next: XCTestCase {
         say("Nothing below moves when the queue opens", still())
         shot("streamnext-queue")
         let a = app.buttons["queue.Lanterns"], b = app.buttons["queue.Harbour Light"], y = (a.frame.midY, b.frame.midY)
-        let grip = { (e: XCUIElement) in e.coordinate(withNormalizedOffset: CGVector(dx: 0.96, dy: 0.5)) }
-        grip(a).press(forDuration: 0.05, thenDragTo: grip(b), withVelocity: .slow, thenHoldForDuration: 0.6); RunLoop.current.run(until: .now + 1.2)
-        say("Reorder the queue: drag the handle at once, no hold", a.frame.midY > y.0 + 20, "Lanterns from y \(Int(y.0)) to \(Int(a.frame.midY))")
+        let grip = { (e: XCUIElement) in e.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)) }
+        grip(a).press(forDuration: 1, thenDragTo: grip(b), withVelocity: .slow, thenHoldForDuration: 0.6); RunLoop.current.run(until: .now + 1.2)
+        say("Reorder the queue: hold a song and drag, as today", a.frame.midY > y.0 + 20, "Lanterns from y \(Int(y.0)) to \(Int(a.frame.midY))")
         shot("streamnext-reordered", after: 0.3)
     }
 

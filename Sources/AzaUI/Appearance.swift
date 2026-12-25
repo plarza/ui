@@ -91,32 +91,42 @@ public extension Color {
 /// Theme and accent, as a section of the app's settings `Form`.
 public struct AppearanceSection: View {
     @State private var appearance = Appearance.shared
+    @Namespace private var ring
     private static let presets = [(Appearance.standard, "Black and white"), ("FF375F", "Pink"), ("FF9F0A", "Orange"), ("30D158", "Green"), ("0A84FF", "Blue"), ("5E5CE6", "Indigo")]
     public init() {}
 
     public var body: some View {
-        Section("Appearance") {
-            // Both one tap, as they always were.
-            Picker("Theme", selection: $appearance.mode) { ForEach(Appearance.Mode.choices) { Text($0.title).tag($0) } }
-                .pickerStyle(.segmented).labelsHidden().accessibilityIdentifier("theme")
-            // One row of seven, or two even ones of four when the app has a colour of its own.
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(minimum: 44), spacing: 0), count: choices.count < 7 ? 7 : 4), spacing: 0) {
-                ForEach(choices, id: \.0) { hex, name in swatch(hex, name) }
-                ColorPicker("Another colour", selection: Binding { appearance.fill } set: { appearance.accent = $0.hex }, supportsOpacity: false)
-                    .labelsHidden().frame(minWidth: 44, minHeight: 44)
+        VStack(spacing: 0) {
+            HStack {
+                Text("Theme").foregroundStyle(.primary.opacity(0.6))
+                Spacer()
+                Picker("Theme", selection: $appearance.mode) { ForEach(Appearance.Mode.choices) { Text($0.title).tag($0) } }
+                    .pickerStyle(.segmented).labelsHidden().fixedSize().accessibilityIdentifier("theme")
             }
+            .frame(minHeight: 50)
+            Divider().opacity(0.5)
+            HStack(spacing: 0) {
+                ForEach(choices, id: \.0) { hex, name in swatch(hex, name) }
+                ColorPicker("Custom colour", selection: Binding { appearance.fill } set: { appearance.accent = $0.hex }, supportsOpacity: false)
+                    .labelsHidden().frame(maxWidth: .infinity)
+            }
+            .padding(.vertical, 12)
             .accessibilityElement(children: .contain).accessibilityLabel("Colour").accessibilityIdentifier("accent")
         }
+        .padding(.horizontal, 16)
+        .glassEffect(.regular, in: .rect(cornerRadius: 24))
+        .controlRow()
+        .sensoryFeedback(.selection, trigger: appearance.mode).sensoryFeedback(.selection, trigger: appearance.accent)
     }
 
     private func swatch(_ hex: String, _ name: String) -> some View {
-        let chosen = appearance.accent == hex, rgba = RGBA(hex: hex) ?? .black
-        return Button { appearance.accent = hex } label: {
-            Circle().fill(hex == Appearance.standard ? .primary : Color(rgba)).frame(width: 30, height: 30)
-                .overlay { if chosen { Image(systemName: "checkmark").font(.footnote.weight(.bold)).foregroundStyle(hex == Appearance.standard ? appearance.ground : Color(rgba.ink)) } }
-                .frame(maxWidth: .infinity, minHeight: 44).contentShape(.rect)
+        let chosen = appearance.accent == hex
+        return Button { withAnimation(.spring(duration: 0.4, bounce: 0.3)) { appearance.accent = hex } } label: {
+            Circle().fill(hex == Appearance.standard ? .primary : Color(RGBA(hex: hex) ?? .black)).frame(width: 30, height: 30).padding(4)
+                .overlay { if chosen { Circle().stroke(.primary, lineWidth: 2).matchedGeometryEffect(id: "ring", in: ring) } }
+                .frame(maxWidth: .infinity).contentShape(Rectangle().inset(by: -3))
         }
-        .buttonStyle(.plain).controlRow().accessibilityLabel(name).accessibilityIdentifier("accent.\(hex)").accessibilityAddTraits(chosen ? .isSelected : [])
+        .buttonStyle(.plain).accessibilityLabel(name).accessibilityIdentifier("accent.\(hex)").accessibilityAddTraits(chosen ? .isSelected : [])
     }
 
     /// The app's own colour comes first, so it can always be had back.

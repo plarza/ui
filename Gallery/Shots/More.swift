@@ -36,10 +36,10 @@ final class More: XCTestCase {
         start("network.aza.mail", [:], ["-MAIL_SERVER", "http://127.0.0.1:18787", "-MAIL_TOKEN", "showcase", "-MAIL_DB", "shots-\(UUID().uuidString.prefix(6)).db"])
         let row = { (t: String) in self.app.cells.containing(NSPredicate(format: "label CONTAINS %@", t)).firstMatch }
         XCTAssertTrue(row("Brand refresh: round two").waitForExistence(timeout: 64)); shot("mail-inbox", after: 4)
-        // At the very top of its 44 points, above what's drawn.
+        // Just above what's drawn: its 44 points reach past it.
         let chip = app.buttons["filter.unread"].firstMatch
-        chip.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0)).withOffset(CGVector(dx: 0, dy: 2)).tap(); wait(1)
-        say("Filter to unread, 1 tap at the chip's edge", chip.isSelected && chip.frame.height >= 43.5, size(chip))
+        chip.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0)).withOffset(CGVector(dx: 0, dy: -4)).tap(); wait(1)
+        say("Filter to unread, 1 tap at the chip's edge", chip.isSelected, size(chip))
         if !chip.isSelected { chip.tap(); wait(1) }
         say("Only unread are left", !row("Photos from the weekend").exists && row("Lease for Harbour").exists); shot("mail-unread")
         chip.tap(); wait(1)

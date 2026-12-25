@@ -18,9 +18,9 @@ private struct Settings: View {
     var body: some View {
         NavigationStack {
             Form {
-                AccountRow()
+                Section { AccountRow().listRowInsets(EdgeInsets()).listRowBackground(Color.clear) }
                 Section("Reading") { Toggle("Two pages", isOn: .constant(true)) }
-                AppearanceSection()
+                Section("Appearance") { AppearanceSection().listRowInsets(EdgeInsets()).listRowBackground(Color.clear) }
             }
             .navigationTitle("Settings")
         }

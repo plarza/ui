@@ -21,7 +21,7 @@ private struct Root: ViewModifier {
     func body(content: Content) -> some View {
         content
             .tint(appearance.tint)
-            .environment(account).environment(\.azaApp, app)
+            .environment(\.accent, Appearance.shared.fill).environment(\.onAccent, Appearance.shared.onFill).environment(account).environment(\.azaApp, app)
             .task { appearance.start(accent: own); await account.configure(app) }
             // Before the first unlock the Keychain can't be read: look again when the app is in front.
             .onChange(of: phase) { if phase == .active, account.state == .unknown { Task { await account.configure(app) } } }
@@ -34,7 +34,7 @@ private struct Root: ViewModifier {
 /// Covers and sheets don't take the environment set above them.
 struct Shared: ViewModifier {
     let app: AzaApp, account: Account, tint: Color
-    func body(content: Content) -> some View { content.tint(tint).environment(account).environment(\.azaApp, app) }
+    func body(content: Content) -> some View { content.tint(tint).environment(\.accent, Appearance.shared.fill).environment(\.onAccent, Appearance.shared.onFill).environment(account).environment(\.azaApp, app) }
 }
 
 private struct SignInCover: ViewModifier {
