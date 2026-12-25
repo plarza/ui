@@ -13,6 +13,10 @@ struct Sketch: View {
         case "stream-player": StreamPlayer(mode: .cover)
         case "stream-lyrics": StreamPlayer(mode: .lyrics)
         case "stream-queue": StreamPlayer(mode: .queue)
+        case "timeline-day": TimelineSketch(page: .day)
+        case "timeline-calendar": TimelineSketch(page: .calendar)
+        case "timeline-week": TimelineSketch(page: .week)
+        case "timeline-replay": TimelineSketch(page: .replay)
         default: Text(name)
         }
     }
