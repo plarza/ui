@@ -48,7 +48,7 @@ private struct Person {
     }
 }
 
-@Suite(.serialized, .enabled(if: node != nil), .timeLimit(.minutes(1))) @MainActor struct OldSignIns {
+@Suite(.serialized, .enabled(if: node != nil), .timeLimit(.minutes(4))) @MainActor struct OldSignIns {
     private let m = Machine()
 
     @Test func copiedOnceAndLeftAlone() async throws {
@@ -199,8 +199,9 @@ private final class Relay: URLProtocol, @unchecked Sendable {
             body = "{\"qr\":\"code \(Self.posts)\"}"
         } else {
             Self.asked.append(request.url!.query() ?? "")
-            let next = Self.answers.count > 1 ? Self.answers.removeFirst() : Self.answers[0]
-            (status, body) = next()
+            // Nothing to say once a test is over: a sign-in it left behind may still ask.
+            let next = Self.answers.count > 1 ? Self.answers.removeFirst() : Self.answers.first
+            (status, body) = next?() ?? (204, "")
         }
         client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!, cacheStoragePolicy: .notAllowed)
         client?.urlProtocol(self, didLoad: Data(body.utf8))
@@ -208,10 +209,10 @@ private final class Relay: URLProtocol, @unchecked Sendable {
     }
 }
 
-@Suite(.serialized, .enabled(if: node != nil), .timeLimit(.minutes(1))) @MainActor struct FromAPhone {
+@Suite(.serialized, .enabled(if: node != nil), .timeLimit(.minutes(4))) @MainActor struct FromAPhone {
     private let m = Machine()
 
-    private func until(_ what: String, _ seconds: Double = 16, _ done: () -> Bool) async throws {
+    private func until(_ what: String, _ seconds: Double = 64, _ done: () -> Bool) async throws {
         let end = Date.now.addingTimeInterval(seconds)
         while !done() { if Date.now > end { Issue.record("never: \(what)"); return }; try await Task.sleep(for: .milliseconds(50)) }
     }

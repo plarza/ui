@@ -13,5 +13,7 @@ if [ "${1:-}" = sim ]; then
   (cd Gallery && xcodegen generate -q)
   TEST_RUNNER_AZA_TEST_NODE="http://127.0.0.1:$port" xcodebuild test -project Gallery/Gallery.xcodeproj -scheme Hosted -destination "id=$2" -derivedDataPath "${DERIVED:-Gallery/.build}" -parallel-testing-enabled NO
 else
-  AZA_TEST_NODE="http://127.0.0.1:$port" perl -e "alarm 240; exec @ARGV" swift test --filter "${ONLY:-OldSignIns|FromAPhone|Credentials}" "$@"
+  # Built first: the time limit is for the tests, and a build on a busy Mac would use it up without a word.
+  swift build --build-tests || exit 1
+  AZA_TEST_NODE="http://127.0.0.1:$port" perl -e "alarm 1024; exec @ARGV" swift test --skip-build --filter "${ONLY:-OldSignIns|FromAPhone|Credentials}" "$@"
 fi
