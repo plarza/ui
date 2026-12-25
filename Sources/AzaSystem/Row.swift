@@ -374,19 +374,35 @@ struct ChoicePage: View {
 }
 
 #if os(macOS)
+/// All as wide as the widest, so no word is cut while there is room.
+private struct Alike: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let ideal = subviews.map { $0.sizeThatFits(.unspecified) }, wide = (ideal.map(\.width).max() ?? 0) * CGFloat(subviews.count)
+        return CGSize(width: min(wide, proposal.width ?? wide), height: ideal.map(\.height).max() ?? 0)
+    }
+    func placeSubviews(in b: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let each = b.width / CGFloat(max(subviews.count, 1))
+        for (i, v) in subviews.enumerated() { v.place(at: CGPoint(x: b.minX + CGFloat(i) * each, y: b.minY), proposal: ProposedViewSize(width: each, height: b.height)) }
+    }
+}
+
 /// The iPhone's round choices for the Mac, whose own are square. Click or drag: the thumb goes where the pointer is.
 private struct Segments: View {
     let names: [String]
     @Binding var chosen: Int?
     @Namespace private var thumb
     @State private var width: CGFloat = 1
+    /// Always lighter than what it slides on, in dark too.
+    private static let thumbColour = Color(light: RGBA(0xFFFFFFFF), dark: RGBA(0xFFFFFF40))
 
     var body: some View {
-        HStack(spacing: 0) {
+        Alike {
             ForEach(names.indices, id: \.self) { i in
-                Text(names[i]).font(.system(size: 13, weight: chosen == i ? .semibold : .regular)).foregroundStyle(Color.ink).lineLimit(1)
+                // Always as wide as when it's chosen, so nothing moves but the thumb.
+                Text(names[i]).font(.system(size: 13, weight: .semibold)).opacity(0).lineLimit(1)
+                    .overlay { Text(names[i]).font(.system(size: 13, weight: chosen == i ? .semibold : .regular)).foregroundStyle(Color.ink).lineLimit(1).fixedSize() }
                     .padding(.horizontal, 12).frame(maxWidth: .infinity, minHeight: 24)
-                    .background { if chosen == i { Capsule().fill(Color.raised).shadow(color: .black.opacity(0.125), radius: 2, y: 1).matchedGeometryEffect(id: "thumb", in: thumb) } }
+                    .background { if chosen == i { Capsule().fill(Self.thumbColour).shadow(color: .black.opacity(0.125), radius: 2, y: 1).matchedGeometryEffect(id: "thumb", in: thumb) } }
                     .contentShape(.rect).accessibilityElement().accessibilityLabel(names[i]).accessibilityAddTraits(chosen == i ? [.isButton, .isSelected] : .isButton).accessibilityAction { chosen = i }
             }
         }

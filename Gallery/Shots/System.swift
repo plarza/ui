@@ -57,6 +57,19 @@ final class SystemPage: XCTestCase {
         }
     }
 
+    /// The iPad's page, upright and on its side: content beside the index, a page of the app, the search, the question.
+    func testPad() {
+        for (side, name) in [(UIDeviceOrientation.portrait, "up"), (.landscapeLeft, "side")] {
+            XCUIDevice.shared.orientation = side
+            start("front"); shot("pad-front-\(name)"); app.buttons["profile"].firstMatch.tap(); shot("pad-first-\(name)", after: 1.4)
+            for page in ["Playback", "Services", "Appearance", "Browsing"] where text(page).exists && text(page).isHittable { text(page).tap(); shot("pad-\(page.lowercased())-\(name)", after: 1); if app.buttons["BackButton"].firstMatch.exists { app.buttons["BackButton"].firstMatch.tap(); wait(0.8) } }
+            if app.searchFields.firstMatch.exists { app.searchFields.firstMatch.tap(); app.searchFields.firstMatch.typeText("so"); shot("pad-search-\(name)", after: 1) }
+            start("front"); app.buttons["profile"].firstMatch.tap(); wait(1.2); app.swipeUp(); wait(0.8)
+            if app.buttons["signOut"].firstMatch.exists { app.buttons["signOut"].firstMatch.tap(); shot("pad-sign-out-\(name)", after: 1) }
+        }
+        start("states"); shot("pad-states"); XCUIDevice.shared.orientation = .portrait
+    }
+
     // Films, each one thing: `film.sh` records them with the Mac held quiet.
     private func opened() { start("front"); app.buttons["profile"].firstMatch.tap(); wait(1) }
     func testFilmOpen() {
