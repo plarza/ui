@@ -26,13 +26,13 @@ final class SystemPage: XCTestCase {
         app.swipeUp(); shot("first-end", after: 1.2)
         app.scrollViews.firstMatch.swipeDown(velocity: .fast); wait(1)
         text("Playback").tap(); shot("playback", after: 1)
-        app.navigationBars.buttons.firstMatch.tap(); wait(0.8)
+        app.buttons["BackButton"].firstMatch.tap(); wait(0.8)
         text("You").tap(); shot("you", after: 1); text("Voice").tap(); shot("voice", after: 1)
-        app.navigationBars.buttons.firstMatch.tap(); wait(0.6); app.navigationBars.buttons.firstMatch.tap(); wait(0.6)
+        app.buttons["BackButton"].firstMatch.tap(); wait(0.6); app.buttons["BackButton"].firstMatch.tap(); wait(0.6)
         text("Services").tap(); wait(0.8); text("Spotify").tap(); shot("steps", after: 1)
-        app.navigationBars.buttons.firstMatch.tap(); wait(0.6); app.navigationBars.buttons.firstMatch.tap(); wait(0.6)
+        app.buttons["BackButton"].firstMatch.tap(); wait(0.6); app.buttons["BackButton"].firstMatch.tap(); wait(0.6)
         text("Browsing").tap(); shot("browsing", after: 1); text("Keep cookies from").tap(); shot("list", after: 1)
-        app.navigationBars.buttons.firstMatch.tap(); wait(0.6); app.navigationBars.buttons.firstMatch.tap(); wait(0.6)
+        app.buttons["BackButton"].firstMatch.tap(); wait(0.6); app.buttons["BackButton"].firstMatch.tap(); wait(0.6)
         let search = app.searchFields.firstMatch; search.tap(); search.typeText("so"); shot("search", after: 1)
     }
     func testSignedOut() { start("front", account: nil); app.buttons["profile"].firstMatch.tap(); shot("signed-out", after: 1.2) }
@@ -50,27 +50,31 @@ final class SystemPage: XCTestCase {
     }
     func testEmpty() { start("empty"); shot("empty") }
 
-    /// For the film: slowly enough to follow, quickly enough to break something.
-    func testFilm() {
-        start("front")
-        let door = app.buttons["profile"].firstMatch
-        door.tap(); wait(1)
-        let list = app.scrollViews.firstMatch
-        list.swipeUp(velocity: .fast); wait(0.6); list.swipeDown(velocity: .fast); wait(0.8)
-        text("Playback").tap(); wait(0.8)
-        let autoplay = app.switches["Autoplay similar songs"].firstMatch; autoplay.tap(); autoplay.tap(); wait(0.5); autoplay.tap(); wait(0.6); autoplay.tap(); wait(0.6)
-        app.sliders.firstMatch.adjust(toNormalizedSliderPosition: 0.8); wait(0.5)
-        // Halfway back, and not.
+    // Films, each one thing: `film.sh` records them with the Mac held quiet.
+    private func opened() { start("front"); app.buttons["profile"].firstMatch.tap(); wait(1) }
+    func testFilmOpen() {
+        start("front"); let door = app.buttons["profile"].firstMatch
+        door.tap(); wait(1); app.buttons["settings.close"].firstMatch.tap(); wait(1); door.tap(); wait(1)
+        // Down halfway and caught, then swept away.
+        let top = app.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.12)), mid = app.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.22))
+        top.press(forDuration: 0.02, thenDragTo: mid, withVelocity: 160, thenHoldForDuration: 0.4); wait(1)
+    }
+    func testFilmList() {
+        opened(); let list = app.scrollViews.firstMatch
+        for _ in 0..<2 { list.swipeUp(velocity: .fast); wait(0.8); list.swipeDown(velocity: 2000); wait(0.8) }
+        let search = app.searchFields.firstMatch; search.tap(); wait(0.6); search.typeText("so"); wait(0.8); app.buttons["close"].firstMatch.tap(); wait(0.8)
+    }
+    func testFilmPage() {
+        opened(); text("Playback").tap(); wait(0.8)
+        let autoplay = app.switches["Autoplay similar songs"].firstMatch; autoplay.tap(); autoplay.tap(); wait(0.6)
+        app.sliders.firstMatch.adjust(toNormalizedSliderPosition: 0.8); wait(0.4)
         let edge = app.coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: 0.5)), half = app.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.5))
         edge.press(forDuration: 0.02, thenDragTo: half, withVelocity: 200, thenHoldForDuration: 0.3); wait(0.8)
-        if app.navigationBars.buttons.count > 0, app.switches["Normalise loudness"].exists { app.navigationBars.buttons.firstMatch.tap() }; wait(0.8)
-        list.swipeUp(velocity: .slow); wait(0.6)
-        for c in ["0A84FF", "30D158", "5E5CE6", "FF375F"] { app.buttons["accent.\(c)"].firstMatch.tap(); wait(0.45) }
-        for t in ["Dark", "Light", "System"] { app.buttons[t].firstMatch.tap(); wait(0.7) }
-        list.swipeDown(velocity: .fast); wait(0.6)
-        // Down halfway and caught, then away.
-        let top = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.09)), mid = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2))
-        top.press(forDuration: 0.02, thenDragTo: mid, withVelocity: 160, thenHoldForDuration: 0.4); wait(1)
-        if app.buttons["settings.close"].firstMatch.exists { app.buttons["settings.close"].firstMatch.tap() }; wait(1)
+        if app.switches["Normalise loudness"].exists { app.buttons["BackButton"].firstMatch.tap() }; wait(0.8)
+    }
+    func testFilmLooks() {
+        opened(); app.scrollViews.firstMatch.swipeUp(velocity: .slow); wait(0.8)
+        for c in ["0A84FF", "12B8B4", "FF375F"] { app.buttons["accent.\(c)"].firstMatch.tap(); wait(0.6) }
+        for t in ["Dark", "Light", "Dark", "System"] { app.buttons[t].firstMatch.tap(); wait(0.9) }
     }
 }

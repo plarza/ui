@@ -61,8 +61,9 @@ public struct Setting: Identifiable {
 
     /// Asked before something that can't be undone.
     public struct Question {
-        let title: String, message: String?, yes: String
-        public init(_ title: String, _ message: String? = nil, yes: String) { self.title = title; self.message = message; self.yes = yes }
+        let title: String, message: String?, yes: String, red: Bool
+        /// `red` false for one that loses nothing.
+        public init(_ title: String, _ message: String? = nil, yes: String, red: Bool = true) { self.title = title; self.message = message; self.yes = yes; self.red = red }
     }
 
     private init(_ title: String, _ kind: Kind, symbol: String? = nil, id: String? = nil) { self.id = id ?? title; self.title = title; self.kind = kind; self.symbol = symbol }
@@ -211,4 +212,58 @@ public struct KeyShortcut: Hashable, Codable, Sendable {
     public var text: String {
         [(1 << 18, "⌃"), (1 << 19, "⌥"), (1 << 17, "⇧"), (1 << 20, "⌘")].filter { modifiers & UInt($0.0) != 0 }.map(\.1).joined() + name
     }
+}
+
+/// For an app that finds and changes its settings somewhere else as well, from the same list: Spotlight's launcher.
+public extension Setting {
+    var name: String { title }
+    var line: String? { detail }
+    var symbolName: String? { symbol }
+    var searchWords: [String] { words }
+    var isEnabled: Bool { enabled }
+
+    /// What stands at the row's end, in words.
+    var valueText: String? {
+        switch kind {
+        case .toggle(let on): on.wrappedValue ? "On" : "Off"
+        case .asked(let on, _): on ? "On" : "Off"
+        case .choice(let c): c.chosen().map { c.options[$0].title } ?? c.none
+        case .slider(let s): s.says(s.value.wrappedValue)
+        case .number(let n): n.value.wrappedValue.map { "\($0.formatted()) \(n.unit)" }
+        case .text(let w): w.kind == .secret ? nil : w.value.wrappedValue
+        case .shortcut(let k): k.wrappedValue?.text ?? "None"
+        case .list(let l): l.items.wrappedValue.count.formatted()
+        case .page(let v, _, _), .ownPage(let v, _): v
+        case .action(_, let v, _): v
+        case .status(let v, _): v
+        case .progress(let p, _): p.map { $0.formatted(.percent.precision(.fractionLength(0))) }
+        default: nil
+        }
+    }
+
+    /// What it is, for whoever draws it differently.
+    enum Handle {
+        case toggle(Binding<Bool>)
+        /// The options' names, which is chosen, and choosing one.
+        case choice([String], chosen: Int?, choose: (Int) -> Void)
+        case shortcut(Binding<KeyShortcut?>)
+        case action(asks: Question?, run: () async throws -> Void)
+        /// Only its page shows it: open that with `opens`.
+        case page
+    }
+    var handle: Handle {
+        switch kind {
+        case .toggle(let on): .toggle(on)
+        case .choice(let c): .choice(c.options.map(\.title), chosen: c.chosen(), choose: c.choose)
+        case .shortcut(let k): .shortcut(k)
+        case .action(_, _, let run): .action(asks: asks, run: run)
+        default: .page
+        }
+    }
+}
+
+public extension SettingGroup {
+    var name: String? { title }
+    var symbolName: String { symbol }
+    var all: [Setting] { settings }
 }

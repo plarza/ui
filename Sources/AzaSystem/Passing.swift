@@ -28,16 +28,17 @@ import SwiftUI
 }
 
 /// Where passing messages stand. `.azaUI` puts it on the app's root.
-struct PassingLayer: ViewModifier {
+package struct PassingLayer: ViewModifier {
+    package init() {}
     @State private var passing = Passing.shared
     @State private var down: CGFloat = 0
-    func body(content: Content) -> some View {
+    package func body(content: Content) -> some View {
         content.overlay(alignment: .bottom) {
             if let m = passing.message {
                 HStack(spacing: 12) {
                     if let s = m.symbol { Image(systemName: s).font(.system(.body, weight: .medium)).accessibilityHidden(true) }
                     Text(m.text).type(.detail).lineLimit(2)
-                    if let b = m.button { Button(b) { passing.act?(); passing.hide(); Haptic.tick.play() }.buttonStyle(.plain).font(.system(.subheadline, weight: .semibold)).foregroundStyle(Appearance.shared.tint).frame(minHeight: 44).contentShape(.rect) }
+                    if let b = m.button { Button(b) { passing.act?(); passing.hide(); Haptic.tick.play() }.buttonStyle(.plain).font(.system(.subheadline, weight: .semibold)).foregroundStyle(Appearance.shared.acting).frame(minHeight: 44).contentShape(.rect) }
                 }
                 .foregroundStyle(Color.ink).padding(.horizontal, 20).frame(minHeight: 48)
                 .background(Color.raised.opacity(0.875), in: .capsule).glassEffect(.regular.interactive(), in: .capsule)

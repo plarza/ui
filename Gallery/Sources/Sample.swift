@@ -23,6 +23,8 @@ struct SampleSettings: View {
     @State private var groups = "All messages"
     @State private var state: Setting.Tone = .todo
 
+    @State private var path = UserDefaults.standard.string(forKey: "open").map { $0.split(separator: ",").map(String.init) } ?? []
+
     var body: some View {
         SettingsPage(sync: SyncStatus(.done(.now.addingTimeInterval(-140)), waiting: 0, inAccount: 1_203_000_000, onDevice: 884_000_000)) {
             SettingGroup("Playback", symbol: "play.circle", value: quality) {
@@ -69,6 +71,7 @@ struct SampleSettings: View {
         }
         .about { Setting.link("What’s new", symbol: "sparkles", URL(string: "https://example.com")!) }
         .signsOut(unsent: { 3 }) {}
+        .opens($path)
     }
     private struct Refused: LocalizedError { let errorDescription: String? }
 }

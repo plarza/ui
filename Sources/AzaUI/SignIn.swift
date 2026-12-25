@@ -54,7 +54,7 @@ public struct SignInScreen: View {
             AsksAza { ask in
                 Button(action: ask) {
                     HStack(spacing: 10) {
-                        if account.asking { ProgressView().tint(appearance.onFill) } else { AzaLogo().fill(.foreground, style: FillStyle(eoFill: true)).frame(width: 26, height: 26) }
+                        AzaLogo().fill(.foreground, style: FillStyle(eoFill: true)).frame(width: 26, height: 26)
                         Text(account.asking ? "Waiting for aza" : "Sign in with aza")
                     }
                     .font(.title2.weight(.semibold)).frame(maxWidth: .infinity, minHeight: 50)

@@ -1,10 +1,10 @@
 import SwiftUI
 
 /// The aza mark: an @ around an "a", drawn to fit any square.
-nonisolated struct AzaLogo: Shape {
-    init() {}
+package nonisolated struct AzaLogo: Shape {
+    package init() {}
 
-    func path(in rect: CGRect) -> Path {
+    package func path(in rect: CGRect) -> Path {
         let side = min(rect.width, rect.height)
         let scale = side / 1000
         let origin = CGPoint(x: rect.midX - side / 2, y: rect.midY - side / 2)

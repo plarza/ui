@@ -1,9 +1,9 @@
 import SwiftUI
 
 /// The buttons there are. `main` is filled with the app's colour, one a screen; `quiet` is the other answer, the same
-/// shape; `red` takes something away; `small` stands in a row or under a notice.
+/// shape; `red` leads to something that takes away, `danger` does it; `small` stands in a row or under a notice.
 public struct Press<Label: View>: View {
-    public enum Kind: Sendable { case main, quiet, red, small }
+    public enum Kind: Sendable { case main, quiet, red, danger, small }
     public enum Stage: Equatable, Sendable { case ready, working, done }
     let kind: Kind, stage: Stage, action: () -> Void, label: Label
     @Environment(\.isEnabled) private var enabled
@@ -17,7 +17,7 @@ public struct Press<Label: View>: View {
                 label.opacity(stage == .ready ? 1 : 0)
                 switch stage {
                 case .ready: EmptyView()
-                case .working: ProgressView().tint(ink).transition(.opacity)
+                case .working: Working(ink)
                 case .done: Image(systemName: "checkmark").font(.system(.title3, weight: .bold)).transition(.appear)
                 }
             }
@@ -33,8 +33,8 @@ public struct Press<Label: View>: View {
         .motion(.quick, value: stage).motion(.quick, value: enabled).accessibilityValue(stage == .working ? "Working" : stage == .done ? "Done" : "")
     }
 
-    private var ground: Color { switch kind { case .main: Appearance.shared.fill; case .quiet, .small: .card; case .red: .bad } }
-    private var ink: Color { switch kind { case .main: Appearance.shared.onFill; case .quiet, .small: .ink; case .red: .ground } }
+    private var ground: Color { switch kind { case .main: Appearance.shared.fill; case .quiet, .small, .red: .card; case .danger: .bad } }
+    private var ink: Color { switch kind { case .main: Appearance.shared.onFill; case .quiet, .small: .ink; case .red: .bad; case .danger: .ground } }
 
     private struct Pressing: ButtonStyle {
         let ground: Color
@@ -54,8 +54,10 @@ public struct Notice: View {
     public init(_ title: String, _ text: String? = nil, tone: Tone = .quiet, action: (() -> Void)? = nil) { self.title = title; self.text = text; self.tone = tone; self.action = action }
     public var body: some View {
         let colour: Color = switch tone { case .quiet: .quiet; case .warn: .warn; case .bad: .bad }
-        let card = Card { Row(title, detail: text, symbol: nil, picture: nil, colour: tone == .quiet ? .ink : colour) { if action != nil { Onward() } }
-            .background(alignment: .leading) { if tone != .quiet { colour.frame(width: 4) } } }
+        let card = Card { HStack(spacing: 0) {
+            Image(systemName: tone == .quiet ? "info.circle" : "exclamationmark.triangle.fill").font(.system(.body, weight: .medium)).foregroundStyle(colour).frame(width: Measure.symbol).padding(.leading, Measure.inset).accessibilityHidden(true)
+            Row(title, detail: text) { if action != nil { Onward() } }.padding(.leading, -4)
+        } }
         if let action { Button(action: action) { card }.buttonStyle(CardPress()) } else { card }
     }
 }
@@ -90,12 +92,13 @@ public struct Field: View {
     public init(_ title: String, text: Binding<String>, prompt: String = "", secret: Bool = false, wrong: String? = nil) { self.title = title; _text = text; self.prompt = prompt; self.secret = secret; self.wrong = wrong }
     public var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).type(.note).foregroundStyle(wrong == nil ? Color.quiet : .bad)
-                Group { if secret { SecureField(title, text: $text, prompt: Text(prompt).foregroundStyle(Color.faint)) } else { TextField(title, text: $text, prompt: Text(prompt).foregroundStyle(Color.faint)) } }
+            VStack(alignment: .leading, spacing: 6) {
+                Text(title).type(.body).foregroundStyle(Color.ink)
+                Group { if secret { SecureField(title, text: $text, prompt: Text(prompt).foregroundStyle(Color.quiet)) } else { TextField(title, text: $text, prompt: Text(prompt).foregroundStyle(Color.quiet)) } }
                     .textFieldStyle(.plain).labelsHidden().type(.body).foregroundStyle(Color.ink).tint(Appearance.shared.tint).focused($typing)
+                    .padding(.horizontal, 14).padding(.vertical, 6).frame(maxWidth: .infinity, minHeight: Measure.token, alignment: .leading).background(Color.raised, in: .rect(cornerRadius: Measure.token / 2, style: .continuous))
             }
-            .padding(.horizontal, Measure.inset).padding(.vertical, 9).frame(maxWidth: .infinity, minHeight: Measure.row, alignment: .leading).contentShape(.rect).onTapGesture { typing = true }
+            .padding(.horizontal, Measure.inset).padding(.vertical, 12).frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect).onTapGesture { typing = true }
             if let wrong { Wrong(wrong) }
         }
         .motion(.quick, value: wrong)

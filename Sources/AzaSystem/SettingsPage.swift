@@ -2,7 +2,7 @@ import SwiftUI
 import UserNotifications
 
 /// Where in the settings: the names of the pages that lead there.
-struct SettingsStep: Hashable { let path: [String] }
+package struct SettingsStep: Hashable { package let path: [String]; package init(path: [String]) { self.path = path } }
 
 /// Every app's settings. The app says what it has; the order, the look, the movement and the words are the same everywhere:
 /// account, the app's groups, Appearance, Notifications, Sync and storage, About, Sign out.
@@ -17,14 +17,16 @@ public struct SettingsPage: View {
     @State private var query = ""
     @State private var at: String?
     @State private var chosen: String?
+    /// The groups stand beside the page.
+    @State private var beside = false
     /// Whether the app may notify.
     @State private var allowed: Bool?
     @Environment(\.scenePhase) private var phase
     @Environment(\.isPresented) private var presented
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.azaApp) private var app
     /// None in an app that has no account at all.
-    @Environment(Account.self) private var account: Account?
+    @Environment(\.accountSlot) private var account
+    private var app: String { account?.app ?? Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as? String ?? "" }
 
     /// - Parameter sync: how the data stands with the account; nil if the app keeps nothing there.
     public init(sync: SyncStatus? = nil, @SettingsBuilder groups: @escaping () -> [SettingGroup]) { self.sync = sync; own = groups }
@@ -80,7 +82,7 @@ public struct SettingsPage: View {
         return out
     }
 
-    private var signedIn: Bool { account?.profile != nil && account?.profile?.isSample == false }
+    private var signedIn: Bool { account?.syncs == true }
     /// One short fact for the first page: the size when all is well, else what isn't. Never cut.
     private var stands: String? {
         guard let sync, signedIn else { return nil }
@@ -111,14 +113,37 @@ public struct SettingsPage: View {
 
     public var body: some View {
         GeometryReader { room in
-            if room.size.width >= Self.wide { split } else { NavigationStack(path: $steps) { page(short).modifier(Bar(title: "Settings")).modifier(Close()).modifier(Pages(find: find)).modifier(Search(query: $query)) } }
+            let isWide = room.size.width >= Self.wide
+            Group {
+                #if os(macOS)
+                // A window's toolbar isn't always there: in Browser this is a page in a tab. So search, Back and the way
+                // between pages are its own.
+                HStack(spacing: 0) {
+                    if isWide { index.frame(width: 224).transition(.from(.leading)) }
+                    VStack(spacing: 0) {
+                        if !isWide { SearchField("Search settings", text: $query).padding(.horizontal, Measure.edge).padding(.vertical, 12).frame(maxWidth: Measure.page) }
+                        ZStack {
+                            if let step = steps.last { Pages.Inner(step: step, find: find, back: back).id(step).transition(.from(.trailing)) } else { page(groups).transition(.from(.leading)) }
+                        }
+                        .clipped()
+                    }
+                    .frame(maxWidth: .infinity)
+                }
+                #else
+                if isWide { split } else { NavigationStack(path: $steps) { page(short).modifier(TitleBar(title: "Settings")).modifier(Close()).modifier(Pages(find: find)).modifier(Search(query: $query)) } }
+                #endif
+            }
+            .onChange(of: isWide, initial: true) { beside = isWide }
         }
         .background((presented ? Color.sheet : .ground).ignoresSafeArea())
         .environment(\.settingsGround, presented ? .sheet : .ground).environment(\.settingsClose, presented ? { dismiss() } : nil)
+        .environment(\.settingsGo) { step in move(.move) { steps.append(step) } }
         .task(id: phase) { if notifications != nil { let s = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus; allowed = s == .authorized || s == .provisional } }
         .onChange(of: open?.wrappedValue, initial: true) {
-            guard let path = open?.wrappedValue, !path.isEmpty else { return }
-            // A group that is a row on a phone is a place to scroll to on a wide page.
+            guard var path = open?.wrappedValue, let first = path.first else { return }
+            // A group that is a row on a phone is a place to scroll to where every group is on the page.
+            let folded = !beside && short.contains { $0.settings.contains { $0.id == first } }
+            if !folded, let g = groups.first(where: { $0.title == first }) { chosen = g.id; at = g.id; path.removeFirst() }
             steps = path.indices.map { SettingsStep(path: Array(path[...$0])) }; open?.wrappedValue = []
         }
     }
@@ -150,14 +175,14 @@ public struct SettingsPage: View {
         let symbols = shown.allSatisfy { $0.settings.allSatisfy(\.hasSymbol) }
         if person != nil || account != nil { SettingsAccount(person: person).id("account").transition(.opacity) }
         ForEach(shown) { GroupView(group: $0, path: [], symbols: symbols).id($0.id) }.transition(.opacity)
-        if person != nil || account?.profile != nil { SignOut(app: app.name, symbol: symbols, unsent: unsent, question: question) { try await leave?(); if person == nil, account?.held == false { account?.signOut() } }.id("sign out").transition(.opacity) }
+        if person != nil || account?.known == true { SignOut(app: app, symbol: symbols, unsent: unsent, question: question) { try await leave?(); if person == nil { account?.leave() } }.id("sign out").transition(.opacity) }
     }
 
     private func find(_ path: [String]) -> Setting? {
         // A group that became a row has its own name; the index beside a wide page never makes one.
         if path == ["account"] {
             if let inner = accountPage ?? person?.page { return Setting.page("Account", inner) }
-            return Setting.page("Account") { AccountPage() }
+            return account.map { a in Setting.page("Account") { a.page() } }
         }
         var groups = groups + short, found: Setting?
         for name in path {
@@ -169,23 +194,26 @@ public struct SettingsPage: View {
 
     // MARK: Index and page, side by side
 
-    private var split: some View {
-        HStack(spacing: 0) {
+    private var index: some View {
+        ScrollView {
             VStack(alignment: .leading, spacing: Space.x2) {
                 SearchField("Search", text: $query).padding(.bottom, Space.x8)
                 ForEach(groups) { g in index(g.id, g.title ?? "", g.symbol) }
-                Spacer(minLength: 0)
             }
-            .padding(12).frame(width: 224)
-            NavigationStack(path: $steps) {
-                page(groups).modifier(Pages(find: find))
-                    #if os(macOS)
-                    .toolbar(removing: .title)
-                    #endif
-            }
-            .frame(maxWidth: .infinity)
+            .padding(12)
+        }
+        .scrollBounceBehavior(.basedOnSize)
+    }
+    private func back() { move(.move) { _ = steps.popLast() } }
+
+    #if os(iOS)
+    private var split: some View {
+        HStack(spacing: 0) {
+            index.frame(width: 264)
+            NavigationStack(path: $steps) { page(groups).navigationTitle("Settings").toolbarTitleDisplayMode(.inline).modifier(Close()).modifier(Pages(find: find)) }.frame(maxWidth: .infinity)
         }
     }
+    #endif
 
     private func index(_ id: String, _ title: String, _ symbol: String) -> some View {
         let on = steps.isEmpty ? (chosen ?? (at == "account" ? groups.first?.id : at) ?? groups.first?.id) == id : false
@@ -211,11 +239,13 @@ public struct SettingsPerson {
 
 private struct SettingsAccount: View {
     let person: SettingsPerson?
+    @Environment(\.accountSlot) private var slot
+    @Environment(\.settingsGo) private var go
     var body: some View {
         // The aza account's own card comes with the account itself.
         if let person {
-            NavigationLink(value: SettingsStep(path: ["account"])) { AccountChip(name: person.name, handle: person.detail, identity: nil, picture: person.picture) { if person.page != nil { Onward() } } }.buttonStyle(CardPress()).disabled(person.page == nil).accessibilityIdentifier("account")
-        } else { AccountRow(step: SettingsStep(path: ["account"])) }
+            Button { go(SettingsStep(path: ["account"])) } label: { PersonCard(name: person.name, line: person.detail) { if let p = person.picture { p.resizable().scaledToFill() } else { Avatar(name: person.name, id: person.id, size: 56) } } end: { if person.page != nil { Onward() } } }.buttonStyle(CardPress()).disabled(person.page == nil).accessibilityIdentifier("account")
+        } else if let slot { slot.card(SettingsStep(path: ["account"])) }
     }
 }
 
@@ -238,7 +268,7 @@ struct GroupView: View {
             VStack(spacing: Space.x8) {
                 ForEach(parts, id: \.first?.id) { part in
                     if part.count == 1, case .own(card: false, let view) = part[0].kind { view } else {
-                        Card { ForEach(part) { SettingRow(setting: $0, path: path, symbols: symbols).containerValue(\.lineInset, SettingRow.inset($0, symbols)) } }
+                        Card { ForEach(part) { s in SettingRow(setting: s, path: path, symbols: symbols).transformPreference(LineStart.self) { $0 = SettingRow.inset(s, symbols) } } }
                     }
                 }
             }
@@ -252,13 +282,15 @@ private struct Pages: ViewModifier {
     let find: ([String]) -> Setting?
     func body(content: Content) -> some View { content.navigationDestination(for: SettingsStep.self) { Inner(step: $0, find: find) } }
 
-    private struct Inner: View {
+    struct Inner: View {
         let step: SettingsStep, find: ([String]) -> Setting?
+        var back: (() -> Void)?
         @Environment(\.settingsGround) private var ground
         var body: some View {
             if let s = find(step.path) {
-                Group {
-                    if case .ownPage(_, let view) = s.kind { view() } else {
+                VStack(spacing: 0) {
+                    if let back { BackBar(title: s.title, back: back) }
+                    if case .ownPage(_, let view) = s.kind { view().frame(maxWidth: .infinity, maxHeight: .infinity) } else {
                         ScrollView {
                             VStack(spacing: Measure.gap) {
                                 switch s.kind {
@@ -284,6 +316,19 @@ private struct Pages: ViewModifier {
     }
 }
 
+/// Back and the page's name, on the page itself.
+private struct BackBar: View {
+    let title: String, back: () -> Void
+    var body: some View {
+        HStack(spacing: Space.x8) {
+            Button(action: back) { Image(systemName: "chevron.backward").font(.system(.body, weight: .semibold)).foregroundStyle(Color.ink).frame(width: 28, height: 28) }.buttonStyle(PressStyle(corner: Corner.small)).keyboardShortcut("[", modifiers: .command).accessibilityLabel("Back")
+            Text(title).type(.heading).foregroundStyle(Color.ink).accessibilityAddTraits(.isHeader)
+            Spacer()
+        }
+        .padding(.horizontal, Measure.edge - 8).padding(.vertical, 12).frame(maxWidth: Measure.page).frame(maxWidth: .infinity)
+    }
+}
+
 /// The one way out, on every page in the same place, so it never comes or goes.
 struct Close: ViewModifier {
     @Environment(\.settingsClose) private var close
@@ -296,7 +341,7 @@ struct Close: ViewModifier {
     }
 }
 
-private struct Bar: ViewModifier {
+private struct TitleBar: ViewModifier {
     let title: String
     func body(content: Content) -> some View {
         content.navigationTitle(title)
@@ -479,7 +524,41 @@ private struct PageEdges: ViewModifier {
     private func gradient(from: UnitPoint, to: UnitPoint) -> some View { LinearGradient(colors: [ground, ground.opacity(0)], startPoint: from, endPoint: to).frame(height: Space.x16) }
 }
 
-extension EnvironmentValues { @Entry var settingsGround = Color.ground; @Entry var settingSymbols = false; @Entry var settingsClose: (() -> Void)? }
+extension EnvironmentValues {
+    @Entry package var settingsGround = Color.ground
+    @Entry var settingSymbols = false
+    @Entry var settingsClose: (() -> Void)?
+    @Entry package var settingsGo: (SettingsStep) -> Void = { _ in }
+    /// The account, as whoever has one says it.
+    @Entry package var accountSlot: AccountSlot?
+}
+
+package struct AccountSlot {
+    let app: String, known: Bool, syncs: Bool, card: (SettingsStep) -> AnyView, page: () -> AnyView, leave: () -> Void
+    package init(app: String, known: Bool, syncs: Bool, card: @escaping (SettingsStep) -> AnyView, page: @escaping () -> AnyView, leave: @escaping () -> Void) { self.app = app; self.known = known; self.syncs = syncs; self.card = card; self.page = page; self.leave = leave }
+}
+
+/// Who it is: picture, name, a line, over the pressed mark. The account's card and a person's are this one.
+package struct PersonCard<Picture: View, End: View>: View {
+    let name: String, line: String?, picture: Picture, end: End
+    @Environment(\.dynamicTypeSize) private var text
+    package init(name: String, line: String?, @ViewBuilder picture: () -> Picture, @ViewBuilder end: () -> End) { self.name = name; self.line = line; self.picture = picture(); self.end = end() }
+    package var body: some View {
+        let shape = RoundedRectangle(cornerRadius: Measure.card, style: .continuous), large = text.isAccessibilitySize
+        HStack(spacing: 14) {
+            picture.frame(width: 56, height: 56).clipShape(.circle).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(name).font(.system(.title3, weight: .bold)).foregroundStyle(Color.ink).lineLimit(large ? 2 : 1).minimumScaleFactor(0.75)
+                if let line { Text(line).type(.detail).foregroundStyle(Color.quiet).lineLimit(large ? 3 : 1).minimumScaleFactor(0.875).truncationMode(.middle).contentTransition(.opacity) }
+            }
+            Spacer(minLength: 8)
+            end
+        }
+        .padding(12).padding(.trailing, 4).frame(maxWidth: .infinity, minHeight: 80, alignment: .leading)
+        .background(alignment: .trailing) { EngravedMark().frame(width: 104, height: 104).padding(.trailing, 28) }
+        .background(Color.card).clipShape(shape).contentShape(shape)
+    }
+}
 
 extension Setting {
     /// Its own drawing and the pictures have no name to stand before.

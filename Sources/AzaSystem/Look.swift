@@ -100,6 +100,8 @@ public enum Measure {
     public static let card = own(Measures.card), gap = own(Measures.gap)
     /// A value in its capsule.
     public static let token = own(Measures.token)
+
+
     /// Lines longer than this are hard to follow.
     public static let page = own(Measures.page)
 }
@@ -113,8 +115,8 @@ public struct Card<Content: View>: View {
         Group(subviews: content) { rows in
             VStack(spacing: 0) {
                 ForEach(rows) { row in
-                    row.overlay(alignment: .topTrailing) {
-                        if row.id != rows.first?.id { Hairline().padding(.leading, row.containerValues.lineInset).padding(.trailing, Measure.inset) }
+                    row.overlayPreferenceValue(LineStart.self, alignment: .topTrailing) { start in
+                        if row.id != rows.first?.id { Hairline().padding(.leading, start ?? Measure.inset).padding(.trailing, Measure.inset).allowsHitTesting(false) }
                     }
                 }
             }
@@ -124,7 +126,11 @@ public struct Card<Content: View>: View {
     }
 }
 
-extension ContainerValues { @Entry var lineInset: CGFloat = Measure.inset }
+/// Where the line over a row starts: under its name. A row says it, through whatever is wrapped round it.
+package struct LineStart: PreferenceKey {
+    package static let defaultValue: CGFloat? = nil
+    package static func reduce(value: inout CGFloat?, nextValue: () -> CGFloat?) { value = value ?? nextValue() }
+}
 
 public struct Hairline: View {
     @Environment(\.displayScale) private var scale

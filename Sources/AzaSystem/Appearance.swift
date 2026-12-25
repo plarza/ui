@@ -23,7 +23,7 @@ import SwiftUI
     /// Six hex digits. `standard` is black on light and white on dark.
     public var accent: String { didSet { if accent != oldValue { defaults.set(accent, forKey: "accent") } } }
     public static let standard = "FFFFFF"
-    private(set) var own = standard
+    package private(set) var own = standard
     var themes: (light: SystemPalette, dark: SystemPalette)?
     public static let presets = Accents.all.map(\.hex)
 
@@ -35,7 +35,7 @@ import SwiftUI
     }
 
     /// The app's own accent, until one is picked.
-    func start(accent: String) {
+    package func start(accent: String) {
         own = accent
         defaults.register(defaults: ["accent": accent])
         self.accent = defaults.string(forKey: "accent") ?? accent
@@ -50,7 +50,7 @@ import SwiftUI
     /// For a large fill, as it was picked. `onFill` is what reads on it.
     public var fill: Color { accent == Self.standard ? .primary : Color(RGBA(hex: accent) ?? .black) }
     public var onFill: Color { accent == Self.standard ? ground : Color((RGBA(hex: accent) ?? .black).label) }
-    var ground: Color {
+    package var ground: Color {
         #if os(macOS)
         Color(nsColor: .windowBackgroundColor)
         #else

@@ -15,6 +15,9 @@ import SwiftUI
                 default: Front()
                 }
             }
+            #if os(macOS)
+            .modifier(SelfShot())
+            #endif
             .azaUI(AzaApp(name: "Gallery", appID: "gallery.example"), accent: UserDefaults.standard.string(forKey: "own") ?? "A5F23C")
         }
     }

@@ -36,6 +36,7 @@ public struct Row<End: View>: View {
             }
         }
         .padding(.horizontal, Measure.inset).padding(.vertical, 10).frame(minHeight: Measure.row).contentShape(.rect)
+        .preference(key: LineStart.self, value: Self.line(symbol: symbol != nil || picture != nil))
     }
 
     private var icon: some View { RowIcon(symbol: symbol, picture: picture, colour: colour) }
@@ -126,13 +127,25 @@ public struct Value: View {
 }
 
 /// Something is under way. It takes the place of what was there and moves nothing.
-public struct Working: View { public init() {}; public var body: some View { ProgressView().controlSize(.small).tint(Color.quiet).transition(.appear) } }
+/// Three dots, one after another taking the light. Only for what he started; waiting for a person is said in words.
+public struct Working: View {
+    let colour: Color
+    public init(_ colour: Color = .quiet) { self.colour = colour }
+    public var body: some View {
+        Group {
+            if Motion.reduced { dots(1) } else { PhaseAnimator([0, 1, 2]) { dots($0) } animation: { _ in .linear(duration: Springs.quick.duration) } }
+        }
+        .frame(minWidth: 24, minHeight: 12).transition(.appear).accessibilityLabel("Working")
+    }
+    private func dots(_ lit: Int) -> some View { HStack(spacing: 4) { ForEach(0..<3) { i in Circle().fill(colour).frame(width: 5, height: 5).opacity(i == lit ? 1 : 0.3125) } } }
+}
 
 /// One setting, drawn.
 struct SettingRow: View {
     let setting: Setting, path: [String]
     init(setting: Setting, path: [String], symbols: Bool) { self.path = path; self.setting = symbols ? setting : setting.symbol(nil) }
     @Environment(\.sought) private var sought
+    @Environment(\.settingsGo) private var go
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -186,7 +199,7 @@ struct SettingRow: View {
         case .list(let l): ListRows(list: l)
         case .picture(let p): PictureRow(setting: setting, picture: p)
         case .page(let value, _, _), .ownPage(let value, _):
-            NavigationLink(value: SettingsStep(path: path + [setting.id])) { OnwardRow(setting: setting, value: value) }.buttonStyle(PressStyle())
+            Button { go(SettingsStep(path: path + [setting.id])) } label: { OnwardRow(setting: setting, value: value) }.buttonStyle(PressStyle())
         case .link(let url):
             Link(destination: url) { row { Image(systemName: "arrow.up.forward").font(.system(.footnote, weight: .semibold)).foregroundStyle(Color.faint) } }.buttonStyle(PressStyle())
         case .action(let red, let value, let run): ActionRow(setting: setting, red: red, value: value, run: run)
@@ -194,8 +207,8 @@ struct SettingRow: View {
         case .copy(let text): CopyRow(setting: setting, text: text)
         case .progress(let done, let note):
             led { VStack(alignment: .leading, spacing: 6) {
-                HStack { Marked(setting.title, sought).type(.body).foregroundStyle(Color.ink); Spacer(); if let done { Value(done.formatted(.percent.precision(.fractionLength(0)))) } }
-                ProgressView(value: done).progressViewStyle(.linear).tint(Appearance.shared.tint).motion(.move, value: done)
+                HStack { Marked(setting.title, sought).type(.body).foregroundStyle(Color.ink); Spacer(); if let done { Value(done.formatted(.percent.precision(.fractionLength(0)))) } else { Working() } }
+                if let done { Bar(done) }
                 if let note { Text(note).type(.note).foregroundStyle(Color.quiet).monospacedDigit() }
             }
             .padding(.horizontal, Measure.inset).padding(.vertical, 12).accessibilityElement(children: .combine) }
@@ -209,7 +222,8 @@ public struct Wrong: View {
     let text: String
     public init(_ text: String) { self.text = text }
     public var body: some View {
-        Text(text).type(.detail).foregroundStyle(Color.bad).fixedSize(horizontal: false, vertical: true)
+        // With a sign of its own: in a pink app red alone could be anything.
+        (Text(Image(systemName: "exclamationmark.circle.fill")) + Text(" ") + Text(text)).type(.detail).foregroundStyle(Color.bad).fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, Measure.inset).padding(.bottom, 12).transition(.unfold)
     }
 }
@@ -268,6 +282,7 @@ private struct AskedRow: View {
 private struct ChoiceRow: View {
     let setting: Setting, choice: Setting.Choice, path: [String]
     @Environment(\.dynamicTypeSize) private var text
+    @Environment(\.settingsGo) private var go
     @State private var place = CGRect.zero
 
     private var style: Setting.ChoiceStyle {
@@ -302,7 +317,7 @@ private struct ChoiceRow: View {
                 .accessibilityLabel(setting.title).accessibilityValue(title)
             }
         case .page:
-            NavigationLink(value: SettingsStep(path: path + [setting.id])) {
+            Button { go(SettingsStep(path: path + [setting.id])) } label: {
                 OnwardRow(setting: setting, value: title)
             }
             .buttonStyle(PressStyle())
@@ -346,7 +361,7 @@ struct ChoicePage: View {
                             .buttonStyle(PressStyle()).accessibilityLabel("Preview \(o.title)")
                     }
                 }
-                .containerValue(\.lineInset, Row<EmptyView>.line(symbol: o.symbol != nil || o.picture != nil))
+                .transformPreference(LineStart.self) { $0 = Row<EmptyView>.line(symbol: o.symbol != nil || o.picture != nil) }
             }
         }
     }
@@ -493,7 +508,7 @@ private struct ListRows: View {
                 .asks(Binding { going == item } set: { if !$0 { going = nil } }, list.asks?(item)) { remove(item) }
             }
             if let hint = list.prompt, let pick = list.pick {
-                Button { Task { let new = await pick(); move(.move) { list.items.wrappedValue += new.filter { !list.items.wrappedValue.contains($0) } } } } label: { Row(hint, detail: nil, symbol: nil, picture: nil, colour: Appearance.shared.tint) { Image(systemName: "plus").font(.system(.body, weight: .semibold)).foregroundStyle(Appearance.shared.tint) } }.buttonStyle(PressStyle())
+                Button { Task { let new = await pick(); move(.move) { list.items.wrappedValue += new.filter { !list.items.wrappedValue.contains($0) } } } } label: { Row(hint, detail: nil, symbol: nil, picture: nil, colour: Appearance.shared.acting) { Image(systemName: "plus").font(.system(.body, weight: .semibold)).foregroundStyle(Appearance.shared.acting) } }.buttonStyle(PressStyle())
             } else if let hint = list.prompt { HStack(spacing: 12) {
                 TextField(hint, text: $adding, prompt: Text(hint).foregroundStyle(Color.quiet)).textFieldStyle(.plain).labelsHidden().type(.body).autocorrectionDisabled().focused($typing).onSubmit(add)
                     #if os(iOS)
@@ -536,12 +551,18 @@ private struct ColourRow: View {
                 ForEach(all, id: \.self) { swatch($0) }
                 if custom {
                     ColorPicker("Another colour", selection: Binding { Color(RGBA(hex: hex.wrappedValue) ?? .black) } set: { c in move(.quick) { hex.wrappedValue = c.hex } }, supportsOpacity: false)
-                        .labelsHidden().frame(width: 40, height: 40).overlay { if !all.contains(hex.wrappedValue) { mark } }
+                        .labelsHidden()
+                        #if os(macOS)
+                        // The Mac's well is a long capsule: under a round one like the others it still opens the colours.
+                        .opacity(0.015625).frame(width: 40, height: 40).clipped()
+                        .background { Circle().strokeBorder(AngularGradient(colors: [.red, .yellow, .green, .cyan, .blue, .purple, .red], center: .center), lineWidth: 4).background { Circle().fill(all.contains(hex.wrappedValue) ? Color.raised : Color(RGBA(hex: hex.wrappedValue) ?? .black)).padding(5) }.padding(6).allowsHitTesting(false) }
+                        #endif
+                        .frame(width: 40, height: 40).overlay { if !all.contains(hex.wrappedValue) { mark } }
                 }
             }
             .padding(.horizontal, -6)
         }
-        .padding(.horizontal, Measure.inset).padding(.vertical, 12)
+        .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, Measure.inset).padding(.vertical, 12)
         .accessibilityElement(children: .contain).accessibilityLabel(title)
     }
 
@@ -604,7 +625,7 @@ private struct PictureRow: View {
                 Button { opens = true } label: { label }.buttonStyle(PressStyle()).fileImporter(isPresented: $opens, allowedContentTypes: [.image]) { if case .success(let url) = $0 { take(url) } }
                 #endif
             }
-            if !picture.standard { Button { move(.quick) { picture.reset() }; Haptic.tick.play() } label: { Row("Use the standard one", detail: nil, symbol: nil, picture: nil, colour: Appearance.shared.tint) {} }.buttonStyle(PressStyle()).overlay(alignment: .top) { Hairline().padding(.horizontal, Measure.inset) }.transition(.unfold) }
+            if !picture.standard { Button { move(.quick) { picture.reset() }; Haptic.tick.play() } label: { Row("Use the standard one", detail: nil, symbol: nil, picture: nil, colour: Appearance.shared.acting) {} }.buttonStyle(PressStyle()).overlay(alignment: .top) { Hairline().padding(.horizontal, Measure.inset) }.transition(.unfold) }
             if let wrong { Wrong(wrong) }
         }
         .background { if over { Color.pressed } }.motion(.touch, value: over).motion(.quick, value: wrong).motion(.move, value: picture.standard)
@@ -673,8 +694,8 @@ private struct ActionRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Button { if setting.asks != nil { asks = true } else { go() } } label: {
-                // In the app's colour, as far as it reads: this one does something.
-                Row(setting.title, detail: setting.detail, symbol: setting.symbol, picture: setting.picture, colour: red ? .bad : Appearance.shared.tint) {
+                // In the app's colour, unless that could be taken for red: this one does something.
+                Row(setting.title, detail: setting.detail, symbol: setting.symbol, picture: setting.picture, colour: red ? .bad : Appearance.shared.acting) {
                     ZStack(alignment: .trailing) {
                         if working { Working() } else if done { Image(systemName: "checkmark").font(.system(.body, weight: .bold)).foregroundStyle(Color.good).transition(.appear) } else if let value { Value(value).transition(.opacity) }
                     }
@@ -697,14 +718,48 @@ private struct ActionRow: View {
     }
 }
 
+/// One shape for every question: at the bottom, near his thumb, the whole width, one sentence, the button and a way out.
+private struct Asks: ViewModifier {
+    @Binding var shown: Bool
+    let question: Setting.Question?, yes: () -> Void
+    @State private var tall: CGFloat = 240
+
+    func body(content: Content) -> some View {
+        content.sheet(isPresented: $shown) {
+            VStack(spacing: Space.x8) {
+                Text(question?.title ?? "").type(.heading).foregroundStyle(Color.ink).accessibilityAddTraits(.isHeader)
+                if let m = question?.message { Text(m).type(.detail).foregroundStyle(Color.quiet) }
+                VStack(spacing: Space.x8) {
+                    Press(question?.yes ?? "Yes", question?.red == false ? .main : .danger) { shown = false; yes() }.accessibilityIdentifier("yes")
+                    Press("Cancel", .quiet) { shown = false }.accessibilityIdentifier("cancel")
+                }
+                .padding(.top, Space.x16)
+            }
+            .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, Measure.edge).padding(.top, 28).padding(.bottom, Space.x16)
+            #if os(macOS)
+            .frame(width: 320)
+            #else
+            .frame(maxWidth: .infinity).onGeometryChange(for: CGFloat.self) { $0.size.height } action: { tall = $0 }
+            .presentationDetents([.height(tall)]).presentationDragIndicator(.hidden).presentationBackground(Color.sheet)
+            #endif
+        }
+    }
+}
+
+/// How far, as a line in the app's colour.
+public struct Bar: View {
+    let done: Double
+    public init(_ done: Double) { self.done = done }
+    public var body: some View {
+        GeometryReader { g in Capsule().fill(Color.pressed).overlay(alignment: .leading) { Capsule().fill(Appearance.shared.tint).frame(width: max(g.size.height, g.size.width * min(max(done, 0), 1))) } }
+            .frame(height: 4).motion(.move, value: done).accessibilityElement().accessibilityValue(done.formatted(.percent.precision(.fractionLength(0))))
+    }
+}
+
 public extension View {
     /// The question before something that can't be undone, at the row that asks it.
-    func asks(_ shown: Binding<Bool>, _ q: Setting.Question?, yes: @escaping () -> Void) -> some View {
-        confirmationDialog(q?.title ?? "", isPresented: shown, titleVisibility: .visible) {
-            Button(q?.yes ?? "Yes", role: .destructive, action: yes)
-            Button("Cancel", role: .cancel) {}
-        } message: { if let m = q?.message { Text(m) } }
-    }
+    func asks(_ shown: Binding<Bool>, _ q: Setting.Question?, yes: @escaping () -> Void) -> some View { modifier(Asks(shown: shown, question: q, yes: yes)) }
 }
 
 #if os(macOS)
@@ -752,8 +807,35 @@ private struct CopyRow: View {
 }
 
 extension Appearance {
+    /// For the name of an action. A pink or red app's would be taken for an error or for something that deletes: there it's ink.
+    var acting: Color {
+        guard let c = RGBA(hex: accent), accent != Self.standard else { return .ink }
+        let top = max(c.red, c.green, c.blue), low = min(c.red, c.green, c.blue)
+        guard top - low > 0.25, top == c.red else { return tint }
+        let hue = (c.green - c.blue) / (top - low) * 60
+        return hue > -45 && hue < 25 ? .ink : tint
+    }
     /// For a switch or a slider: its thumb is white, so white can't be the track.
     var switched: Color { accent == Self.standard ? Color(light: RGBA(0x1D1D1FFF), dark: RGBA(0x7C7C86FF)) : fill }
     static func swatch(_ hex: String) -> Color { hex == standard ? Color(light: .black, dark: .white) : Color(RGBA(hex: hex) ?? .black) }
     static func name(_ hex: String) -> String { Accents.all.first { $0.hex == hex }?.name ?? "Colour \(hex)" }
+}
+
+/// A card that is one button: it darkens as rows do.
+public struct CardPress: ButtonStyle {
+    public init() {}
+    public func makeBody(configuration: Configuration) -> some View {
+        configuration.label.overlay { RoundedRectangle(cornerRadius: Measure.card, style: .continuous).fill(Color.pressed).opacity(configuration.isPressed ? 1 : 0).allowsHitTesting(false) }
+            .animation(configuration.isPressed ? nil : Motion.quick.animation, value: configuration.isPressed)
+    }
+}
+
+package enum Clipboard {
+    package static func copy(_ text: String) {
+        #if os(macOS)
+        NSPasteboard.general.clearContents(); NSPasteboard.general.setString(text, forType: .string)
+        #else
+        UIPasteboard.general.string = text
+        #endif
+    }
 }

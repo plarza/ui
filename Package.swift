@@ -21,6 +21,8 @@ let package = Package(
     platforms: [.iOS(.v27), .macOS(.v27)],
     products: [
         .library(name: "AzaUI", targets: ["AzaUI"]),
+        // The system without an account, and so without the protocol's library: for an app that has neither, Spotlight.
+        .library(name: "AzaSystem", targets: ["AzaSystem"]),
         // Its own product: it brings RealityKit and Core Motion, which every app linking it loads at launch.
         .library(name: "AzaChrome", targets: ["AzaChrome"]),
         .library(name: "UITestSupport", targets: ["UITestSupport"]),
@@ -36,7 +38,8 @@ let package = Package(
             name: "CoreTests", dependencies: ["AzaTokens", "AzaAccount", .product(name: "AzaKit", package: protocolIdentity)],
             path: "tests/CoreTests"
         ),
-        .target(name: "AzaUI", dependencies: ["AzaTokens", "AzaAccount"], swiftSettings: settings),
+        .target(name: "AzaSystem", dependencies: ["AzaTokens"], swiftSettings: settings),
+        .target(name: "AzaUI", dependencies: ["AzaTokens", "AzaAccount", "AzaSystem"], swiftSettings: settings),
         .testTarget(name: "UITests", dependencies: ["AzaUI"], path: "tests/UITests", swiftSettings: settings),
         .target(
             name: "AzaChrome",

@@ -1,11 +1,10 @@
 @_exported import AzaAccount
+@_exported import AzaSystem
 @_exported import AzaTokens
 import SwiftUI
 
 extension EnvironmentValues {
     @Entry var azaApp = AzaApp(name: "", appID: nil)
-    /// Where the settings grow out of and go back into.
-    @Entry var azaDoor: Namespace.ID?
 }
 
 public extension View {
@@ -23,9 +22,15 @@ private struct Root: ViewModifier {
     @Environment(\.scenePhase) private var phase
     @Namespace private var door
 
+    /// What the settings show of the account. The system itself knows none.
+    private var slot: AccountSlot {
+        AccountSlot(app: app.name, known: account.profile != nil, syncs: account.profile.map { !$0.isSample } ?? false,
+                    card: { step in AnyView(AccountRow(step: step)) }, page: { AnyView(AccountPage()) }, leave: { if !account.held { account.signOut() } })
+    }
+
     func body(content: Content) -> some View {
         content
-            .environment(\.azaDoor, door)
+            .environment(\.azaDoor, door).environment(\.accountSlot, slot)
             .tint(appearance.tint)
             .environment(\.accent, Appearance.shared.fill).environment(\.onAccent, Appearance.shared.onFill).environment(account).environment(\.azaApp, app)
             .task { appearance.start(accent: own); await account.configure(app) }

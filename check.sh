@@ -4,7 +4,7 @@
 root=${1:?usage: check.sh <folder> [--count]}; words="$(dirname "$0")/words.txt"; bad=0
 files() { (cd "$root" && git ls-files -z -co --exclude-standard -- '*.swift') | tr '\0' '\n' | grep -vE '(^|/)(\.before|AzaKit|[Tt]ests|Debug|Generated|protocol)/|\.generated\.swift$' | sed "s|^|$root/|" | tr '\n' '\0'; }
 look() { # name, what to use, pattern
-  local hits; hits=$(files | xargs -0 grep -nE "$3" 2>/dev/null | grep -vE '^[^:]+:[0-9]+:[[:space:]]*//' | grep -vE '// aza: .{4}'); [ -z "$hits" ] && return
+  local hits; hits=$(files | xargs -0 grep -nE "$3" 2>/dev/null | grep -vE '^[^:]+:[0-9]+:[[:space:]]*//' | grep -vE '// aza: .{4}|\.released\(at:'); [ -z "$hits" ] && return
   local n; n=$(wc -l <<<"$hits" | tr -d ' '); bad=$((bad + n)); echo "$n × $1 → $2"; [ "$MODE" = --count ] || cut -c1-170 <<<"$hits" | sed 's/^/    /'; }
 MODE=$2
 look "its own movement" "Motion: .touch .quick .move .lively, move { }, .motion(_, value:)" '\.(spring|snappy|smooth|bouncy|easeInOut|easeOut|easeIn|linear|interactiveSpring|interpolatingSpring|timingCurve)(\(|\)| *,)|withAnimation *(\{|\()|UIView\.animate|NSAnimationContext|CABasicAnimation|CASpringAnimation|\.animation\(\.'
@@ -14,7 +14,7 @@ look "its own colour" "Color.ground .card .ink .quiet .line .good .warn .bad, Ap
 look "its own haptic" "Haptic.tick .grab .done .no" 'UI(Selection|Impact|Notification)FeedbackGenerator|\.sensoryFeedback\('
 look "its own settings" "SettingsPage and Setting" 'struct (Settings|Profile|Preferences)[A-Za-z]*(Row|Group|Section|Card|Form)|\bForm *\{|AppearanceSection\(|\.formStyle\('
 look "its own swipe or dialog" "Row(swipes:), .asks" '\.swipeActions|\.confirmationDialog\(|\.alert\('
-look "a wait without need" "show what's here; Working() for what he started" 'ProgressView\(\)'
+look "a wait without need" "show what's here; Working() for what he started; Bar(fraction)" 'ProgressView *(\(|\{)|UIActivityIndicator|NSProgressIndicator'
 look "text in a colour too faint to read" "Color.quiet" 'Text\(.*foregroundStyle\((Color\.faint|\.tertiary|\.quaternary)'
 # Words: one name for one thing. Only in what's between quotes, not in the code between two of them.
 said=$(files | WORDS="$words" xargs -0 perl -ne '

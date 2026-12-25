@@ -1,36 +1,10 @@
 import SwiftUI
 
-/// A picture, or initials on a colour made from the ID, the same on the web.
-public struct Avatar: View {
-    let name: String, id: String, picture: URL?, size: CGFloat
-    public init(name: String, id: String, picture: URL? = nil, size: CGFloat = 44) { self.name = name; self.id = id; self.picture = picture; self.size = size }
-
-    public var body: some View {
-        AsyncImage(url: picture) { $0.resizable().scaledToFill() } placeholder: {
-            let ground = Self.colour(id)
-            Group {
-                // A phone number has no initials: the same figure Contacts draws.
-                if Self.initials(name).isEmpty { Image(systemName: "person.fill") } else { Text(Self.initials(name)) }
-            }
-            .font(.system(size: size * 0.4, weight: .semibold)).foregroundStyle(Color(ground.ink)).frame(width: size, height: size).background(Color(ground))
-        }
-        .frame(width: size, height: size).clipShape(.circle).accessibilityHidden(true)
-    }
-
-    private nonisolated static let colours: [UInt32] = [0xC2410CFF, 0xA16207FF, 0x15803DFF, 0x0F766EFF, 0x0369A1FF, 0x4F46E5FF, 0x9333EAFF, 0xBE185DFF]
-    /// FNV-1a over the ID's bytes; `web/avatar.ts` is the same function.
-    public nonisolated static func colour(_ id: String) -> RGBA { RGBA(colours[Int(id.utf8.reduce(UInt32(2_166_136_261)) { ($0 ^ UInt32($1)) &* 16_777_619 } % 8)]) }
-    nonisolated static func initials(_ name: String) -> String {
-        String(name.split { $0 == " " || $0 == "." || $0 == "_" }.filter { $0.first?.isLetter == true }.prefix(2).compactMap(\.first)).uppercased()
-    }
-}
-
 /// An aza account, the same card in every app and in the aza app: the picture, the name and the handle, beside the aza mark
 /// pressed into the card. Hold it to copy the account's ID. Signed out, asking and signed in are one height: nothing under
 /// it ever moves.
 public struct AccountChip<Trailing: View>: View {
     let name: String, handle: String?, identity: String?, face: Face, note: String?, trailing: Trailing
-    @Environment(\.dynamicTypeSize) private var textSize
     enum Face { case image(Image?), file(URL?), sample, mark }
 
     /// - Parameters:
@@ -46,24 +20,10 @@ public struct AccountChip<Trailing: View>: View {
     init(asks title: String, _ note: String, @ViewBuilder trailing: () -> Trailing) { name = title; handle = nil; identity = nil; face = .mark; self.note = note; self.trailing = trailing() }
 
     public var body: some View {
-        HStack(spacing: 14) {
-            picture.frame(width: 56, height: 56).clipShape(.circle).accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(name).font(.system(.title3, weight: .bold)).foregroundStyle(Color.ink).lineLimit(textSize.isAccessibilitySize ? 2 : 1)
-                // The ID only where there's no handle to know it by.
-                if let line = note ?? handle ?? identity.map({ shortID($0) }) { Text(line).lineLimit(textSize.isAccessibilitySize ? 3 : 1).minimumScaleFactor(0.75) }
-            }
-            .type(.detail).foregroundStyle(Color.quiet).contentTransition(.opacity)
-            Spacer(minLength: 8)
-            trailing
-        }
-        .padding(12).padding(.trailing, 4).frame(maxWidth: .infinity, minHeight: 80, alignment: .leading)
-        .background(alignment: .trailing) { EngravedMark().frame(width: 104, height: 104).padding(.trailing, 28) }
-        .background(Color.card).clipShape(shape).contentShape(shape)
-        .contextMenu { if let identity { Button("Copy account ID", systemImage: "square.on.square") { Clipboard.copy(identity) } } }
+        // The ID only where there's no handle to know it by.
+        PersonCard(name: name, line: note ?? handle ?? identity.map { shortID($0) }) { picture } end: { trailing }
+            .contextMenu { if let identity { Button("Copy account ID", systemImage: "square.on.square") { Clipboard.copy(identity) } } }
     }
-
-    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: Measure.card, style: .continuous) }
 
     @ViewBuilder private var picture: some View {
         switch face {
@@ -154,6 +114,7 @@ struct AccountPicture: View {
 /// The first card of the settings. Signed in, it opens the account's page; signed out, it signs in.
 public struct AccountRow: View {
     @Environment(Account.self) private var account
+    @Environment(\.settingsGo) private var go
     private var step: SettingsStep?
     public init() {}
     init(step: SettingsStep) { self.step = step }
@@ -163,7 +124,7 @@ public struct AccountRow: View {
             switch account.state {
             case .signedIn(let profile):
                 let card = AccountChip(profile) { HStack(spacing: 10) { if profile.isSample { PreviewLabel() }; Onward() } }
-                Group { if let step { NavigationLink(value: step) { card } } else { NavigationLink { AccountPage() } label: { card } } }.accessibilityIdentifier("account")
+                Group { if let step { Button { go(step) } label: { card } } else { NavigationLink { AccountPage() } label: { card } } }.accessibilityIdentifier("account")
             case .revoked(let was): signIn("Sign in again", "\(was.name) was signed out in the aza app")
             default: signIn("Sign in with aza", account.asking ? "Waiting for the aza app" : "Not signed in")
             }
@@ -176,17 +137,8 @@ public struct AccountRow: View {
 
     private func signIn(_ title: String, _ state: String) -> some View {
         AsksAza { ask in
-            Button(action: ask) { AccountChip(asks: title, state) { ZStack(alignment: .trailing) { if account.asking { Working() } else { Onward().transition(.opacity) } } } }.accessibilityIdentifier("signIn")
+            Button(action: ask) { AccountChip(asks: title, state) { Onward().opacity(account.asking ? 0 : 1) } }.accessibilityIdentifier("signIn")
         }
-    }
-}
-
-/// A card that is one button: it darkens as rows do.
-public struct CardPress: ButtonStyle {
-    public init() {}
-    public func makeBody(configuration: Configuration) -> some View {
-        configuration.label.overlay { RoundedRectangle(cornerRadius: Measure.card, style: .continuous).fill(Color.pressed).opacity(configuration.isPressed ? 1 : 0).allowsHitTesting(false) }
-            .animation(configuration.isPressed ? nil : Motion.quick.animation, value: configuration.isPressed)
     }
 }
 
@@ -236,16 +188,6 @@ struct AccountPage: View {
     }
 }
 
-enum Clipboard {
-    static func copy(_ text: String) {
-        #if os(macOS)
-        NSPasteboard.general.clearContents(); NSPasteboard.general.setString(text, forType: .string)
-        #else
-        UIPasteboard.general.string = text
-        #endif
-    }
-}
-
 /// Top right of the app's first screen, in every app: the way to the settings, which grow out of it. Signed in it's your
 /// picture; signed out a figure in ink. Never the app's colour: it's yours, not the app's.
 public struct ProfileButton: View {
@@ -253,12 +195,11 @@ public struct ProfileButton: View {
     @Environment(\.azaDoor) private var door
     /// Its own: an app with tabs has one on each, and the page grows out of the one he tapped.
     @State private var id = UUID().uuidString
-    @MainActor static var tapped = ""
     let size: CGFloat, action: () -> Void
     public init(size: CGFloat = 44, action: @escaping () -> Void) { self.size = size; self.action = action }
 
     public var body: some View {
-        let button = Button { Self.tapped = id; action() } label: {
+        let button = Button { Door.tapped = id; action() } label: {
             Group {
                 if let p = account.profile { AccountPicture(name: p.name, url: p.picture, sample: p.isSample, size: size) } else {
                     Image(systemName: "person.fill").font(.system(size: size * 0.42, weight: .medium)).foregroundStyle(Color.ink).frame(width: size, height: size).glassEffect(.regular.interactive(), in: .circle)
@@ -284,34 +225,6 @@ public struct ProfileItem: ToolbarContent {
     public var body: some ToolbarContent { ToolbarItem(placement: .primaryAction) { ProfileButton(action: action) }.sharedBackgroundVisibility(.hidden) }
 }
 
-public extension View {
-    /// The first page's name, large and level with his picture, shrinking into the bar as the page scrolls.
-    func firstPage(_ title: String) -> some View {
-        navigationTitle(title)
-            #if os(iOS)
-            .toolbarTitleDisplayMode(.inlineLarge)
-            #endif
-    }
-
-    /// The settings, growing out of the profile button and going back into it, at the finger's speed.
-    func settings(_ shown: Binding<Bool>, @ViewBuilder _ page: @escaping () -> some View) -> some View { modifier(SettingsSheet(shown: shown, page: page)) }
-}
-
-private struct SettingsSheet<Page: View>: ViewModifier {
-    @Binding var shown: Bool
-    let page: () -> Page
-    @Environment(\.azaDoor) private var door
-    func body(content: Content) -> some View {
-        content.sheet(isPresented: $shown) {
-            #if os(iOS)
-            if let door { page().navigationTransition(.zoom(sourceID: ProfileButton.tapped, in: door)) } else { page() }
-            #else
-            page().frame(minWidth: 480, idealWidth: 860, minHeight: 480, idealHeight: 640)
-            #endif
-        }
-    }
-}
-
 #if DEBUG
 /// The account's card in every state it has, for looking at them together.
 public struct AccountStates: View {
@@ -320,7 +233,7 @@ public struct AccountStates: View {
         let mira = Profile(name: "Mira Osei", handle: "mira.example", identity: "9557a8a81f0c44d2b7e19a3c5d6e7f80")
         VStack(spacing: Space.x8) {
             AccountChip(asks: "Sign in with aza", "Not signed in") { Onward() }
-            AccountChip(asks: "Sign in with aza", "Waiting for the aza app") { Working() }
+            AccountChip(asks: "Sign in with aza", "Waiting for the aza app") { Onward().opacity(0) }
             AccountChip(asks: "Sign in again", "Mira Osei was signed out in the aza app") { Onward() }
             AccountChip(mira) { Onward() }
             AccountChip(Profile(name: "Mira Osei", identity: mira.identity)) { Onward() }
