@@ -1,7 +1,7 @@
 # AzaUI's own screens, and the use-tests of the improved apps. `xcodegen` in this folder.
 name: Gallery
 options: { bundleIdPrefix: network.aza, deploymentTarget: { iOS: "27.0" }, createIntermediateGroups: true }
-packages: { AzaUI: { path: .. } }
+packages: { AzaUI: { path: .. }, protocol: { url: 'https://github.com/plarza/protocol', from: 0.4.0 } }
 settings:
   base: { SWIFT_VERSION: "6.0", SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor, CODE_SIGNING_ALLOWED: YES, CODE_SIGN_IDENTITY: "-", GENERATE_INFOPLIST_FILE: YES, MARKETING_VERSION: "1", CURRENT_PROJECT_VERSION: "1" }
 targets:
@@ -30,7 +30,17 @@ targets:
     sources: [Shots]
     dependencies: [{ target: Gallery }]
     settings: { PRODUCT_BUNDLE_IDENTIFIER: network.aza.ui.gallery.shots, TEST_TARGET_NAME: Gallery, SWIFT_VERSION: "5.0", SWIFT_DEFAULT_ACTOR_ISOLATION: nonisolated }
+  # The package's own tests inside an app: the simulator gives the Keychain only to an app. `scripts/test-signin.sh sim`.
+  Hosted:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [../Tests/CoreTests]
+    dependencies: [{ target: Gallery }, { package: AzaUI }, { package: protocol, product: AzaKit }]
+    settings: { PRODUCT_BUNDLE_IDENTIFIER: network.aza.ui.gallery.hosted, SWIFT_DEFAULT_ACTOR_ISOLATION: nonisolated }
 schemes:
+  Hosted:
+    build: { targets: { Gallery: all, Hosted: [test] } }
+    test: { targets: [Hosted] }
   GalleryMac:
     build: { targets: { GalleryMac: all } }
   Gallery:
