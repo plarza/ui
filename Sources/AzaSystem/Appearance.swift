@@ -30,7 +30,11 @@ import SwiftUI
     } }
     @ObservationIgnored private var landing: Task<Void, Never>?
     /// Six hex digits. `standard` is black on light and white on dark.
-    public var accent: String { didSet { if accent != oldValue { defaults.set(accent, forKey: "accent") } } }
+    public var accent: String { didSet {
+        guard accent != oldValue else { return }
+        // The app's own isn't a choice: it follows when the app gives another.
+        if accent == own { defaults.removeObject(forKey: "accent") } else { defaults.set(accent, forKey: "accent") }
+    } }
     public static let standard = "FFFFFF"
     package private(set) var own = standard
     var themes: (light: SystemPalette, dark: SystemPalette)?
@@ -40,13 +44,15 @@ import SwiftUI
     public init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         mode = defaults.string(forKey: "appearance").flatMap(Mode.init) ?? .system
-        accent = defaults.string(forKey: "accent") ?? Self.standard
+        let mine = defaults.string(forKey: "accent.own") ?? Self.standard
+        own = mine
+        accent = defaults.string(forKey: "accent") ?? mine
     }
 
-    /// The app's own accent, until one is picked.
+    /// The app's own accent, until one is picked. Given another later, one for dark say, the app follows it.
     package func start(accent: String) {
-        own = accent
-        defaults.register(defaults: ["accent": accent])
+        if own != accent { own = accent; defaults.set(accent, forKey: "accent.own") }
+        if defaults.string(forKey: "accent") == accent { defaults.removeObject(forKey: "accent") }
         self.accent = defaults.string(forKey: "accent") ?? accent
         apply()
     }

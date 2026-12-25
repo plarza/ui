@@ -13,6 +13,6 @@ private struct SystemRoot: ViewModifier {
     @Namespace private var door
     func body(content: Content) -> some View {
         content.environment(\.azaDoor, door).tint(appearance.tint).environment(\.accent, appearance.fill).environment(\.onAccent, appearance.onFill)
-            .modifier(PassingLayer()).task { appearance.start(accent: own) }
+            .modifier(PassingLayer()).task { appearance.start(accent: own) }.onChange(of: own) { appearance.start(accent: own) }
     }
 }

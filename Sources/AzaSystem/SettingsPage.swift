@@ -161,7 +161,7 @@ public struct SettingsPage: View {
     private static let wide: CGFloat = 640
     #else
     private static let top = Space.x8, indicators = ScrollIndicatorVisibility.automatic
-    private static let wide: CGFloat = 768
+    private static let wide: CGFloat = 640
     #endif
 
     private func page(_ shown: [SettingGroup]) -> some View {
@@ -170,11 +170,13 @@ public struct SettingsPage: View {
                     if query.isEmpty { everything(shown) } else { Found(groups: groups, query: query) }
                 }
                 .scrollTargetLayout()
-                .padding(.horizontal, Measure.edge).padding(.top, Self.top).padding(.bottom, Space.x64)
+                .padding(.horizontal, Measure.edge).padding(.bottom, Space.x64)
                 // Beside its index, not adrift in a wide window.
                 .frame(maxWidth: Measure.page).frame(maxWidth: .infinity, alignment: beside ? .leading : .center)
                 .motion(.quick, value: query.isEmpty)
             }
+            // A margin, not padding: a group jumped to stops as far below the edge as the first one.
+            .contentMargins(.top, Self.top, for: .scrollContent)
             .scrollPosition(id: $at, anchor: .top).scrollIndicators(Self.indicators)
             .pageEdges(search: true)
             .scrollDismissesKeyboard(.interactively)

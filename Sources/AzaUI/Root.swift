@@ -34,6 +34,7 @@ private struct Root: ViewModifier {
             .tint(appearance.tint)
             .environment(\.accent, Appearance.shared.fill).environment(\.onAccent, Appearance.shared.onFill).environment(account).environment(\.azaApp, app)
             .task { appearance.start(accent: own); await account.configure(app) }
+            .onChange(of: own) { appearance.start(accent: own) }
             // Before the first unlock the Keychain can't be read: look again when the app is in front.
             // And back from the aza app: a new name, picture or sign-out shows without a tap.
             .onChange(of: phase) { if phase == .active { Task { if account.state == .unknown { await account.configure(app) } else { await account.refresh() } } } }

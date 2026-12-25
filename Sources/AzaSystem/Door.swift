@@ -28,10 +28,17 @@ private struct SettingsSheet<Page: View>: ViewModifier {
     func body(content: Content) -> some View {
         content.sheet(isPresented: $shown) {
             #if os(iOS)
-            if let door { page().shaded().navigationTransition(.zoom(sourceID: Door.tapped, in: door)) } else { page().shaded() }
+            // On an iPad as wide as the index and a page beside it.
+            if let door { page().shaded().presentationSizing(Roomy()).navigationTransition(.zoom(sourceID: Door.tapped, in: door)) } else { page().shaded().presentationSizing(Roomy()) }
             #else
             page().frame(minWidth: 480, idealWidth: 860, minHeight: 480, idealHeight: 640)
             #endif
         }
     }
 }
+
+#if os(iOS)
+private struct Roomy: PresentationSizing {
+    func proposedSize(for root: PresentationSizingRoot, context: PresentationSizingContext) -> ProposedViewSize { ProposedViewSize(width: 768, height: 960) }
+}
+#endif

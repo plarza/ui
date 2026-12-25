@@ -801,6 +801,8 @@ private struct Asks: ViewModifier {
             #if os(macOS)
             .padding(.bottom, Space.x16).frame(width: 320)
             #else
+            // An iPad has no bar below that keeps the last button off the edge.
+            .padding(.bottom, UIDevice.current.userInterfaceIdiom == .pad ? Space.x16 : 0)
             .frame(maxWidth: .infinity).onGeometryChange(for: CGFloat.self) { $0.size.height } action: { tall = $0 }
             .presentationDetents([.height(tall)]).presentationDragIndicator(.hidden).presentationBackground(Color.sheet)
             #endif

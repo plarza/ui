@@ -16,7 +16,7 @@ private struct Shade: UIViewControllerRepresentable {
         private static let depth: CGFloat = 0.2
         private let shade = UIView()
         private var link: CADisplayLink?
-        private var last: CGFloat = -1
+        private var last: CGFloat = 0
         private var still = 0
         private var watched: [UIGestureRecognizer] = []
 
@@ -31,6 +31,7 @@ private struct Shade: UIViewControllerRepresentable {
             super.viewIsAppearing(animated)
             guard let container = sheet?.presentationController?.containerView, shade.superview !== container else { return run() }
             // It also takes the touches the page behind would get.
+            hush()
             shade.backgroundColor = .black; shade.alpha = 0; shade.frame = container.bounds; shade.autoresizingMask = [.flexibleWidth, .flexibleHeight]
             container.insertSubview(shade, at: 0)
             var v: UIView? = sheet?.view
@@ -43,6 +44,19 @@ private struct Shade: UIViewControllerRepresentable {
             guard sheet?.presentingViewController == nil || sheet?.isBeingDismissed == true else { return }
             link?.invalidate(); link = nil; shade.removeFromSuperview()
             for g in watched { g.removeTarget(self, action: #selector(run)) }
+        }
+
+        /// The system lays its own shade over the page behind, inside that page: it comes in one step and stays until long after
+        /// the sheet has gone. Known by what it is: an empty black see-through view that covers a page of the presenter.
+        private func hush() {
+            var page = sheet?.presentingViewController?.view
+            while let now = page, let above = now.superview {
+                for v in above.subviews where v !== now && v !== shade && v.subviews.isEmpty && !v.isHidden && v.frame.contains(above.bounds) {
+                    var white: CGFloat = 1, alpha: CGFloat = 0
+                    if v.backgroundColor?.getWhite(&white, alpha: &alpha) == true, white == 0, alpha > 0, alpha < 1 { v.isHidden = true }
+                }
+                page = above
+            }
         }
 
         /// Goes while something moves and stops by itself: at rest it costs nothing.
@@ -58,7 +72,9 @@ private struct Shade: UIViewControllerRepresentable {
             // As wide as the screen, and as high as it will stand: 1. A bubble by the button, or swept nearly away: near 0.
             let rest = full.height - page.bounds.height
             let grown = min(max(now.width / max(full.width, 1), 0), 1), up = min(max((full.height - now.minY) / max(full.height - rest, 1), 0), 1)
-            let far = grown * up
+            hush()
+            // After a frame that came late it catches up over a few: never in one step.
+            let far = last + min(max(grown * up - last, -1 / 8), 1 / 8)
             if abs(far - last) > 0.001 { last = far; still = 0; shade.alpha = far * Self.depth } else { still += 1 }
             if still > 32 { link?.invalidate(); link = nil }
         }
