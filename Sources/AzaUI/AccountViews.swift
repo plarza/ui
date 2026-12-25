@@ -8,20 +8,20 @@ public struct AccountChip<Trailing: View>: View {
     enum Face { case image(Image?), file(URL?), sample, mark }
 
     /// - Parameters:
-    ///   - identity: The account's ID as hex. Its first 16 characters are shown in groups of four.
+    ///   - named: False when `name` only stands where one would, "Add your name" say: the face is the @ mark, never initials.
+    ///   - identity: The account's ID as hex, to be copied. It isn't shown: that's for the Account page, and for an approval.
     ///   - picture: Nil shows the name's initials on the app's colour.
     ///   - trailing: Anything after the text, such as a chevron.
-    public init(name: String, handle: String? = nil, identity: String?, picture: Image?, interactive: Bool = false, @ViewBuilder trailing: () -> Trailing = { EmptyView() }) {
-        self.name = name; self.handle = handle; self.identity = identity; face = .image(picture); note = nil; self.trailing = trailing()
+    public init(name: String, named: Bool = true, handle: String? = nil, identity: String?, picture: Image?, interactive: Bool = false, @ViewBuilder trailing: () -> Trailing = { EmptyView() }) {
+        self.name = name; self.handle = handle; self.identity = identity; face = named || picture != nil ? .image(picture) : .mark; note = nil; self.trailing = trailing()
     }
     init(_ p: Profile, @ViewBuilder trailing: () -> Trailing) {
-        name = p.name; handle = p.handle; identity = p.identity; face = p.isSample ? .sample : Account.shared.picture.map { .image(Image(decorative: $0, scale: 1)) } ?? .file(p.picture); note = nil; self.trailing = trailing()
+        name = p.name; handle = p.handle; identity = p.identity; face = p.isSample ? .sample : Account.shared.picture.map { .image(Image(decorative: $0, scale: 1)) } ?? (p.named || p.picture != nil ? .file(p.picture) : .mark); note = nil; self.trailing = trailing()
     }
     init(asks title: String, _ note: String, @ViewBuilder trailing: () -> Trailing) { name = title; handle = nil; identity = nil; face = .mark; self.note = note; self.trailing = trailing() }
 
     public var body: some View {
-        // The ID only where there's no handle to know it by.
-        PersonCard(name: name, line: note ?? handle ?? identity.map { shortID($0) }) { picture } end: { trailing }
+        PersonCard(name: name, line: note ?? handle) { picture } end: { trailing }
             .contextMenu { if let identity { Button("Copy account ID", systemImage: "square.on.square") { Clipboard.copy(identity) } } }
     }
 
@@ -89,7 +89,9 @@ public struct AccountID: View {
 /// An account's picture; without one, the name's initials on the app's colour. The sample account is a grey person, so
 /// it never passes for a real one.
 struct AccountPicture: View {
-    let name: String, url: URL?, sample: Bool, size: CGFloat
+    let name: String
+    var named = true
+    let url: URL?, sample: Bool, size: CGFloat
     @Environment(\.accent) private var accent
     @Environment(\.onAccent) private var onAccent
 
@@ -101,7 +103,7 @@ struct AccountPicture: View {
             } else {
                 if let image = Account.shared.picture.map({ Image(decorative: $0, scale: 1) }) ?? Pictures.image(url) { image.resizable().scaledToFill() } else {
                     let initials = Avatar.initials(name)
-                    Group { if initials.isEmpty { Image(systemName: "person.fill") } else { Text(initials) } }
+                    Group { if !named { AzaLogo().fill(.foreground, style: FillStyle(eoFill: true)).frame(width: size * 0.5, height: size * 0.5) } else if initials.isEmpty { Image(systemName: "person.fill") } else { Text(initials) } }
                         .font(.system(size: size * 0.4, weight: .semibold)).foregroundStyle(onAccent)
                         .frame(maxWidth: .infinity, maxHeight: .infinity).background(Circle().fill(accent))
                 }
@@ -192,7 +194,8 @@ struct AccountPage: View {
 /// picture; signed out a figure in ink. Never the app's colour: it's yours, not the app's.
 public struct ProfileButton: View {
     @Environment(Account.self) private var account
-    @Environment(\.azaDoor) private var door
+    @Environment(\.accent) private var accent
+    @Environment(\.onAccent) private var onAccent
     /// Its own: an app with tabs has one on each, and the page grows out of the one he tapped.
     @State private var id = UUID().uuidString
     let size: CGFloat, action: () -> Void
@@ -201,7 +204,7 @@ public struct ProfileButton: View {
     public var body: some View {
         let button = Button { Door.tapped = id; action() } label: {
             Group {
-                if let p = account.profile { AccountPicture(name: p.name, url: p.picture, sample: p.isSample, size: size) } else {
+                if let p = account.profile { AccountPicture(name: p.name, named: p.named, url: p.picture, sample: p.isSample, size: size) } else {
                     Image(systemName: "person.fill").font(.system(size: size * 0.42, weight: .medium)).foregroundStyle(Color.ink).frame(width: size, height: size).glassEffect(.regular.interactive(), in: .circle)
                 }
             }
@@ -210,12 +213,23 @@ public struct ProfileButton: View {
         .buttonStyle(.plain).motion(.quick, value: account.profile)
         .accessibilityLabel("Settings").accessibilityIdentifier("profile")
         #if os(iOS)
-        // The page grows out of a plain circle behind the picture, which stays: stretched, a face is a coloured cloud.
-        if let door { button.background { Circle().fill(Color.sheet).matchedTransitionSource(id: id, in: door) { $0.background(Color.sheet).clipShape(.rect(cornerRadius: size / 2)) } } } else { button }
+        button.doorway(id, face)
         #else
         button
         #endif
     }
+
+    #if os(iOS)
+    /// As it is in the card on its way: solid, glass has nothing to lie on there.
+    private var face: some View {
+        Group {
+            if let p = account.profile { AccountPicture(name: p.name, named: p.named, url: p.picture, sample: p.isSample, size: size) } else {
+                Image(systemName: "person.fill").font(.system(size: size * 0.42, weight: .medium)).foregroundStyle(Color.ink).frame(width: size, height: size).background(Color.raised, in: .circle)
+            }
+        }
+        .frame(width: size, height: size).environment(\.accent, accent).environment(\.onAccent, onAccent)
+    }
+    #endif
 }
 
 /// His picture where every app has it: at the end of the first page's bar, one circle, without the bar's own glass.

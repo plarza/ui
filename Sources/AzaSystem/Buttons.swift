@@ -55,7 +55,7 @@ public struct Notice: View {
     public var body: some View {
         let colour: Color = switch tone { case .quiet: .quiet; case .warn: .warn; case .bad: .bad }
         let card = Card { HStack(spacing: 0) {
-            Image(systemName: tone == .quiet ? "info.circle" : "exclamationmark.triangle.fill").font(.system(.body, weight: .medium)).foregroundStyle(colour).frame(width: Measure.symbol).padding(.leading, Measure.inset).accessibilityHidden(true)
+            RowIcon(symbol: tone == .quiet ? "info.circle" : "exclamationmark.triangle.fill", picture: nil, colour: colour).padding(.leading, Measure.inset)
             Row(title, detail: text) { if action != nil { Onward() } }.padding(.leading, -4)
         } }
         if let action { Button(action: action) { card }.buttonStyle(CardPress()) } else { card }

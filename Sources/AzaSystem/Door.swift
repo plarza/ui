@@ -1,10 +1,5 @@
 import SwiftUI
 
-extension EnvironmentValues {
-    /// Where the settings grow out of and go back into. `.azaUI` and `.azaSystem` set it.
-    @Entry package var azaDoor: Namespace.ID?
-}
-
 /// Which way in he tapped: an app with tabs has one on each.
 @MainActor package enum Door { package static var tapped = "" }
 
@@ -24,21 +19,11 @@ public extension View {
 private struct SettingsSheet<Page: View>: ViewModifier {
     @Binding var shown: Bool
     let page: () -> Page
-    @Environment(\.azaDoor) private var door
     func body(content: Content) -> some View {
-        content.sheet(isPresented: $shown) {
-            #if os(iOS)
-            // On an iPad as wide as the index and a page beside it.
-            if let door { page().shaded().presentationSizing(Roomy()).navigationTransition(.zoom(sourceID: Door.tapped, in: door)) } else { page().shaded().presentationSizing(Roomy()) }
-            #else
-            page().modifier(WayOut(sheet: true)).frame(minWidth: 480, idealWidth: 860, minHeight: 480, idealHeight: 640)
-            #endif
-        }
+        #if os(iOS)
+        content.modifier(Grown(shown: $shown, page: page))
+        #else
+        content.sheet(isPresented: $shown) { page().modifier(WayOut(sheet: true)).frame(minWidth: 480, idealWidth: 860, minHeight: 480, idealHeight: 640) }
+        #endif
     }
 }
-
-#if os(iOS)
-private struct Roomy: PresentationSizing {
-    func proposedSize(for root: PresentationSizingRoot, context: PresentationSizingContext) -> ProposedViewSize { ProposedViewSize(width: 768, height: 960) }
-}
-#endif

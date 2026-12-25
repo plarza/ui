@@ -79,12 +79,27 @@ final class SystemPage: XCTestCase {
 
     // Films, each one thing: `film.sh` records them with the Mac held quiet.
     private func opened() { start("front"); app.buttons["profile"].firstMatch.tap(); wait(1) }
+    /// $OTHER: another app's bundle ID and its launch arguments, to see the same in it.
     func testFilmOpen() {
-        start("front"); let door = app.buttons["profile"].firstMatch
+        if let other = env["OTHER"]?.split(separator: " ").map(String.init), let id = other.first {
+            continueAfterFailure = true
+            app = XCUIApplication(bundleIdentifier: id); app.launchArguments = Array(other.dropFirst()); app.launch(); wait(3)
+        } else { start("front") }
+        let door = app.buttons["profile"].firstMatch
         door.tap(); wait(1); app.buttons["settings.close"].firstMatch.tap(); wait(1); door.tap(); wait(1)
         // Down halfway and caught, then swept away.
         let top = app.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.12)), mid = app.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.22))
         top.press(forDuration: 0.02, thenDragTo: mid, withVelocity: 160, thenHoldForDuration: 0.4); wait(1)
+        // Swept away; opened again and closed, and turned round by a tap on the way.
+        top.press(forDuration: 0.02, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.55, dy: 0.8)), withVelocity: 1600, thenHoldForDuration: 0); wait(1.2)
+        XCTAssertFalse(app.buttons["settings.close"].firstMatch.exists, "swept away")
+        door.tap(); wait(1)
+        // By its place: the button itself can't be found while the page is on its way.
+        let at = app.buttons["settings.close"].firstMatch.frame, x = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: at.midX, dy: at.midY)); x.tap(); x.tap(); wait(1.5)
+        // A list that isn't at its top scrolls, and the card stays.
+        if !app.buttons["settings.close"].firstMatch.exists { door.tap(); wait(1) }
+        app.swipeUp(); app.swipeDown(); wait(1)
+        XCTAssertTrue(app.buttons["settings.close"].firstMatch.exists, "scrolling back up doesn't close it")
     }
     func testFilmList() {
         opened(); let list = app.scrollViews.firstMatch

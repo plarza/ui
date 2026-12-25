@@ -14,6 +14,9 @@ import SwiftUI
     @ObservationIgnored var place = CGRect.zero
     /// How far above the bottom edge: a tab bar's or a field's height.
     public var above: CGFloat = 0
+    /// The bars at the bottom that said they're there, the one in front last.
+    fileprivate var bars: [(id: UUID, height: CGFloat)] = []
+    fileprivate var clear: CGFloat { max(above, bars.last?.height ?? 0) }
 
     public static func say(_ text: String, symbol: String? = nil, undo: @escaping () -> Void) { shared.show(text, symbol, "Undo", undo, 8) }
     /// `stays`: he must see it, such as a message that didn't go. It leaves when he answers or sweeps it away.
@@ -61,7 +64,7 @@ private struct PassingMessage: View {
                     if Motion.rest(from: d.translation.height, speed: d.velocity.height) > 40 { passing.hide() }
                     withAnimation(Motion.quick.released(at: d.velocity.height, over: -d.translation.height)) { down = 0 }
                 })
-                .padding(.horizontal, Measure.edge).padding(.bottom, passing.above + Space.x16)
+                .padding(.horizontal, Measure.edge).padding(.bottom, passing.clear + Space.x16)
                 .transition(.from(.bottom)).accessibilityElement(children: .contain).accessibilityIdentifier("passing")
             }
         }
@@ -103,6 +106,20 @@ private struct SceneReader: UIViewRepresentable {
     func updateUIView(_ v: Reader, context: Context) {}
 }
 #endif
+
+public extension View {
+    /// On a bar at the bottom of a screen, a tab bar or a field to write in: messages pass above it, as high as it is.
+    func passesUnder() -> some View { modifier(PassesUnder()) }
+}
+private struct PassesUnder: ViewModifier {
+    @State private var id = UUID()
+    @State private var height: CGFloat = 0
+    func body(content: Content) -> some View {
+        content.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0; if let i = Passing.shared.bars.firstIndex(where: { $0.id == id }) { Passing.shared.bars[i].height = $0 } }
+            .onAppear { Passing.shared.bars.removeAll { $0.id == id }; Passing.shared.bars.append((id, height)) }
+            .onDisappear { Passing.shared.bars.removeAll { $0.id == id } }
+    }
+}
 
 /// How the network stands, in one small quiet place beside a title. Being offline is normal: nothing waits for it.
 public struct Offline: View {

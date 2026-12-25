@@ -128,7 +128,7 @@ public enum SignInProblem: Error, Equatable, Sendable {
             if let data = try own.read(Self.clientItem), let found = await Self.client(data, of: appID) {
                 guard turn == now else { return }
                 // The client is the truth; a profile saved for someone else is what's out of date.
-                restore(found, saved.identity == nil || saved.identity == found.identity ? saved : Profile(name: "aza account"))
+                restore(found, saved.identity == nil || saved.identity == found.identity ? saved : Profile(name: "aza account", named: false))
             } else if let data = try shared.readShared(Self.clientItem), let found = await Self.client(data, of: appID),
                       saved.identity == nil || saved.identity == found.identity {
                 guard turn == now else { return }
@@ -242,7 +242,7 @@ public enum SignInProblem: Error, Equatable, Sendable {
     /// Shows whose account answered, and keeps it if the person says it's theirs.
     private func offer(_ client: AzaClient, _ identity: String, turn now: Int) async -> Bool {
         let was = state, info = try? await client.profile()
-        var profile = Profile(name: info?.name ?? "aza account", handle: info?.handle, identity: identity)
+        var profile = Profile(name: info?.name ?? "aza account", named: info?.name != nil, handle: info?.handle, identity: identity)
         if let hash = info?.pictureHash, let image = try? await client.picture() {
             let file = Self.file("aza-picture-\(hash)")
             if (try? await Self.write(image, to: file)) != nil { profile.picture = file }
@@ -281,7 +281,7 @@ public enum SignInProblem: Error, Equatable, Sendable {
             try await client.receive(url: url.absoluteString)
             guard let identity = await client.identity() else { throw SignInProblem.invalid("No identity") }
             guard turn == now else { return }
-            try await keep(client, Profile(name: "aza account", identity: identity))
+            try await keep(client, Profile(name: "aza account", named: false, identity: identity))
             await refresh()
         } catch { fail(error) }
     }
@@ -333,7 +333,7 @@ public enum SignInProblem: Error, Equatable, Sendable {
                 }
             } else { picture = nil }
             guard self.client === client else { return }
-            let fresh = Profile(name: info.name ?? "aza account", picture: picture, handle: info.handle, identity: info.identity)
+            let fresh = Profile(name: info.name ?? "aza account", named: info.name != nil, picture: picture, handle: info.handle, identity: info.identity)
             if fresh != was { keep(fresh) }
         } catch {}   // offline: what was saved stands
     }

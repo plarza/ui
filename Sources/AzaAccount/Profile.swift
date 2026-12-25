@@ -4,6 +4,10 @@ import Foundation
 public struct Profile: Codable, Equatable, Sendable {
     /// Up to 64 characters. Not unique.
     public var name: String
+    /// Kept only when true, so what was saved before still reads.
+    private var unnamed: Bool?
+    /// Whether `name` is a name. False for words that stand where one would ("Add your name"): no initials are made of them.
+    public var named: Bool { get { unnamed != true } set { unnamed = newValue ? nil : true } }
     /// The saved picture on this device.
     public var picture: URL?
     /// A domain the identity has proved it owns.
@@ -11,8 +15,8 @@ public struct Profile: Codable, Equatable, Sendable {
     /// The identity's ID as hex. Nil only for the sample account and before the ID is known.
     public var identity: String?
 
-    public init(name: String, picture: URL? = nil, handle: String? = nil, identity: String? = nil) {
-        self.name = name; self.picture = picture; self.handle = handle; self.identity = identity
+    public init(name: String, named: Bool = true, picture: URL? = nil, handle: String? = nil, identity: String? = nil) {
+        self.name = name; unnamed = named ? nil : true; self.picture = picture; self.handle = handle; self.identity = identity
     }
 
     /// Stands in for a real account in previews, tests and apps without an app ID.

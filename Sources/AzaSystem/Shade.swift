@@ -3,8 +3,9 @@ import SwiftUI
 
 public extension View {
     /// On a sheet's page: the page behind darkens exactly as far as the sheet has grown, frame for frame, on its way in,
-    /// under the finger and on its way out. The system's own shade comes in one step.
-    func shaded() -> some View { background { Shade().frame(width: 0, height: 0).accessibilityHidden(true) }.presentationBackgroundInteraction(.enabled) }
+    /// under the finger and on its way out. The system's own shade comes in one step. A `Page` in it takes the sheet's ground,
+    /// which in dark is a step above black, so its edge shows.
+    func shaded() -> some View { environment(\.settingsGround, .sheet).presentationBackground(Color.sheet).background { Shade().frame(width: 0, height: 0).accessibilityHidden(true) }.presentationBackgroundInteraction(.enabled) }
 }
 
 private struct Shade: UIViewControllerRepresentable {

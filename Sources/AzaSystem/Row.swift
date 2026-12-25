@@ -78,7 +78,7 @@ public struct Marked: View {
     public init(_ text: String, _ query: String) { self.text = text; self.query = query }
 
     public var body: some View {
-        if query.isEmpty { Text(text) } else {
+        if query.isEmpty { Text(whole(text)).accessibilityLabel(text) } else {
             pieces.reduce(Text(verbatim: "")) { all, p in p.found ? Text("\(all)\(Text(verbatim: p.text).customAttribute(Hit()))") : Text("\(all)\(Text(verbatim: p.text))") }.textRenderer(Painter())
         }
     }
@@ -129,8 +129,10 @@ private struct OnwardRow: View {
 /// A value beside a name that can't be changed here.
 public struct Value: View {
     let text: String, colour: Color
+    @Environment(\.dynamicTypeSize) private var size
     public init(_ text: String, _ colour: Color = .quiet) { self.text = text; self.colour = colour }
-    public var body: some View { Text(text).type(.body).foregroundStyle(colour).monospacedDigit().lineLimit(1).truncationMode(.middle).contentTransition(.numericText()) }
+    // At the largest sizes it stands under its name, and is as long as it is.
+    public var body: some View { Text(whole(text)).type(.body).foregroundStyle(colour).monospacedDigit().lineLimit(size.isAccessibilitySize ? nil : 1).truncationMode(.middle).contentTransition(.numericText()) }
 }
 
 /// Something is under way. It takes the place of what was there and moves nothing.
@@ -210,7 +212,7 @@ struct SettingRow: View {
         case .link(let url):
             Link(destination: url) { row { Image(systemName: "arrow.up.forward").font(.system(.footnote, weight: .semibold)).foregroundStyle(Color.faint) } }.buttonStyle(PressStyle())
         case .action(let red, let value, let run): ActionRow(setting: setting, red: red, value: value, run: run)
-        case .status(let value, let tone): row(wide: value.count > 12) { Standing(value: value, tone: tone) }.accessibilityElement(children: .combine)
+        case .status(let value, let tone): row(wide: true) { Standing(value: value, tone: tone) }.accessibilityElement(children: .combine)
         case .copy(let text): CopyRow(setting: setting, text: text)
         case .progress(let done, let note):
             led { VStack(alignment: .leading, spacing: 6) {
@@ -422,6 +424,14 @@ private struct Segments: View {
     }
 }
 #endif
+
+/// An address in a line of words may break anywhere, and never with a hyphen that isn't in it.
+func whole(_ text: String) -> String {
+    text.split(separator: " ", omittingEmptySubsequences: false).map { word in
+        // Longer than words are, or with a sign in it that words don't have.
+        word.count > 32 || word.count > 8 && word.dropFirst().dropLast().contains(where: { ".@/:=_".contains($0) }) ? word.map(String.init).joined(separator: "\u{200B}") : String(word)
+    }.joined(separator: " ")
+}
 
 // MARK: Amounts
 
@@ -810,29 +820,39 @@ private struct ActionRow: View {
 private struct Asks: ViewModifier {
     @Binding var shown: Bool
     let question: Setting.Question?, yes: () -> Void
-    @State private var tall: CGFloat = 240
+    @State private var words: CGFloat = 64
+    @State private var buttons: CGFloat = 148
+    #if os(iOS)
+    private static var below: CGFloat { UIDevice.current.userInterfaceIdiom == .pad ? Space.x16 : 0 }
+    #endif
 
     func body(content: Content) -> some View {
         content.sheet(isPresented: $shown) {
-            VStack(spacing: Space.x8) {
-                Text(question?.title ?? "").type(.heading).foregroundStyle(Color.ink).accessibilityAddTraits(.isHeader)
-                if let m = question?.message { Text(m).type(.detail).foregroundStyle(Color.quiet) }
+            VStack(spacing: 0) {
+                // The words give way when the text is large, and scroll; the buttons are always there to press.
+                ScrollView {
+                    VStack(spacing: Space.x8) {
+                        Text(question?.title ?? "").type(.heading).foregroundStyle(Color.ink).accessibilityAddTraits(.isHeader)
+                        if let m = question?.message { Text(m).type(.detail).foregroundStyle(Color.quiet) }
+                    }
+                    .frame(maxWidth: .infinity).fixedSize(horizontal: false, vertical: true).onGeometryChange(for: CGFloat.self) { $0.size.height } action: { words = $0 }
+                }
+                .scrollBounceBehavior(.basedOnSize).frame(maxHeight: words)
                 VStack(spacing: Space.x8) {
                     if let first = question?.first { Press(first) { shown = false; question?.instead() }.accessibilityIdentifier("first") }
                     Press(question?.yes ?? "Yes", question?.first != nil ? .red : question?.red == false ? .main : .danger) { shown = false; yes() }.accessibilityIdentifier("yes")
                     if question?.told != true { Press("Cancel", .quiet) { shown = false }.accessibilityIdentifier("cancel") }
                 }
-                .padding(.top, Space.x16)
+                .padding(.top, 24).fixedSize(horizontal: false, vertical: true).onGeometryChange(for: CGFloat.self) { $0.size.height } action: { buttons = $0 }
             }
-            .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+            .multilineTextAlignment(.center)
             .padding(.horizontal, Measure.edge).padding(.top, 28)
             #if os(macOS)
             .padding(.bottom, Space.x16).frame(width: 320)
             #else
             // An iPad has no bar below that keeps the last button off the edge.
-            .padding(.bottom, UIDevice.current.userInterfaceIdiom == .pad ? Space.x16 : 0)
-            .frame(maxWidth: .infinity).onGeometryChange(for: CGFloat.self) { $0.size.height } action: { tall = $0 }
-            .presentationDetents([.height(tall)]).presentationDragIndicator(.hidden).presentationBackground(Color.sheet)
+            .padding(.bottom, Self.below).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .presentationDetents([.height(28 + words + buttons + Self.below)]).presentationDragIndicator(.hidden).presentationBackground(Color.sheet)
             #endif
         }
     }

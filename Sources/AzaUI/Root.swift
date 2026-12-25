@@ -20,7 +20,6 @@ private struct Root: ViewModifier {
     @State private var account = Account.shared
     @State private var appearance = Appearance.shared
     @Environment(\.scenePhase) private var phase
-    @Namespace private var door
 
     /// What the settings show of the account. The system itself knows none.
     private var slot: AccountSlot {
@@ -30,7 +29,7 @@ private struct Root: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .environment(\.azaDoor, door).environment(\.accountSlot, slot)
+            .environment(\.accountSlot, slot)
             .tint(appearance.tint)
             .environment(\.accent, Appearance.shared.fill).environment(\.onAccent, Appearance.shared.onFill).environment(account).environment(\.azaApp, app)
             .task { appearance.start(accent: own); await account.configure(app) }
