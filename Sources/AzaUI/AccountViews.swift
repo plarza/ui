@@ -61,7 +61,7 @@ public struct AccountChip<Trailing: View>: View {
                 }
                 .foregroundStyle(.primary.opacity(0.7))
             }
-            .font(.caption)
+            .font(.footnote.weight(.medium))
             Spacer(minLength: 8)
             trailing
         }

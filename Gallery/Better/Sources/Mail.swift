@@ -25,7 +25,7 @@ struct MailInbox: View {
         NavigationStack {
             List {
                 Section { row(bank, "Harbour Bank", "Your sign-in code", "482 913 is your code. It ends in ten minutes.", "11:58", unread: true, code: "482 913")
-                    row(priya, "Priya Raman", "Brand refresh: round two", "The second round is attached: the wordmark with the tighter counter, and the two palettes", "11:43", unread: true, starred: true, files: [("PDF", "Wordmark", "2.4 MB"), ("PNG", "Palettes", "820 KB")], tag: "Work")
+                    row(priya, "Priya Raman", "Brand refresh: round two", "The second round is attached: the wordmark with the tighter counter, and the two palettes we talked about on Thursday. I think the warm one wins", "11:43", unread: true, starred: true, files: [("PDF", "Wordmark", "2.4 MB"), ("PNG", "Palettes", "820 KB")], tag: "Work")
                     row(marcus, "Marcus Webb", "Lease for Harbour St, signed copy", "Attached is the countersigned lease. Keys are with the agent from Monday 9am.", "11:07", unread: true, files: [("PDF", "Harbour St lease signed", "1.1 MB")]) } header: { head("Today", "3 unread") }
                 Section { row(sam, "Sam, me", "Launch checklist", "You: I’ll do the press list in the morning.", "Thu", count: 4, mine: true, tag: "Work")
                     row(lena, "Lena Fischer", "Photos from the weekend", "Six of my favourites from Bundeena. The one on the rocks is my new lock screen.", "Thu", starred: true)
@@ -123,7 +123,7 @@ struct MailMessage: View {
             TextField("", text: $text, axis: .vertical).focused($focus).font(.system(size: scaled(16))).lineLimit(2...6).tint(blue)
             HStack(spacing: 22) { Image(systemName: "paperclip"); Image(systemName: "text.badge.plus"); Image(systemName: "at"); Spacer(); Image(systemName: "clock"); Image(systemName: "arrow.up").fontWeight(.bold).foregroundStyle(.white).frame(width: 36, height: 36).background(blue, in: .circle) }.font(.title3)
         }
-        .padding(16).glassEffect(.regular.tint(Color(.systemBackground).opacity(0.9)), in: .rect(cornerRadius: 28)).padding(.horizontal, 8).padding(.bottom, 8)
+        .padding(16).background(Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.13, alpha: 1) : .white }), in: .rect(cornerRadius: 28)).shadow(color: .black.opacity(0.12), radius: 16, y: 4).padding(.horizontal, 8).padding(.bottom, 8)
         // The letter fades out before it, and nothing of it shows between it and the keyboard.
         .background { VStack(spacing: 0) { LinearGradient(colors: [Color(.systemBackground).opacity(0), Color(.systemBackground)], startPoint: .top, endPoint: .bottom).frame(height: 40).padding(.top, -32); Color(.systemBackground).ignoresSafeArea(.all, edges: .bottom) } }
     }

@@ -80,6 +80,7 @@ struct ChatList: View {
 }
 
 struct ChatRoom: View {
+    @Environment(\.colorScheme) private var scheme
     var menu = false
     var body: some View {
         NavigationStack {
@@ -107,7 +108,9 @@ struct ChatRoom: View {
             .safeAreaBar(edge: .bottom) {
                 HStack(spacing: 8) {
                     Image(systemName: "plus").font(.system(size: 20, weight: .medium)).frame(width: 44, height: 44).glassEffect(.regular, in: .circle)
-                    HStack { Text("Message paradoxes").lineLimit(1).small().foregroundStyle(.primary.opacity(0.5)); Spacer(); Image(systemName: "face.smiling").font(.system(size: 20)).foregroundStyle(.primary.opacity(0.7)) }.padding(.horizontal, 14).frame(height: 44).glassEffect(.regular, in: .capsule)
+                    HStack { Text("Message paradoxes").lineLimit(1).small().foregroundStyle(.primary.opacity(0.5)); Spacer(); Image(systemName: "face.smiling").font(.system(size: 20)).foregroundStyle((scheme == .dark ? Color.white : .black).opacity(0.7))
+                            // The system swaps this symbol for a filled one in dark: drawn as in light, it is one symbol.
+                            .environment(\.colorScheme, .light) }.padding(.horizontal, 14).frame(height: 44).glassEffect(.regular, in: .capsule)
                     Image(systemName: "mic.fill").font(.system(size: 17, weight: .medium)).frame(width: 44, height: 44).glassEffect(.regular, in: .circle)
                 }
                 .padding(.horizontal, 16).padding(.bottom, 4)
@@ -123,7 +126,7 @@ struct ChatRoom: View {
             Text(LocalizedStringKey(t.replacingOccurrences(of: "@Jules", with: "**@Jules**"))).font(.system(size: scaled(16.5)))
         }
         .foregroundStyle(mine ? Color(.systemBackground) : .primary).padding(.horizontal, 13).padding(.vertical, 9)
-        .background(mine ? AnyShapeStyle(.primary) : me ? AnyShapeStyle(accent.opacity(0.16)) : AnyShapeStyle(Color(.secondarySystemBackground)), in: .rect(cornerRadius: 19))
+        .background(mine ? AnyShapeStyle(.primary) : me ? AnyShapeStyle(accent.opacity(scheme == .dark ? 0.4 : 0.16)) : AnyShapeStyle(Color(.secondarySystemBackground)), in: .rect(cornerRadius: 19))
     }
     private func pills(_ r: [String]) -> some View { HStack(spacing: 4) { ForEach(r, id: \.self) { Text($0).font(.footnote.weight(.medium)).small().padding(.horizontal, 9).frame(height: 28).background(Color(.systemBackground), in: .capsule).overlay(Capsule().stroke(.primary.opacity(0.12))) } }.offset(y: -6).padding(.bottom, -4) }
     private func theirs(_ f: String, _ who: String?, _ t: String, first: Bool, last: Bool, quote: (String, String)? = nil, react: [String] = [], replies: Int = 0, me: Bool = false, time: String? = nil) -> some View {
@@ -147,7 +150,7 @@ struct ChatRoom: View {
     /// A message held: it stays put, faces above, what to do below.
     private var held: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 2) { ForEach(["👍", "😄", "🤝", "📦", "❤️", "😮"], id: \.self) { Text($0).font(.system(size: 28)).frame(width: 46, height: 48) }; Image(systemName: "plus").font(.body.weight(.semibold)).frame(width: 40, height: 40).background(.primary.opacity(0.08), in: .circle) }.padding(.horizontal, 8).padding(.vertical, 4).glassEffect(.regular.tint(solid), in: .capsule)
+            HStack(spacing: 2) { ForEach(["👍", "😄", "🤝", "📦", "❤️", "😮"], id: \.self) { Text($0).font(.system(size: 28)).frame(width: 46, height: 48) }; Image(systemName: "plus").font(.body.weight(.semibold)).frame(width: 40, height: 40).background(.primary.opacity(0.08), in: .circle) }.padding(.horizontal, 8).padding(.vertical, 4).glassEffect(.regular.tint(solid), in: .capsule).overlay(Capsule().strokeBorder(.primary.opacity(0.1), lineWidth: 0.5)).shadow(color: .black.opacity(0.12), radius: 12, y: 4)
             bubble("next week: the sleeping beauty problem. come with a number between ⅓ and ½ and be ready to defend it @Jules", mine: false, quote: nil, me: true).background(Color(.systemBackground), in: .rect(cornerRadius: 19)).frame(maxWidth: 300, alignment: .leading)
             VStack(spacing: 0) {
                 HStack(spacing: 0) { ForEach([("arrowshape.turn.up.left", "Reply"), ("bubble.left.and.text.bubble.right", "Thread"), ("doc.on.doc", "Copy")], id: \.1) { s, n in VStack(spacing: 5) { Image(systemName: s).font(.title3).frame(height: 24); Text(n).font(.caption.weight(.medium)) }.frame(maxWidth: .infinity).frame(height: 62) } }

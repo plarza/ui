@@ -8,7 +8,7 @@ final class More: XCTestCase {
     private var new: Bool { env["NAME"] != "today" }
     private var app: XCUIApplication!
     /// Today's aza has no light look: asked for one, it shows a screen nobody has.
-    private var alwaysDark: Bool { name.contains("Aza") }
+    private var alwaysDark: Bool { !new && name.contains("Aza") }
     private func wait(_ s: Double) { RunLoop.current.run(until: .now + s) }
     private func shot(_ name: String, after: Double = 1) {
         wait(after)
@@ -147,7 +147,7 @@ final class More: XCTestCase {
 let tint = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'tint.'")).firstMatch, menu = app.menuItems["Look Up"].firstMatch
         say("Look Up and the colours are both there, apart", tint.isHittable && menu.exists && !menu.frame.intersects(tint.frame.insetBy(dx: -200, dy: 0)), "\(size(tint)), menu \(size(menu))")
         // Left in the book, it opens there.
-        app.terminate(); app.launchEnvironment["READ_ADD"] = nil; app.launch(); wait(4); say("Read opens at your page, 0 taps", any("reader.remaining").exists && !app.buttons["library.continue"].exists); shot("read-reopened")
+        app.terminate(); app.launchEnvironment["READ_ADD"] = nil; app.launch(); say("Read opens at your page, 0 taps", any("reader.remaining").waitForExistence(timeout: 16) && !app.buttons["profile"].firstMatch.isHittable); shot("read-reopened")
     }
 
     private func closePanel() {
@@ -225,7 +225,7 @@ let tint = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'tint
             for _ in 0..<6 where !any("deny").isHittable { app.swipeUp(velocity: .slow); wait(0.5) }
             shot("aza-" + screen + "end", after: 1)
         }
-        let id = app.staticTexts.matching(NSPredicate(format: "label MATCHES '([0-9a-f]{4} ){3}[0-9a-f]{4}'")).firstMatch
+        let id = app.staticTexts.matching(NSPredicate(format: "label MATCHES '([0-9a-f]{4} ){3}[0-9a-f]{4}' OR label BEGINSWITH 'Account ID'")).firstMatch
         say("The account ID is clear of the answers", id.exists && id.isHittable && id.frame.maxY <= any("approve").frame.minY)
         reach("Approve, 1 tap", any("approve")); reach("Not now, 1 tap", any("deny"))
         any("deny").tap(); wait(1.5); say("Not now goes back", !any("approve").exists)
@@ -277,6 +277,14 @@ let tint = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'tint
         shot("browser-page"); reach("Tabs, 1 tap", app.buttons["Tabs"].firstMatch); reach("Address, 1 tap", app.buttons["Address"].firstMatch); reach("New tab, 1 tap", new_)
         new_.tap(); wait(1.5); app.textFields.firstMatch.typeText("bre"); shot("browser-typing", after: 1.5); app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)).tap(); wait(2)
         app.buttons["Address"].firstMatch.press(forDuration: 1); shot("browser-menu", after: 1); app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)).tap(); wait(1)
+        if new {
+            app.buttons["Address"].firstMatch.tap(); shot("browser-actions", after: 2)
+            for b in ["Back", "Reload", "Find", "Share", "Copy"] { reach("\(b), 2 taps", app.buttons[b].firstMatch) }
+            app.buttons["Reload"].firstMatch.tap(); wait(2)
+            app.buttons["Address"].firstMatch.tap(); wait(1.5); app.textFields.firstMatch.typeText("bread"); shot("browser-switch", after: 1.5)
+            app.staticTexts["Open tab"].firstMatch.tap(); wait(2); say("An open tab found by its name", app.webViews.staticTexts["A loaf that takes two days"].firstMatch.exists || app.webViews.firstMatch.exists); shot("browser-switched")
+            app.buttons["Tabs"].firstMatch.tap(); wait(2); app.staticTexts["Hill Trails"].firstMatch.tap(); wait(2)
+        }
         app.webViews.firstMatch.swipeUp(); shot("browser-scrolled", after: 1.5); app.webViews.firstMatch.swipeDown(); wait(1.5)
         app.buttons["Tabs"].firstMatch.tap(); shot("browser-grid", after: 2)
         let close = app.buttons["Close Tab"].firstMatch, tabs = app.buttons.matching(identifier: "Close Tab").count
@@ -284,6 +292,7 @@ let tint = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'tint
         // Outside the cross itself, inside its 44 points.
         close.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).withOffset(CGVector(dx: new ? -19 : 0, dy: 0)).tap(); wait(1.5)
         say("Close a tab from beside its cross", app.buttons.matching(identifier: "Close Tab").count == tabs - 1)
+        if new { let back = app.buttons["Reopen Closed Tab"].firstMatch; reach("Reopen a closed tab, 1 tap", back); shot("browser-closed"); back.tap(); wait(2.5); app.buttons["Tabs"].firstMatch.tap(); wait(1.5); say("It is back", app.buttons.matching(identifier: "Close Tab").count == tabs) }
         reach("Settings, 1 tap", app.buttons["Settings"].firstMatch); app.buttons["Settings"].firstMatch.tap(); shot("browser-settings", after: 2)
         for _ in 0..<4 { app.swipeUp(velocity: .fast) }; shot("browser-settingsend", after: 1)
         app.buttons["History"].firstMatch.tap(); shot("browser-history", after: 2.5)

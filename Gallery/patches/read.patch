@@ -1,1140 +1,552 @@
-diff --git a/Shared/Views/BookDetails.swift b/Shared/Views/BookDetails.swift
-index c068341..28c0eb1 100644
---- a/Shared/Views/BookDetails.swift
-+++ b/Shared/Views/BookDetails.swift
-@@ -14,23 +14,31 @@ struct BookDetails: View {
-     var body: some View {
-         NavigationStack {
-             if let book = model.library.book(id) {
--                ScrollView {
--                    VStack(spacing: Design.section) {
--                        hero(book)
--                        figures(book)
--                        if !model.library.liveShelves.isEmpty { shelves(book) }
--                        facts(book)
--                        Button("Remove from Library", role: .destructive) { confirmRemove = true }
--                            .font(.body.weight(.medium))
--                            .frame(maxWidth: .infinity, minHeight: Design.row)
--                            .panel()
--                            .buttonStyle(.plain)
--                            .foregroundStyle(.red)
--                            .accessibilityIdentifier("details.remove")
-+                Form {
-+                    Section { hero(book) }.listRowBackground(Color.clear)
-+                    Section {
-+                        Toggle("Finished", isOn: Binding(get: { book.finished.value }, set: { on in model.library.update(id) { $0.finished.set(on) } }))
-+                            .accessibilityIdentifier("details.finished")
-+                        LabeledContent("Progress", value: book.finished.value ? "Done" : book.shownProgress)
-+                        LabeledContent("Highlights", value: book.liveHighlights.count.formatted())
-+                        LabeledContent("Bookmarks", value: book.liveBookmarks.count.formatted())
-+                        if book.started { LabeledContent("Last read", value: book.lastRead.formatted(.relative(presentation: .named))) }
-                     }
--                    .padding(.horizontal, Design.margin)
--                    .padding(.bottom, Design.margin)
-+                    if !model.library.liveShelves.isEmpty {
-+                        Section("Shelves") {
-+                            ForEach(model.library.liveShelves) { shelf in
-+                                Toggle(shelf.name.value, isOn: Binding(get: { book.on(shelf: shelf.id) }, set: { model.library.put(id, on: shelf.id, $0) }))
-+                            }
-+                        }
-+                    }
-+                    Section("File") {
-+                        LabeledContent("Format", value: book.format == .epub ? "EPUB" : "PDF")
-+                        LabeledContent("Size", value: Int64(book.size).formatted(.byteCount(style: .file)))
-+                        LabeledContent("Added", value: book.added.formatted(date: .abbreviated, time: .omitted))
-+                    }
-+                    Button("Remove from Library", role: .destructive) { confirmRemove = true }.accessibilityIdentifier("details.remove")
-                 }
-+                .formStyle(.grouped)
-                 .quietTint()
-                 .navigationTitle("")
-                 #if os(iOS)
-@@ -78,9 +86,9 @@ struct BookDetails: View {
-                     .overlay(alignment: .bottomTrailing) {
-                         // Off the art, on the corner: the cover is what you tap.
-                         Image(systemName: "pencil")
--                            .font(.system(size: 12, weight: .bold))
-+                            .font(.footnote.bold())
-                             .frame(width: 30, height: 30)
--                            .glassEffect(.regular, in: .circle)
-+                            .background(.regularMaterial, in: .circle)
-                             .offset(x: 10, y: 10)
-                     }
-             }
-@@ -100,74 +108,7 @@ struct BookDetails: View {
-             .multilineTextAlignment(.center)
-             .textFieldStyle(.plain)
+diff --git a/Shared/AppModel.swift b/Shared/AppModel.swift
+index fd2419f..a4027ef 100644
+--- a/Shared/AppModel.swift
++++ b/Shared/AppModel.swift
+@@ -18,8 +18,8 @@ final class AppModel {
+     static let accent = Accent.standard
+ 
+     let library = Library.shared
+-    /// The book being read.
+-    var reading: Book.ID?
++    /// The book being read. Kept, so Read opens at your page again if that's where you left it.
++    var reading: Book.ID? { didSet { Self.defaults.set(reading, forKey: "reading") } }
+     /// Where the open book should start, when a search result or a highlight opened it rather than the library.
+     var arrival: Arrival?
+     var showProfile = false
+@@ -61,6 +61,8 @@ final class AppModel {
+     }()
+ 
+     init() {
++        // You left in the middle of a book: back to it, with nothing to tap.
++        if let id = Self.defaults.string(forKey: "reading"), let book = library.book(id), !book.finished.value, library.file(book) != nil { reading = id }
+         #if DEBUG || BENCH
+         Bench.mark("model made")
+         if Bench.on { Task { await Bench.run(self) } }
+diff --git a/Shared/Reader/OpenBook.swift b/Shared/Reader/OpenBook.swift
+index b069138..07b4282 100644
+--- a/Shared/Reader/OpenBook.swift
++++ b/Shared/Reader/OpenBook.swift
+@@ -55,6 +55,14 @@ enum OpenBook {
          }
--        .padding(.top, 12)
--    }
--
--    /// How far through, and what was marked.
--    private func figures(_ book: Book) -> some View {
--        HStack(spacing: 0) {
--            figure("Progress", book.finished.value ? "Done" : book.shownProgress)
--            Rectangle().fill(.separator).frame(width: 1, height: 30)
--            figure("Highlights", book.liveHighlights.count.formatted())
--            Rectangle().fill(.separator).frame(width: 1, height: 30)
--            figure("Bookmarks", book.liveBookmarks.count.formatted())
--        }
--        .padding(.vertical, 12)
--        .panel(padding: 0)
--    }
--
--    private func figure(_ label: String, _ value: String) -> some View {
--        VStack(spacing: 2) {
--            Text(value).font(.system(.title3, design: .rounded).weight(.semibold)).monospacedDigit()
--            Text(label).font(.caption).foregroundStyle(.secondary)
--        }
-         .frame(maxWidth: .infinity)
--        .accessibilityElement(children: .combine)
--    }
--
--    private func shelves(_ book: Book) -> some View {
--        VStack(alignment: .leading, spacing: 8) {
--            SectionTitle("Shelves").padding(.leading, 4)
--            VStack(spacing: 0) {
--                ForEach(Array(model.library.liveShelves.enumerated()), id: \.element.id) { k, shelf in
--                    if k > 0 { Hairline() }
--                    Toggle(shelf.name.value, isOn: Binding(get: { book.on(shelf: shelf.id) }, set: { model.library.put(id, on: shelf.id, $0) }))
--                        .toggleStyle(.switch)
--                        .frame(minHeight: Design.row)
--                }
--            }
--            .panel()
--        }
--    }
--
--    /// Finished, and what the file is.
--    private func facts(_ book: Book) -> some View {
--        VStack(spacing: 0) {
--            Toggle("Finished", isOn: Binding(get: { book.finished.value }, set: { on in model.library.update(id) { $0.finished.set(on) } }))
--                .toggleStyle(.switch)
--                .frame(minHeight: Design.row)
--                .accessibilityIdentifier("details.finished")
--            Hairline()
--            fact("Format", book.format == .epub ? "EPUB" : "PDF")
--            Hairline()
--            fact("Size", Int64(book.size).formatted(.byteCount(style: .file)))
--            Hairline()
--            fact("Added", book.added.formatted(date: .abbreviated, time: .omitted))
--            if book.started {
--                Hairline()
--                fact("Last Read", book.lastRead.formatted(.relative(presentation: .named)))
--            }
--        }
--        .panel()
--    }
--
--    private func fact(_ label: String, _ value: String) -> some View {
--        HStack {
--            Text(label)
--            Spacer()
--            Text(value).foregroundStyle(.secondary).monospacedDigit()
--        }
--        .frame(minHeight: Design.row)
      }
  
-     private func save() {
++    /// The pages to the end of the chapter; in a PDF, of the book.
++    var pagesLeft: Int {
++        switch self {
++        case .epub(let r): r.pagesLeft
++        case .pdf(let r): r.pageCount - 1 - r.pageIndex
++        }
++    }
++
+     /// The page is laid out and has said where it is: until then, page counts would be guesses.
+     var ready: Bool {
+         switch self {
 diff --git a/Shared/Views/Design.swift b/Shared/Views/Design.swift
-index e465161..9bbd36f 100644
+index e465161..dfef53d 100644
 --- a/Shared/Views/Design.swift
 +++ b/Shared/Views/Design.swift
-@@ -8,11 +8,11 @@ import SwiftUI
- /// you're in, a filled bookmark, a highlight's own colour. Never for decoration.
- enum Design {
-     /// From a panel's edge to its content.
--    static let margin: CGFloat = 20
-+    static let margin: CGFloat = 16
-     /// Between sections of a panel or page.
-     static let section: CGFloat = 22
-     /// The corner of a group of rows.
--    static let panel: CGFloat = 16
-+    static let panel: CGFloat = 24
-     /// The corner of a book's cover.
-     static let cover: CGFloat = 4
-     /// How things move.
-@@ -25,49 +25,20 @@ enum Design {
-     #endif
- }
- 
--/// A choice of a few, as words on a quiet track with the chosen one raised. Used where a segmented control would
--/// paint the app's colour across a panel.
-+/// A choice of a few: the system's segmented control.
- struct Tabs<Value: Hashable>: View {
-     let options: [(Value, String)]
-     @Binding var selection: Value
-     var identifier: String = ""
--    @Namespace private var space
- 
-     var body: some View {
--        HStack(spacing: 2) {
--            ForEach(options, id: \.0) { value, title in
--                let chosen = value == selection
--                Button {
--                    withAnimation(Design.spring) { selection = value }
--                } label: {
--                    Text(title)
--                        .font(.subheadline.weight(chosen ? .semibold : .medium))
+@@ -42,7 +42,7 @@ struct Tabs<Value: Hashable>: View {
+                 } label: {
+                     Text(title)
+                         .font(.subheadline.weight(chosen ? .semibold : .medium))
 -                        .foregroundStyle(chosen ? .primary : .secondary)
--                        .lineLimit(1)
--                        .frame(maxWidth: .infinity)
--                        .frame(height: Self.height - 4)
--                        .background {
--                            if chosen {
--                                Capsule().fill(.background).shadow(color: .black.opacity(0.12), radius: 3, y: 1)
--                                    .matchedGeometryEffect(id: "chosen", in: space)
--                            }
--                        }
--                        .contentShape(.capsule)
--                }
--                .buttonStyle(.plain)
++                        .foregroundStyle(chosen ? Color.primary : Color.primary.opacity(0.7))
+                         .lineLimit(1)
+                         .frame(maxWidth: .infinity)
+                         .frame(height: Self.height - 4)
+@@ -55,10 +55,11 @@ struct Tabs<Value: Hashable>: View {
+                         .contentShape(.capsule)
+                 }
+                 .buttonStyle(.plain)
 -                .accessibilityIdentifier(identifier.isEmpty ? title : "\(identifier).\(title)")
--                .accessibilityAddTraits(chosen ? .isSelected : [])
--            }
-+        Picker(identifier, selection: $selection) {
-+            ForEach(options, id: \.0) { value, title in Text(title).tag(value) }
++                .accessibilityIdentifier(identifier.isEmpty ? title : "\(identifier).\(title.prefix { !$0.isNumber }.trimmingCharacters(in: .whitespaces))")
+                 .accessibilityAddTraits(chosen ? .isSelected : [])
+             }
          }
--        .padding(2)
--        .background(.fill.tertiary, in: .capsule)
-+        .pickerStyle(.segmented)
-+        .labelsHidden()
-+        .accessibilityIdentifier(identifier)
++        .dynamicTypeSize(...DynamicTypeSize.xLarge)
+         .padding(2)
+         .background(.fill.tertiary, in: .capsule)
      }
--
--    #if os(macOS)
--    static var height: CGFloat { 28 }
--    #else
--    static var height: CGFloat { 34 }
--    #endif
- }
- 
- /// The name of a section, with something small at its far end.
-@@ -79,12 +50,12 @@ struct SectionTitle<Trailing: View>: View {
-         HStack(alignment: .firstTextBaseline) {
-             Text(title)
-                 .font(.subheadline.weight(.semibold))
--                .foregroundStyle(.secondary)
-+                .foregroundStyle(.primary.opacity(0.7))
-                 .accessibilityAddTraits(.isHeader)
+@@ -84,7 +85,7 @@ struct SectionTitle<Trailing: View>: View {
              Spacer(minLength: 8)
              trailing
                  .font(.footnote)
 -                .foregroundStyle(.tertiary)
-+                .foregroundStyle(.primary.opacity(0.7))
++                .foregroundStyle(.primary.opacity(0.6))
                  .monospacedDigit()
          }
      }
-@@ -114,18 +85,15 @@ struct Hairline: View {
- }
- 
- extension View {
--    /// A card: Liquid Glass on a page, a quiet fill inside a sheet (which is glass already: glass on glass muddies
--    /// both).
--    @ViewBuilder
--    func panel(padding: CGFloat = 14, glass: Bool = true) -> some View {
--        let shaped = self.padding(.horizontal, padding).frame(maxWidth: .infinity, alignment: .leading)
--        if glass {
--            shaped.glassEffect(.regular, in: .rect(cornerRadius: Design.panel))
--        } else {
--            shaped.background(.fill.quaternary, in: .rect(cornerRadius: Design.panel))
--        }
-+    /// A card: a solid ground, never glass, which is for what floats over a page.
-+    func panel(padding: CGFloat = 16) -> some View {
-+        self.padding(.horizontal, padding).frame(maxWidth: .infinity, alignment: .leading)
-+            .background(.fill.quaternary, in: .rect(cornerRadius: Design.panel))
-     }
- 
-+    /// Symbols in a fixed row grow as far as the largest standard text size, as the system's bars do.
-+    func controlRow() -> some View { dynamicTypeSize(...DynamicTypeSize.xxxLarge) }
-+
-     /// Controls in the text's colour rather than the app's.
-     func quietTint() -> some View { tint(.primary) }
- }
-@@ -141,13 +109,7 @@ struct Empty: View {
-     }
- 
+@@ -143,7 +144,7 @@ struct Empty: View {
      var body: some View {
--        VStack(spacing: 6) {
--            Text(title).font(.headline).foregroundStyle(.secondary)
+         VStack(spacing: 6) {
+             Text(title).font(.headline).foregroundStyle(.secondary)
 -            if let detail { Text(detail).font(.subheadline).foregroundStyle(.tertiary) }
--        }
--        .multilineTextAlignment(.center)
--        .padding(32)
--        .frame(maxWidth: .infinity, maxHeight: .infinity)
-+        ContentUnavailableView { Text(title) } description: { if let detail { Text(detail) } }
-     }
++            if let detail { Text(detail).font(.subheadline).foregroundStyle(.primary.opacity(0.6)) }
+         }
+         .multilineTextAlignment(.center)
+         .padding(32)
+@@ -202,7 +203,8 @@ struct ProgressLine: View {
+ 
+ extension Double {
+     /// "24%".
+-    var percent: String { formatted(.percent.precision(.fractionLength(0))) }
++    /// Begun reads 1%, never 0%, so the library and the page say the same.
++    var percent: String { (self >= 0.0005 && self < 0.01 ? 0.01 : self).formatted(.percent.precision(.fractionLength(0))) }
  }
  
+ extension Book {
 diff --git a/Shared/Views/LibraryView.swift b/Shared/Views/LibraryView.swift
-index de56404..9a72391 100644
+index de56404..397994f 100644
 --- a/Shared/Views/LibraryView.swift
 +++ b/Shared/Views/LibraryView.swift
-@@ -67,6 +67,9 @@ struct LibraryView: View {
-     @State private var details: Book.ID?
-     @State private var removing: Book?
-     @State private var naming: ShelfName?
-+    @Environment(\.dynamicTypeSize) private var textSize
-+    /// Two covers across instead of three once the titles under them need the room.
-+    private var large: Bool { textSize.isAccessibilitySize }
- 
-     var body: some View {
-         let all = model.library.books
-@@ -102,12 +105,9 @@ struct LibraryView: View {
-                                 SectionTitle(title: heading) {
-                                     Text(shown.count == 1 ? "1 book" : "\(shown.count) books")
-                                 }
--                                // One glass pass for every badge, not one each.
--                                GlassEffectContainer {
--                                    LazyVGrid(columns: [GridItem(.adaptive(minimum: Self.cell, maximum: Self.cell * 1.4), spacing: Self.spacing, alignment: .top)],
--                                              spacing: 28) {
--                                        ForEach(shown) { book in cell(book) }
--                                    }
-+                                LazyVGrid(columns: [GridItem(.adaptive(minimum: large ? Self.cell * 1.5 : Self.cell, maximum: Self.cell * 1.7), spacing: Self.spacing, alignment: .top)],
-+                                          spacing: 28) {
-+                                    ForEach(shown) { book in cell(book) }
-                                 }
-                             }
-                             .padding(.horizontal, Self.gutter)
-@@ -153,7 +153,7 @@ struct LibraryView: View {
+@@ -153,7 +153,8 @@ struct LibraryView: View {
      #else
      static let cell = 100.0
      static let spacing = 18.0
 -    static let gutter = 20.0
++    /// The system title's own margin, so the title, chips and covers share an edge.
 +    static let gutter = 16.0
      #endif
  
      /// The book read most recently and not finished, to pick up again.
-@@ -278,16 +278,13 @@ struct FilterBar: View {
-                                 Button("Delete Shelf", systemImage: "trash", role: .destructive) { removing = shelf }
-                             }
-                     }
--                    Button { naming = ShelfName() } label: {
--                        Image(systemName: "plus").font(.footnote.weight(.bold)).foregroundStyle(.secondary)
--                            .frame(width: 34, height: 34)
--                            .background(.fill.tertiary, in: .circle)
--                    }
--                    .buttonStyle(PressStyle())
-+                    Button { naming = ShelfName() } label: { Image(systemName: "plus").frame(height: 20) }
-+                    .buttonStyle(ChipStyle(on: false))
+@@ -287,7 +288,7 @@ struct FilterBar: View {
                      .accessibilityLabel("New shelf")
                      .accessibilityIdentifier("shelf.new")
                  }
 -                .padding(.horizontal, 20)
-+                .font(.subheadline).controlRow()
 +                .padding(.horizontal, LibraryView.gutter)
          }
          .scrollIndicators(.hidden)
          .confirmationDialog("Delete “\(removing?.name.value ?? "")”?", item: $removing, titleVisibility: .visible) { shelf in
-@@ -302,13 +299,8 @@ struct FilterBar: View {
- 
-     private func chip(_ name: String, _ value: LibraryFilter) -> some View {
-         let chosen = filter == value
--        return Button { withAnimation(Design.spring) { filter = value } } label: {
--            Text(name).font(.subheadline.weight(chosen ? .semibold : .medium)).lineLimit(1)
--                .foregroundStyle(chosen ? AnyShapeStyle(.background) : AnyShapeStyle(.primary))
--                .padding(.horizontal, 14).frame(height: 34)
--                .background(chosen ? AnyShapeStyle(.primary) : AnyShapeStyle(.fill.tertiary), in: .capsule)
--        }
--        .buttonStyle(PressStyle())
-+        return Button(name) { withAnimation(Design.spring) { filter = value } }
-+            .buttonStyle(ChipStyle(on: chosen))
+@@ -307,8 +308,10 @@ struct FilterBar: View {
+                 .foregroundStyle(chosen ? AnyShapeStyle(.background) : AnyShapeStyle(.primary))
+                 .padding(.horizontal, 14).frame(height: 34)
+                 .background(chosen ? AnyShapeStyle(.primary) : AnyShapeStyle(.fill.tertiary), in: .capsule)
++                .contentShape(Rectangle().inset(by: -5))
+         }
+         .buttonStyle(PressStyle())
++        .contentShape(Rectangle().inset(by: -5))
          .accessibilityIdentifier("filter.\(name)")
          .accessibilityAddTraits(filter == value ? .isSelected : [])
      }
-@@ -348,29 +340,30 @@ struct BookCell: View {
-     private var badge: some View {
-         let _ = model.library.arrivals
-         if model.library.file(book) == nil {
--            CoverBadge { Image(systemName: "arrow.down").font(.system(size: 10, weight: .bold)) }
-+            CoverBadge { Image(systemName: "arrow.down") }
-                 .accessibilityLabel("Downloading")
-         } else if book.finished.value {
--            CoverBadge { Image(systemName: "checkmark").font(.system(size: 10, weight: .bold)) }
-+            CoverBadge { Image(systemName: "checkmark") }
-         } else if book.started {
-             CoverBadge {
-                 Text(book.shownProgress)
--                    .font(.system(size: 11, weight: .semibold, design: .rounded))
-                     .monospacedDigit()
-             }
-         }
-     }
- }
- 
--/// A small mark on a cover's corner, in glass so it reads on any cover.
-+/// A small mark on a cover's corner, on a material so it reads on any cover.
- struct CoverBadge<Content: View>: View {
-     @ViewBuilder var content: Content
- 
+@@ -458,11 +461,11 @@ struct ContinueCard: View {
      var body: some View {
-         content
-+            .font(.caption.weight(.semibold))
-+            .controlRow()
-             .padding(.horizontal, 7)
-             .frame(minWidth: 22, minHeight: 22)
--            .glassEffect(.regular, in: .capsule)
-+            .background(.regularMaterial, in: .capsule)
-     }
- }
- 
-@@ -483,7 +476,7 @@ struct ContinueCard: View {
+         Button(action: open) {
+             HStack(alignment: .top, spacing: 18) {
+-                CoverView(book: book).frame(width: 78)
++                CoverView(book: book).frame(width: 92)
+                 VStack(alignment: .leading, spacing: 0) {
+-                    Text("Continue Reading")
+-                        .font(.footnote.weight(.medium))
+-                        .foregroundStyle(.secondary)
++                    Text("Continue · \(book.lastRead.timeIntervalSinceNow > -60 ? "just now" : book.lastRead.formatted(.relative(presentation: .named)))")
++                        .font(.footnote.weight(.semibold))
++                        .foregroundStyle(.primary.opacity(0.65))
+                     Text(book.title.value)
+                         .font(.system(.title3, design: .serif).weight(.semibold))
+                         .lineLimit(2)
+@@ -471,7 +474,7 @@ struct ContinueCard: View {
+                     if !book.author.value.isEmpty {
+                         Text(book.author.value)
+                             .font(.subheadline)
+-                            .foregroundStyle(.secondary)
++                            .foregroundStyle(.primary.opacity(0.65))
+                             .lineLimit(1)
+                             .padding(.top, 2)
+                     }
+@@ -479,14 +482,14 @@ struct ContinueCard: View {
+                     HStack(alignment: .firstTextBaseline) {
+                         Text(book.place.value?.chapter ?? "Read \(book.lastRead.formatted(.relative(presentation: .named)))")
+                             .font(.footnote)
+-                            .foregroundStyle(.secondary)
++                            .foregroundStyle(.primary.opacity(0.65))
                              .lineLimit(1)
                          Spacer(minLength: 12)
                          Text(book.shownProgress)
--                            .font(.system(.footnote, design: .rounded).weight(.semibold))
-+                            .font(.footnote.weight(.semibold))
+                             .font(.system(.footnote, design: .rounded).weight(.semibold))
                              .monospacedDigit()
                      }
-                     ProgressLine(value: book.progress, height: 4).padding(.top, 6)
-@@ -492,8 +485,8 @@ struct ContinueCard: View {
-             }
-             .fixedSize(horizontal: false, vertical: true)
-             .padding(16)
--            .glassEffect(.regular.interactive(), in: .rect(cornerRadius: Design.panel + 6))
--            .contentShape(.rect(cornerRadius: Design.panel + 6))
-+            .background(.fill.quaternary, in: .rect(cornerRadius: Design.panel))
-+            .contentShape(.rect(cornerRadius: Design.panel))
-         }
-         .buttonStyle(PressStyle())
-         .accessibilityIdentifier("library.continue")
-@@ -577,3 +570,17 @@ struct LibrarySearch: View {
-         .contentShape(.rect)
-     }
- }
-+
-+/// The system's small filled capsule, but answering over 44 points: its own answers only where it's drawn, 34 high.
-+struct ChipStyle: ButtonStyle {
-+    var on: Bool
-+    func makeBody(configuration: Configuration) -> some View {
-+        configuration.label
-+            .lineLimit(1)
-+            .foregroundStyle(on ? AnyShapeStyle(.background) : AnyShapeStyle(.primary))
-+            .padding(.horizontal, 14).frame(minHeight: 34)
-+            .background(on ? AnyShapeStyle(.tint) : AnyShapeStyle(.fill.secondary), in: .capsule)
-+            .opacity(configuration.isPressed ? 0.6 : 1)
-+            .padding(.vertical, 5).contentShape(.rect)
-+    }
-+}
-diff --git a/Shared/Views/ProfileView.swift b/Shared/Views/ProfileView.swift
-index 4814b38..59b6165 100644
---- a/Shared/Views/ProfileView.swift
-+++ b/Shared/Views/ProfileView.swift
-@@ -10,32 +10,21 @@ struct ProfileView: View {
- 
-     var body: some View {
-         NavigationStack {
--            ScrollView {
--                VStack(alignment: .leading, spacing: 12) {
--                    AccountRow().padding(.top, 8).environment(\.accent, .primary)
--                    if let status { footnote(status) }
--
--                    heading("Library")
--                    card {
--                        LabeledContent("Books", value: model.library.books.count.formatted()).frame(minHeight: Design.row)
--                        Hairline()
--                        LabeledContent("On This Device", value: Int64(size).formatted(.byteCount(style: .file))).frame(minHeight: Design.row)
--                        if let usage = sync.usage {
--                            Hairline()
--                            VStack(alignment: .leading, spacing: 8) {
--                                LabeledContent("In Your Account", value: "\(Int64(usage.used).formatted(.byteCount(style: .file))) of \(Int64(usage.quota).formatted(.byteCount(style: .file)))")
--                                ProgressLine(value: Double(usage.used) / Double(max(usage.quota, 1)), height: 4)
--                            }
--                            .padding(.vertical, 12)
-+            Form {
-+                Section { AccountRow().environment(\.accent, .primary).listRowInsets(EdgeInsets()).listRowBackground(Color.clear) } footer: { if let status { Text(status).accessibilityIdentifier("profile.note") } }
-+                Section("Library") {
-+                    LabeledContent("Books", value: model.library.books.count.formatted())
-+                    LabeledContent("On This Device", value: Int64(size).formatted(.byteCount(style: .file)))
-+                    if let usage = sync.usage {
-+                        VStack(alignment: .leading, spacing: 8) {
-+                            LabeledContent("In Your Account", value: "\(Int64(usage.used).formatted(.byteCount(style: .file))) of \(Int64(usage.quota).formatted(.byteCount(style: .file)))")
-+                            ProgressView(value: min(Double(usage.used) / Double(max(usage.quota, 1)), 1))
-                         }
-                     }
--
--                    heading("Appearance")
--                    AppearanceSection()
+-                    ProgressLine(value: book.progress, height: 4).padding(.top, 6)
++                    ProgressLine(value: book.progress, height: 6).padding(.top, 6)
                  }
--                .padding(.horizontal, 20)
--                .padding(.bottom, 30)
-+                Section("Appearance") { AppearanceSection().listRowInsets(EdgeInsets()).listRowBackground(Color.clear).dynamicTypeSize(...DynamicTypeSize.xxxLarge) }
+                 .frame(maxWidth: .infinity, alignment: .leading)
              }
-+            .formStyle(.grouped)
-             .navigationTitle("Profile")
-             #if os(iOS)
-             .navigationBarTitleDisplayMode(.inline)
-@@ -65,24 +54,4 @@ struct ProfileView: View {
-         guard let last = sync.lastSynced else { return "Not synced yet" }
-         return "Synced \(last.formatted(.relative(presentation: .named)))\(waiting)"
-     }
--
--    private func heading(_ text: String) -> some View {
--        Text(text)
--            .font(.headline)
--            .padding(.leading, 4)
--            .padding(.top, 20)
--            .accessibilityAddTraits(.isHeader)
--    }
--
--    private func card(@ViewBuilder _ content: () -> some View) -> some View {
--        VStack(alignment: .leading, spacing: 0) { content() }.panel(padding: 16)
--    }
--
--    private func footnote(_ text: String) -> some View {
--        Text(text)
--            .font(.footnote)
--            .foregroundStyle(.secondary)
--            .padding(.horizontal, 4)
--            .accessibilityIdentifier("profile.note")
--    }
- }
 diff --git a/Shared/Views/ReaderPanels.swift b/Shared/Views/ReaderPanels.swift
-index 835def7..d13fd4d 100644
+index 835def7..0645fdb 100644
 --- a/Shared/Views/ReaderPanels.swift
 +++ b/Shared/Views/ReaderPanels.swift
-@@ -10,13 +10,6 @@ struct ContentsPanel: View {
-     @AppStorage(Accent.key) private var accent = AppModel.accent
-     @State private var tab = Tab.contents
- 
--    /// Clear of the sheet's grab handle on a phone.
--    #if os(iOS)
--    static let top: CGFloat = 26
--    #else
--    static let top: CGFloat = 16
--    #endif
--
-     enum Tab: String, CaseIterable, Identifiable {
-         case contents = "Contents", highlights = "Highlights", bookmarks = "Bookmarks"
-         var id: String { rawValue }
-@@ -24,17 +17,20 @@ struct ContentsPanel: View {
- 
+@@ -25,7 +25,7 @@ struct ContentsPanel: View {
      var body: some View {
          let book = model.library.book(id)
--        VStack(spacing: 0) {
+         VStack(spacing: 0) {
 -            Tabs(options: Tab.allCases.map { ($0, $0.rawValue) }, selection: $tab, identifier: "contents.tabs")
--                .padding(.horizontal, 16)
--                .padding(.top, Self.top)
--                .padding(.bottom, 10)
--            Hairline()
--            switch tab {
--            case .contents: contents
--            case .highlights: highlights(book?.liveHighlights ?? [])
--            case .bookmarks: bookmarks(book?.liveBookmarks ?? [])
-+        NavigationStack {
-+            Group {
-+                switch tab {
-+                case .contents: contents
-+                case .highlights: highlights(book?.liveHighlights ?? [])
-+                case .bookmarks: bookmarks(book?.liveBookmarks ?? [])
-+                }
-+            }
-+            .listStyle(.plain)
-+            .scrollContentBackground(.hidden)
-+            .safeAreaBar(edge: .top) {
-+                Tabs(options: Tab.allCases.map { ($0, $0.rawValue) }, selection: $tab, identifier: "contents.tabs").scenePadding(.horizontal).padding(.vertical, 8)
-             }
-+            .panelBar(tab.rawValue, model)
++            Tabs(options: Tab.allCases.map { tab in (tab, tab.rawValue + count(tab, book)) }, selection: $tab, identifier: "contents.tabs")
+                 .padding(.horizontal, 16)
+                 .padding(.top, Self.top)
+                 .padding(.bottom, 10)
+@@ -38,6 +38,12 @@ struct ContentsPanel: View {
          }
      }
  
-@@ -48,17 +44,7 @@ struct ContentsPanel: View {
-                 Empty("No Contents")
-             } else {
-                 ScrollViewReader { proxy in
--                    ScrollView {
--                        LazyVStack(spacing: 0) {
--                            ForEach(lines) { line in
--                                contentsRow(line, current: line.id == current)
--                                    .id(line.id)
--                            }
--                        }
--                        .padding(.vertical, 6)
--                        .padding(.horizontal, 8)
--                    }
--                    .scrollIndicators(.never)
-+                    List(lines) { line in contentsRow(line, current: line.id == current).id(line.id) }
++    /// "Highlights 3": worth opening, or not.
++    private func count(_ tab: Tab, _ book: Book?) -> String {
++        let n = tab == .highlights ? book?.liveHighlights.count ?? 0 : tab == .bookmarks ? book?.liveBookmarks.count ?? 0 : 0
++        return n > 0 ? " \(n)" : ""
++    }
++
+     // MARK: Contents
+ 
+     private var contents: some View {
+@@ -59,6 +65,10 @@ struct ContentsPanel: View {
+                         .padding(.horizontal, 8)
+                     }
+                     .scrollIndicators(.never)
++                    #if os(iOS)
++                    // The last row fades before the sheet's round corners would cut it.
++                    .mask { VStack(spacing: 0) { Color.black; LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: 48) }.ignoresSafeArea() }
++                    #endif
                      .onAppear { if let current { proxy.scrollTo(current, anchor: .center) } }
                  }
              }
-@@ -77,7 +63,7 @@ struct ContentsPanel: View {
+@@ -66,29 +76,36 @@ struct ContentsPanel: View {
+     }
+ 
+     private func contentsRow(_ line: OpenBook.Line, current: Bool) -> some View {
+-        Button {
++        let read = !current && line.progress < open.progress
++        return Button {
+             open.markReturn()
+             open.go(line: line.id)
+             done()
+         } label: {
+             HStack(spacing: 10) {
+-                // The chapter you're in is marked, not painted.
+-                Circle().fill(current ? Color(hex: accent) : .clear).frame(width: 6, height: 6)
++                // What you've read has a tick, the chapter you're in a mark: the list says how the book is going.
++                ZStack {
++                    Color.clear.frame(height: 1)
++                    if current { Circle().fill(Color(hex: accent)).frame(width: 8, height: 8) }
++                    else if read { Image(systemName: "checkmark").font(.caption2.weight(.bold)).foregroundStyle(.primary.opacity(0.4)).accessibilityLabel("Read") }
++                }
++                .frame(width: 14)
                  Text(line.title)
                      .font(line.level == 0 ? .body : .callout)
                      .fontWeight(current ? .semibold : line.level == 0 ? .regular : .regular)
 -                    .foregroundStyle(line.level == 0 || current ? .primary : .secondary)
-+                    .foregroundStyle(line.level == 0 || current ? AnyShapeStyle(.primary) : AnyShapeStyle(.primary.opacity(0.7)))
++                    .foregroundStyle(line.level == 0 || current ? Color.primary : Color.primary.opacity(0.7))
                      .lineLimit(2)
                      .multilineTextAlignment(.leading)
                      .padding(.leading, CGFloat(min(line.level, 3)) * 14)
-@@ -85,12 +71,9 @@ struct ContentsPanel: View {
-                 Text(line.progress.percent)
-                     .font(.footnote)
+                 Spacer(minLength: 12)
+-                Text(line.progress.percent)
+-                    .font(.footnote)
++                Text(current ? "You’re here" : line.progress.percent)
++                    .font(.footnote.weight(current ? .semibold : .regular))
                      .monospacedDigit()
 -                    .foregroundStyle(.tertiary)
-+                    .foregroundStyle(.primary.opacity(0.7))
++                    .foregroundStyle(.primary.opacity(0.6))
              }
--            .padding(.horizontal, 8)
--            .frame(minHeight: Design.row)
+             .padding(.horizontal, 8)
+             .frame(minHeight: Design.row)
++            .background(current ? AnyShapeStyle(.primary.opacity(0.06)) : AnyShapeStyle(.clear), in: .rect(cornerRadius: 12))
          }
--        .buttonStyle(RowStyle())
+         .buttonStyle(RowStyle())
          .accessibilityIdentifier("contents.line.\(line.id)")
-         .accessibilityAddTraits(current ? .isSelected : [])
-     }
-@@ -112,18 +95,8 @@ struct ContentsPanel: View {
-             if list.isEmpty {
-                 Empty("No Highlights")
-             } else {
--                ScrollView {
--                    LazyVStack(alignment: .leading, spacing: 0) {
--                        ForEach(Array(grouped(list, anchor: \.anchor).enumerated()), id: \.offset) { _, group in
--                            Section {
--                                ForEach(group.marks) { highlight in highlightRow(highlight) }
--                            } header: {
--                                groupHeader(group.title)
--                            }
--                        }
--                    }
--                    .padding(.horizontal, 8)
--                    .padding(.bottom, 8)
-+                List(Array(grouped(list, anchor: \.anchor).enumerated()), id: \.offset) { _, group in
-+                    Section(group.title) { ForEach(group.marks) { highlight in highlightRow(highlight) } }
-                 }
-             }
-         }
-@@ -146,15 +119,13 @@ struct ContentsPanel: View {
+@@ -146,7 +163,7 @@ struct ContentsPanel: View {
                      Text("\(highlight.progress.percent) · \(highlight.made.formatted(.dateTime.day().month(.abbreviated).year()))")
                          .font(.caption)
                          .monospacedDigit()
 -                        .foregroundStyle(.tertiary)
-+                        .foregroundStyle(.primary.opacity(0.7))
++                        .foregroundStyle(.primary.opacity(0.6))
                  }
                  Spacer(minLength: 0)
              }
--            .padding(.horizontal, 8)
--            .padding(.vertical, 10)
-         }
--        .buttonStyle(RowStyle())
-         .contextMenu { Button("Remove Highlight", systemImage: "trash", role: .destructive) { open.remove(highlight: highlight.id) } }
-+        .swipeActions { Button("Remove", systemImage: "trash", role: .destructive) { open.remove(highlight: highlight.id) } }
-         .accessibilityIdentifier("highlight.\(highlight.id)")
-     }
- 
-@@ -163,18 +134,8 @@ struct ContentsPanel: View {
-             if list.isEmpty {
-                 Empty("No Bookmarks")
-             } else {
--                ScrollView {
--                    LazyVStack(alignment: .leading, spacing: 0) {
--                        ForEach(Array(grouped(list, anchor: \.anchor).enumerated()), id: \.offset) { _, group in
--                            Section {
--                                ForEach(group.marks) { mark in bookmarkRow(mark) }
--                            } header: {
--                                groupHeader(group.title)
--                            }
--                        }
--                    }
--                    .padding(.horizontal, 8)
--                    .padding(.bottom, 8)
-+                List(Array(grouped(list, anchor: \.anchor).enumerated()), id: \.offset) { _, group in
-+                    Section(group.title) { ForEach(group.marks) { mark in bookmarkRow(mark) } }
-                 }
-             }
-         }
-@@ -196,27 +157,26 @@ struct ContentsPanel: View {
+@@ -196,7 +213,7 @@ struct ContentsPanel: View {
                      Text("\(mark.progress.percent) · \(mark.made.formatted(.dateTime.day().month(.abbreviated).year()))")
                          .font(.caption)
                          .monospacedDigit()
 -                        .foregroundStyle(.tertiary)
-+                        .foregroundStyle(.primary.opacity(0.7))
++                        .foregroundStyle(.primary.opacity(0.6))
                  }
                  Spacer(minLength: 0)
              }
--            .padding(.horizontal, 8)
--            .padding(.vertical, 10)
-         }
--        .buttonStyle(RowStyle())
-         .contextMenu { Button("Remove Bookmark", systemImage: "trash", role: .destructive) { open.remove(bookmark: mark.id) } }
-+        .swipeActions { Button("Remove", systemImage: "trash", role: .destructive) { open.remove(bookmark: mark.id) } }
-         .accessibilityIdentifier("bookmark.\(mark.id)")
-     }
- 
--    private func groupHeader(_ title: String) -> some View {
--        Text(title.isEmpty ? " " : title)
--            .font(.footnote.weight(.semibold))
+@@ -211,7 +228,7 @@ struct ContentsPanel: View {
+     private func groupHeader(_ title: String) -> some View {
+         Text(title.isEmpty ? " " : title)
+             .font(.footnote.weight(.semibold))
 -            .foregroundStyle(.secondary)
--            .lineLimit(1)
--            .frame(maxWidth: .infinity, alignment: .leading)
--            .padding(.horizontal, 8)
--            .padding(.top, 14)
--            .padding(.bottom, 4)
-+}
-+
-+private extension View {
-+    /// A reader panel's bar: its name, and on a phone the way out. On the Mac the panel is a card its button closes.
-+    func panelBar(_ title: String, _ model: AppModel) -> some View {
-+        self.navigationTitle(title)
-+            #if os(iOS)
-+            .navigationBarTitleDisplayMode(.inline)
-+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button(role: .close) { model.panel = nil }.accessibilityIdentifier("panel.close") } }
-+            #endif
-     }
- }
- 
-@@ -231,19 +191,24 @@ struct BookSearchPanel: View {
-     @State private var searched = ""
-     /// Indexed and found to have no words: pictures of pages.
-     @State private var textless = false
--    @FocusState private var typing: Bool
-+    @State private var searching = true
-+    #if os(iOS)
-+    private static let field = SearchFieldPlacement.navigationBarDrawer(displayMode: .always)
-+    #else
-+    private static let field = SearchFieldPlacement.automatic
-+    #endif
++            .foregroundStyle(.primary.opacity(0.7))
+             .lineLimit(1)
+             .frame(maxWidth: .infinity, alignment: .leading)
+             .padding(.horizontal, 8)
+@@ -273,7 +290,7 @@ struct BookSearchPanel: View {
+                 LazyVStack(alignment: .leading, spacing: 0) {
+                     Text(hits.count == 1 ? "1 match" : "\(hits.count) matches")
+                         .font(.footnote)
+-                        .foregroundStyle(.tertiary)
++                        .foregroundStyle(.primary.opacity(0.6))
+                         .padding(.horizontal, 8)
+                         .padding(.top, 10)
+                     ForEach(groups, id: \.part) { group in
+@@ -296,7 +313,7 @@ struct BookSearchPanel: View {
+                         } header: {
+                             Text(heading(group.part))
+                                 .font(.footnote.weight(.semibold))
+-                                .foregroundStyle(.secondary)
++                                .foregroundStyle(.primary.opacity(0.7))
+                                 .lineLimit(1)
+                                 .frame(maxWidth: .infinity, alignment: .leading)
+                                 .padding(.horizontal, 8)
+@@ -336,7 +353,7 @@ struct SearchField: View {
  
      var body: some View {
--        VStack(spacing: 0) {
--            SearchField(text: $text, prompt: "Search this book", typing: $typing)
--                .padding(.horizontal, 16)
--                .padding(.top, ContentsPanel.top)
--                .padding(.bottom, 12)
--            Hairline()
-+        NavigationStack {
-             results
-+                .searchable(text: $text, isPresented: $searching, placement: Self.field, prompt: "Search this book")
-+                .autocorrectionDisabled()
-+                #if os(iOS)
-+                .textInputAutocapitalization(.never)
-+                #endif
-+                .panelBar("Search", model)
-         }
--        .onAppear { typing = true }
--        .onChange(of: model.finds) { typing = true }
-+        .onChange(of: model.finds) { searching = true }
-         .task(id: "\(text) \(model.library.indexing)") {
-             guard let found = await model.library.find(text, in: id) else { return }
-             // Indexing reruns the search; the list only changes if what it found did, so a tap isn't lost to a redraw.
-@@ -269,45 +234,32 @@ struct BookSearchPanel: View {
-             }
-             .frame(maxHeight: .infinity)
-         } else {
--            ScrollView {
--                LazyVStack(alignment: .leading, spacing: 0) {
--                    Text(hits.count == 1 ? "1 match" : "\(hits.count) matches")
--                        .font(.footnote)
--                        .foregroundStyle(.tertiary)
--                        .padding(.horizontal, 8)
--                        .padding(.top, 10)
--                    ForEach(groups, id: \.part) { group in
--                        Section {
--                            ForEach(group.hits) { hit in
--                                Button {
--                                    if EPUBReader.traces { Log.note("search: tapped hit on part \(hit.part)") }
--                                    open.markReturn()
--                                    open.go(to: hit, query: SearchQuery(text))
--                                    done()
--                                } label: {
--                                    Snippet(hit: hit)
--                                        .frame(maxWidth: .infinity, alignment: .leading)
--                                        .padding(.horizontal, 8)
--                                        .padding(.vertical, 9)
--                                }
--                                .buttonStyle(RowStyle())
--                                .accessibilityIdentifier("search.hit")
-+            List {
-+                Text(hits.count == 1 ? "1 match" : "\(hits.count) matches")
-+                    .font(.footnote).foregroundStyle(.primary.opacity(0.7))
-+                    .listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 20)).listRowSeparator(.hidden).listRowBackground(Color.clear)
-+                ForEach(groups, id: \.part) { group in
-+                    Section(heading(group.part)) {
-+                        ForEach(group.hits) { hit in
-+                            Button {
-+                                if EPUBReader.traces { Log.note("search: tapped hit on part \(hit.part)") }
-+                                open.markReturn()
-+                                open.go(to: hit, query: SearchQuery(text))
-+                                done()
-+                            } label: {
-+                                Snippet(hit: hit).frame(maxWidth: .infinity, alignment: .leading)
-                             }
--                        } header: {
--                            Text(heading(group.part))
--                                .font(.footnote.weight(.semibold))
--                                .foregroundStyle(.secondary)
--                                .lineLimit(1)
--                                .frame(maxWidth: .infinity, alignment: .leading)
--                                .padding(.horizontal, 8)
--                                .padding(.top, 14)
--                                .padding(.bottom, 2)
--                                        }
-+                            .listRowBackground(Color.clear)
-+                            .accessibilityIdentifier("search.hit")
-+                        }
-                     }
-                 }
--                .padding(.horizontal, 8)
--                .padding(.bottom, 8)
-             }
-+            .listStyle(.plain)
-+            .listSectionSpacing(.compact)
-+            .environment(\.defaultMinListHeaderHeight, 28)
-+            .environment(\.defaultMinListRowHeight, 28)
-+            .scrollContentBackground(.hidden)
-             .scrollDismissesKeyboard(.interactively)
-         }
-     }
-@@ -328,37 +280,6 @@ struct BookSearchPanel: View {
-     }
- }
- 
--/// A search field: a quiet capsule with the glass's symbol and a way to clear it.
--struct SearchField: View {
--    @Binding var text: String
--    var prompt: String
--    var typing: FocusState<Bool>.Binding
--
--    var body: some View {
--        HStack(spacing: 8) {
+         HStack(spacing: 8) {
 -            Image(systemName: "magnifyingglass").foregroundStyle(.secondary).font(.subheadline.weight(.medium))
--            TextField(prompt, text: $text)
--                .textFieldStyle(.plain)
--                .focused(typing)
--                .autocorrectionDisabled()
--                #if os(iOS)
--                .textInputAutocapitalization(.never)
--                .submitLabel(.search)
--                #endif
--                .accessibilityIdentifier("search.field")
--            if !text.isEmpty {
--                Button("Clear", systemImage: "xmark.circle.fill") { text = "" }
--                    .labelStyle(.iconOnly)
--                    .buttonStyle(.plain)
++            Image(systemName: "magnifyingglass").foregroundStyle(.primary.opacity(0.7)).font(.subheadline.weight(.medium))
+             TextField(prompt, text: $text)
+                 .textFieldStyle(.plain)
+                 .focused(typing)
+@@ -350,7 +367,7 @@ struct SearchField: View {
+                 Button("Clear", systemImage: "xmark.circle.fill") { text = "" }
+                     .labelStyle(.iconOnly)
+                     .buttonStyle(.plain)
 -                    .foregroundStyle(.tertiary)
--            }
--        }
--        .padding(.horizontal, 12)
--        .frame(height: Tabs<Int>.height + 2)
--        .background(.fill.tertiary, in: .capsule)
--    }
--}
--
- /// A search result's words, the match marked as a highlighter would.
- struct Snippet: View {
-     let hit: SearchHit
-@@ -368,9 +289,9 @@ struct Snippet: View {
++                    .foregroundStyle(.primary.opacity(0.6))
+             }
+         }
+         .padding(.horizontal, 12)
+@@ -368,9 +385,9 @@ struct Snippet: View {
          match.backgroundColor = Color.yellow.opacity(0.35)
          match.foregroundColor = .primary
          var before = AttributedString(hit.before)
 -        before.foregroundColor = .secondary
-+        before.foregroundColor = Color.primary.opacity(0.7)
++        before.foregroundColor = .primary.opacity(0.7)
          var after = AttributedString(hit.after)
 -        after.foregroundColor = .secondary
-+        after.foregroundColor = Color.primary.opacity(0.7)
++        after.foregroundColor = .primary.opacity(0.7)
          return Text(before + match + after)
              .font(.system(.callout, design: .serif))
              .lineLimit(3)
-@@ -389,13 +310,15 @@ struct AppearancePanel: View {
- 
-     var body: some View {
-         #if os(iOS)
--        ScrollView { page }.scrollBounceBehavior(.basedOnSize)
-+        NavigationStack {
-+            ScrollView { settings.quietTint().scenePadding() }
-+                .scrollBounceBehavior(.basedOnSize)
-+                .panelBar("Appearance", AppModel.shared)
-+                .navigationDestination(isPresented: $choosingFace) {
-+                    ScrollView { faces.quietTint().scenePadding() }.navigationTitle("Typeface")
-+                }
-+        }
-         #else
--        page
--        #endif
--    }
--
--    private var page: some View {
-         Group {
-             if choosingFace {
-                 faces.transition(.move(edge: .trailing).combined(with: .opacity))
-@@ -405,11 +328,9 @@ struct AppearancePanel: View {
-         }
-         .quietTint()
-         .padding(Design.margin)
--        #if os(iOS)
--        .padding(.top, 8)
--        #endif
-         .frame(maxWidth: .infinity, alignment: .topLeading)
-         .clipped()
-+        #endif
-     }
- 
-     private func show(faces: Bool) {
-@@ -437,26 +358,20 @@ struct AppearancePanel: View {
-                     Hairline()
-                     switchRow("Hyphenate", $typography.hyphens, "appearance.hyphens")
-                 }
--                .panel(glass: false)
-+                .panel()
-             }
-         }
-     }
- 
-     private func switchRow(_ title: String, _ on: Binding<Bool>, _ identifier: String) -> some View {
--        HStack {
--            Text(title)
--            Spacer(minLength: 12)
--            Toggle(title, isOn: on)
--                .labelsHidden()
--                .toggleStyle(.switch)
--                // The text's colour, but never white: a white track hides the switch's white knob.
--                .tint(scheme == .dark ? Color(white: 0.5) : .primary)
--                #if os(macOS)
--                .controlSize(.small)
--                #endif
--                .accessibilityIdentifier(identifier)
--        }
--        .frame(minHeight: Design.row)
-+        Toggle(title, isOn: on)
-+            .toggleStyle(.switch)
-+            .tint(.green)
-+            #if os(macOS)
-+            .controlSize(.small)
-+            #endif
-+            .accessibilityIdentifier(identifier)
-+            .frame(minHeight: Design.row)
-     }
- 
-     private var typeface: some View {
-@@ -464,8 +379,8 @@ struct AppearancePanel: View {
+@@ -464,7 +481,7 @@ struct AppearancePanel: View {
              HStack {
                  Text("Typeface").foregroundStyle(.primary)
                  Spacer(minLength: 12)
 -                Text(typography.face.name).font(typography.face.font(size: 16)).foregroundStyle(.secondary)
--                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
 +                Text(typography.face.name).font(typography.face.font(size: 16)).foregroundStyle(.primary.opacity(0.7))
-+                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.primary.opacity(0.7))
+                 Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
              }
              .frame(minHeight: Design.row)
-             .padding(.horizontal, 14)
-@@ -519,7 +434,7 @@ struct AppearancePanel: View {
- 
-     private func step(_ label: String, _ identifier: String, font: Font, action: @escaping () -> Void) -> some View {
-         Button(action: action) {
--            Text("A").font(font).frame(width: 22, height: 28).contentShape(.rect)
-+            Text("A").font(font).frame(width: 44, height: 44).contentShape(.rect)
-         }
-         .buttonStyle(PressStyle())
-         .buttonRepeatBehavior(.enabled)
-@@ -542,8 +457,8 @@ struct AppearancePanel: View {
-                                     .strokeBorder(chosen ? AnyShapeStyle(.primary) : AnyShapeStyle(.separator), lineWidth: chosen ? 2 : 1)
+@@ -543,7 +560,7 @@ struct AppearancePanel: View {
                              }
                          Text(paper.name)
--                            .font(.caption2.weight(chosen ? .semibold : .regular))
+                             .font(.caption2.weight(chosen ? .semibold : .regular))
 -                            .foregroundStyle(chosen ? .primary : .secondary)
-+                            .font(.caption.weight(chosen ? .semibold : .regular))
-+                            .foregroundStyle(chosen ? AnyShapeStyle(.primary) : AnyShapeStyle(.primary.opacity(0.7)))
++                            .foregroundStyle(chosen ? Color.primary : Color.primary.opacity(0.7))
                      }
                  }
                  .buttonStyle(PressStyle())
-@@ -577,25 +492,20 @@ struct AppearancePanel: View {
- 
-     private var faces: some View {
-         VStack(alignment: .leading, spacing: 14) {
--            Button { show(faces: false) } label: {
--                HStack(spacing: 6) {
--                    Image(systemName: "chevron.left").font(.body.weight(.semibold))
--                    Text("Typeface").font(.headline)
--                }
--                .frame(minHeight: Tabs<Int>.height)
--                .contentShape(.rect)
--            }
--            .buttonStyle(PressStyle())
--            .accessibilityLabel("Back")
--            .accessibilityIdentifier("appearance.back")
-+            #if os(macOS)
-+            Button("Typeface", systemImage: "chevron.left") { show(faces: false) }
-+                .buttonStyle(.borderless)
-+                .accessibilityLabel("Back")
-+                .accessibilityIdentifier("appearance.back")
-+            #endif
-             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) {
-                 ForEach(Face.allCases) { face in
-                     let chosen = typography.face == face
-                     Button { typography.face = face } label: {
+@@ -595,7 +612,7 @@ struct AppearancePanel: View {
                          VStack(spacing: 2) {
                              Text("Aa").font(face.font(size: 22)).frame(height: 30)
--                            Text(face.name).font(.caption2).lineLimit(1).minimumScaleFactor(0.8).frame(height: 14)
+                             Text(face.name).font(.caption2).lineLimit(1).minimumScaleFactor(0.8).frame(height: 14)
 -                                .foregroundStyle(chosen ? .primary : .secondary)
-+                            Text(face.name).font(.caption).lineLimit(1).minimumScaleFactor(0.8).frame(height: 14)
-+                                .foregroundStyle(chosen ? AnyShapeStyle(.primary) : AnyShapeStyle(.primary.opacity(0.7)))
++                                .foregroundStyle(chosen ? Color.primary : Color.primary.opacity(0.7))
                          }
                          .frame(maxWidth: .infinity)
                          .frame(height: 62)
 diff --git a/Shared/Views/ReaderScreen.swift b/Shared/Views/ReaderScreen.swift
-index 969db82..7a756de 100644
+index 969db82..8bd42e5 100644
 --- a/Shared/Views/ReaderScreen.swift
 +++ b/Shared/Views/ReaderScreen.swift
-@@ -40,6 +40,10 @@ struct ReaderScreen: View {
+@@ -36,12 +36,16 @@ struct ReaderScreen: View {
+     var body: some View {
+         ZStack {
+             colors.pageColor.ignoresSafeArea()
++            #if os(iOS)
++            colors.inkColor.opacity(controls ? (colors.scheme == .dark ? 0.125 : 0.05) : 0).ignoresSafeArea()
++            #endif
+             if let open {
                  VStack(spacing: 0) {
                      ReaderHeader(open: open, title: book?.title.value ?? "", colors: colors, accent: accent, controls: controls, height: top)
                      page(open)
-+                        #if os(iOS)
-+                        // Smaller, not laid out again: the lines stay as they were, and your place with them.
-+                        .scaleEffect(controls ? 0.87 : 1, anchor: UnitPoint(x: 0.5, y: 0.22))
-+                        #endif
                      ReaderFooter(open: open, colors: colors, controls: controls, height: bottom)
                  }
++                .modifier(StepsBack(on: controls, colors: colors))
                  .overlay { placed(marker(open), near: open.markRect) }
-@@ -62,16 +66,9 @@ struct ReaderScreen: View {
-                         // the controls are up. (In the top bar its words didn't fit beside the tools on a phone.)
-                         if open.cameFrom != nil, open.markRect == nil {
-                             Button { open.goBack() } label: {
--                                Label("Back to Your Page", systemImage: "arrow.uturn.backward")
--                                    .font(.footnote.weight(.semibold))
--                                    .lineLimit(1)
--                                    .fixedSize()
--                                    .padding(.horizontal, 14)
--                                    .frame(height: 36)
--                                    .contentShape(.capsule)
-+                                Label("Back to Your Page", systemImage: "arrow.uturn.backward").lineLimit(1).fixedSize()
-                             }
--                            .buttonStyle(.plain)
--                            .glassEffect(.regular.interactive(), in: .capsule)
-+                            .buttonStyle(.glass).controlSize(.large)
+                 .overlay(alignment: .top) {
+                     // On a phone or iPad the panels are sheets from the reader itself, which stays while you read: from
+@@ -75,9 +79,11 @@ struct ReaderScreen: View {
                              .transition(.opacity)
                              .accessibilityIdentifier("reader.back.pill")
                          }
-@@ -261,15 +258,16 @@ struct ReaderScreen: View {
-             .sensoryFeedback(.selection, trigger: open.bookmarked)
++                        if !controls { finished(open) }
+                         if controls { Scrubber(open: open, title: book?.title.value ?? "").transition(.opacity.combined(with: .offset(y: 8))) }
+                     }
+-                    .padding(.bottom, controls ? 0 : bottom + 6)
++                    // In the footer's place, so it never lies on a line.
++                    .padding(.bottom, controls ? 0 : -1)
+                     }
+                 }
+             } else if let failure {
+@@ -94,6 +100,8 @@ struct ReaderScreen: View {
+         .ignoresSafeArea(.keyboard)
+         .quietTint()
+         #if os(iOS)
++        // The colours sit beside the words on a page of its full size.
++        .onChange(of: open?.hasSelection) { if open?.hasSelection == true { controls = false } }
+         .sheet(isPresented: showing(.contents)) {
+             if let open { ContentsPanel(open: open, id: id) { jumped() }.environment(model).presentation(.contents).closesOnEscape(model).findShortcut(model) }
          }
-         .padding(.horizontal, 4)
-+        .controlRow()
-         .glassEffect(.regular.interactive(), in: .capsule)
+@@ -142,6 +150,7 @@ struct ReaderScreen: View {
+         .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: controls)
+         .task(id: "\(id) \(model.library.arrivals)") { start() }
+         .onChange(of: typography) { apply() }
++        .modifier(KeepsPace(open: open, controls: controls, typography: typography))
+         .onChange(of: scheme) { apply() }
+         .onChange(of: book?.highlights) { open?.refresh() }
+         .onChange(of: book?.bookmarks) { open?.refresh() }
+@@ -182,6 +191,13 @@ struct ReaderScreen: View {
+         }
      }
  
-     private func tool(_ symbol: String, _ label: String, _ identifier: String, action: @escaping () -> Void) -> some View {
-         Button(action: action) {
-             Image(systemName: symbol)
--                .font(.system(size: GlassCircle.symbol, weight: .medium))
-+                .font(.title3)
-                 .contentTransition(.symbolEffect(.replace))
--                .frame(width: GlassCircle.size - 2, height: GlassCircle.size)
-+                .frame(width: GlassCircle.size, height: GlassCircle.size)
-                 .contentShape(.rect)
-         }
-         .buttonStyle(.plain)
-@@ -299,7 +297,7 @@ struct ReaderScreen: View {
++    @ViewBuilder private func finished(_ open: OpenBook) -> some View {
++        if open.progress >= 1, open.ready, open.cameFrom == nil {
++            Button { model.close() } label: { Label("Finished. Back to Library", systemImage: "checkmark").font(.subheadline.weight(.semibold)).padding(.horizontal, 16).frame(height: 44).contentShape(.capsule) }
++                .buttonStyle(.plain).glassEffect(.regular.interactive(), in: .capsule).transition(.opacity).accessibilityIdentifier("reader.finished")
++        }
++    }
++
+     // MARK: Controls
+ 
+     private func bar(_ open: OpenBook) -> some View {
+@@ -299,12 +315,17 @@ struct ReaderScreen: View {
      private func placed(_ content: some View, near rect: CGRect?) -> some View {
          GeometryReader { proxy in
              let size = proxy.size
 -            let width: CGFloat = 270, height: CGFloat = 52, gap: CGFloat = 28
-+            let width: CGFloat = 300, height: CGFloat = 52, gap: CGFloat = 28
++            let width: CGFloat = 280, height: CGFloat = 52, gap: CGFloat = 28
              if let rect, rect != .zero {
                  // The page starts under the header; the rect is in the page's own coordinates.
                  let below = top + rect.maxY + gap
-@@ -319,7 +317,7 @@ struct ReaderScreen: View {
-         let tapped = open.tapped
-         if open.hasSelection || tapped != nil {
-             let current = tapped.flatMap { id in book?.highlights.first { $0.id == id }?.tint }
--            HStack(spacing: 6) {
-+            HStack(spacing: 0) {
-                 ForEach(Tint.allCases, id: \.self) { tint in
-                     Button {
-                         if let tapped { open.recolor(tapped, tint) } else { open.highlight(tint) }
-@@ -329,7 +327,7 @@ struct ReaderScreen: View {
+                 let above = top + rect.minY - gap - height
++                #if os(iOS)
++                // Over the words: the iPhone puts Copy, Look Up and Translate under them, and used to cover the colours.
++                let y = above >= 4 ? above : min(below + 48, size.height - bottom - height)
++                #else
+                 let y = below + height <= size.height - bottom ? below : max(top, above)
++                #endif
+                 let x = min(max(rect.midX, width / 2 + 12), size.width - width / 2 - 12)
+                 content.position(x: x, y: y + height / 2)
+             } else {
+@@ -329,8 +350,8 @@ struct ReaderScreen: View {
                              .overlay { Circle().strokeBorder(.white.opacity(0.35), lineWidth: 0.5) }
                              .padding(3)
                              .overlay { if current == tint { Circle().strokeBorder(.primary, lineWidth: 2) } }
 -                            .frame(width: 38, height: 38)
-+                            .frame(width: 44, height: 44)
-                             .contentShape(.circle)
+-                            .contentShape(.circle)
++                            .frame(width: 40, height: 44)
++                            .contentShape(.rect)
                      }
                      .buttonStyle(PressStyle())
-@@ -340,9 +338,8 @@ struct ReaderScreen: View {
-                     Rectangle().fill(.separator).frame(width: 1, height: 22).padding(.horizontal, 4)
-                     Button("Remove Highlight", systemImage: "trash") { open.remove(highlight: tapped) }
+                     .accessibilityLabel(tapped == nil ? "Highlight \(tint.name.lowercased())" : tint.name)
+@@ -342,13 +363,16 @@ struct ReaderScreen: View {
                          .labelStyle(.iconOnly)
--                        .font(.system(size: 16, weight: .medium))
--                        .buttonStyle(PressStyle())
+                         .font(.system(size: 16, weight: .medium))
+                         .buttonStyle(PressStyle())
 -                        .frame(width: 38, height: 38)
-+                        .buttonStyle(.borderless)
 +                        .frame(width: 44, height: 44)
                          .accessibilityIdentifier("highlight.remove")
                  }
              }
-@@ -440,21 +437,16 @@ struct GlassCircle: View {
- 
-     #if os(macOS)
-     static let size: CGFloat = 34
--    static let symbol: CGFloat = 14
-     #else
--    static let size: CGFloat = 44
--    static let symbol: CGFloat = 17
-+    static let size: CGFloat = 48
-     #endif
- 
-     var body: some View {
--        Button(action: action) {
--            Image(systemName: symbol).font(.system(size: Self.symbol, weight: .semibold))
--                .frame(width: Self.size, height: Self.size).contentShape(.circle)
--        }
--        .buttonStyle(.plain)
--        .glassEffect(.regular.interactive(), in: .circle)
--        .accessibilityLabel(label)
--        .help(label)
-+        Button(action: action) { Image(systemName: symbol).fontWeight(.semibold).frame(width: 24, height: 24) }
-+            .buttonStyle(.glass).buttonBorderShape(.circle).controlSize(.large)
-+            .controlRow()
-+            .accessibilityLabel(label)
-+            .help(label)
+             .padding(.horizontal, 8)
+             .frame(height: 52)
+-            .glassEffect(.regular.interactive(), in: .capsule)
++            // Nearly the page's own colour: it lies on the words, and they mustn't read through it.
++            .glassEffect(.regular.tint(colors.pageColor.opacity(0.9)).interactive(), in: .capsule)
++            .overlay(Capsule().strokeBorder(colors.inkColor.opacity(0.1), lineWidth: 0.5))
++            .shadow(color: .black.opacity(0.14), radius: 12, y: 4)
+             .transition(.scale(scale: 0.92).combined(with: .opacity))
+             .sensoryFeedback(.selection, trigger: current)
+         }
+@@ -426,6 +450,34 @@ struct ReaderScreen: View {
      }
  }
  
-@@ -503,9 +495,9 @@ private struct ReaderHeader: View {
- 
-     var body: some View {
++/// With the controls up the page steps back, whole: no line is under them, none is laid out again, and your place stays
++/// where it was. On the Mac there is room for both.
++private struct StepsBack: ViewModifier {
++    let on: Bool, colors: PaperColors
++    func body(content: Content) -> some View {
++        #if os(iOS)
++        content
++            .background { if on { RoundedRectangle(cornerRadius: 28).fill(colors.pageColor).stroke(colors.inkColor.opacity(0.1)).shadow(color: .black.opacity(0.14), radius: 24, y: 8).ignoresSafeArea().transition(.opacity) } }
++            .scaleEffect(on ? 0.796875 : 1, anchor: UnitPoint(x: 0.5, y: 0.375))
++            // As much air above it as below.
++            .offset(y: on ? -4 : 0)
++        #else
++        content
++        #endif
++    }
++}
++
++/// Learns how long a page takes you, from the page turns.
++private struct KeepsPace: ViewModifier {
++    let open: OpenBook?, controls: Bool, typography: Typography
++    func body(content: Content) -> some View {
++        content
++            .onChange(of: open?.page()?.page) { _, page in if let page, !controls { Pace.shared.turned(to: page) } }
++            .onChange(of: controls) { Pace.shared.pause() }
++            .onChange(of: typography) { Pace.shared.reset() }
++    }
++}
++
+ /// A round glass button with one symbol.
+ struct GlassCircle: View {
+     let symbol: String
+@@ -487,6 +539,8 @@ private extension View {
+             .quietTint()
+             .presentationDetents(panel == .search ? [.large] : panel == .appearance ? [.height(720), .large] : [.medium, .large])
+             .presentationDragIndicator(.visible)
++            // Solid: a list is read on it, and the page under it is words too.
++            .presentationBackground(Color(.systemBackground))
+             #endif
+     }
+ }
+@@ -505,7 +559,7 @@ private struct ReaderHeader: View {
          Text(open.heading ?? title)
--            .font(.caption.weight(.medium))
-+            .font(.caption)
+             .font(.caption.weight(.medium))
              .lineLimit(1)
 -            .foregroundStyle(colors.inkColor.opacity(0.42))
-+            .foregroundStyle(colors.inkColor.opacity(0.66))
++            .foregroundStyle(colors.inkColor.opacity(0.625))
              .frame(maxWidth: .infinity)
              .padding(.horizontal, 90)
              .frame(height: height, alignment: .center)
-@@ -514,7 +506,7 @@ private struct ReaderHeader: View {
-                 // A bookmarked page wears a ribbon at its corner.
-                 if open.bookmarked, !controls {
-                     Image(systemName: "bookmark.fill")
--                        .font(.system(size: 15, weight: .semibold))
-+                        .font(.subheadline.weight(.semibold))
-                         // In the page's own ink, unless a colour was chosen.
-                         .foregroundStyle(accent == Accent.standard ? colors.inkColor : Color(hex: accent))
-                         .padding(.trailing, 24)
-@@ -543,9 +535,9 @@ private struct ReaderFooter: View {
+@@ -539,15 +593,17 @@ private struct ReaderFooter: View {
+ 
+     var body: some View {
+         HStack {
+-            Text(open.remaining).accessibilityIdentifier("reader.remaining")
++            Text(Pace.shared.left(open.pagesLeft) ?? open.remaining).accessibilityIdentifier("reader.remaining")
              Spacer()
              Text(open.progress.percent).accessibilityIdentifier("reader.progress")
          }
--        .font(.caption.weight(.medium))
-+        .font(.caption)
+         .font(.caption.weight(.medium))
++        .lineLimit(1)
++        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
          .monospacedDigit()
 -        .foregroundStyle(colors.inkColor.opacity(0.42))
-+        .foregroundStyle(colors.inkColor.opacity(0.66))
++        .foregroundStyle(colors.inkColor.opacity(0.625))
          .frame(height: height)
          .padding(.horizontal, 24)
-         .opacity(controls || !open.ready ? 0 : 1)
+-        .opacity(controls || !open.ready ? 0 : 1)
++        .opacity(controls || !open.ready || open.cameFrom != nil || open.progress >= 1 ? 0 : 1)
+     }
+ }
 diff --git a/Shared/Views/Scrubber.swift b/Shared/Views/Scrubber.swift
-index ebdf89f..d2b42d3 100644
+index ebdf89f..b2d8f71 100644
 --- a/Shared/Views/Scrubber.swift
 +++ b/Shared/Views/Scrubber.swift
-@@ -30,7 +30,7 @@ struct Scrubber: View {
-         }
-     }
- 
--    private static let bar: CGFloat = 30
-+    private static let bar: CGFloat = 44
-     /// A page per this many points sideways on the bar.
-     private static let pageWidth: CGFloat = 14
-     /// From this high above the bar it starts to speed up, and at `top` it's the whole book across.
-@@ -51,20 +51,21 @@ struct Scrubber: View {
+@@ -51,7 +51,7 @@ struct Scrubber: View {
                  Text(page.map { "p \($0.page + 1) of \($0.of) · \(at.percent)" } ?? at.percent)
                      .font(.footnote)
                      .monospacedDigit()
@@ -1143,20 +555,32 @@ index ebdf89f..d2b42d3 100644
                      .lineLimit(1)
              }
              .accessibilityHidden(true)
-             Text(drag?.moved == true ? drag?.speed.name ?? "" : "")
--                .font(.caption2.weight(.semibold))
-+                .font(.caption.weight(.semibold))
-                 .foregroundStyle(.tint)
-                 .frame(maxWidth: .infinity, minHeight: 14, alignment: .leading)
+@@ -62,6 +62,7 @@ struct Scrubber: View {
                  .accessibilityHidden(true)
              bar(at: at, parts: parts, current: part)
          }
-+        .controlRow()
++        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
          .padding(.horizontal, 20)
--        .padding(.top, 12)
--        .padding(.bottom, 8)
-+        .padding(.top, 14)
-+        .padding(.bottom, 4)
-         .glassEffect(.regular, in: .rect(cornerRadius: 24))
-         .frame(maxWidth: 560)
-         .padding(.horizontal, 14)
+         .padding(.top, 12)
+         .padding(.bottom, 8)
+diff --git a/iOS/ReadApp.swift b/iOS/ReadApp.swift
+index 7601f9c..509bb7a 100644
+--- a/iOS/ReadApp.swift
++++ b/iOS/ReadApp.swift
+@@ -62,6 +62,16 @@ struct RootView: View {
+                     }
+                     .sharedBackgroundVisibility(.hidden)
+                 }
++                // The covers fade out before the search field: nothing shows through it or under it.
++                .overlay(alignment: .bottom) {
++                    if !model.searching {
++                        VStack(spacing: 0) {
++                            LinearGradient(colors: [Color(.systemBackground).opacity(0), Color(.systemBackground)], startPoint: .top, endPoint: .bottom).frame(height: 32)
++                            Color(.systemBackground).frame(height: 1).background(Color(.systemBackground), ignoresSafeAreaEdges: .bottom)
++                        }
++                        .allowsHitTesting(false)
++                    }
++                }
+                 .searchable(text: $model.query, isPresented: $model.searching, prompt: "Titles, authors and words inside")
+         }
+         .findShortcut(model)

@@ -23,14 +23,14 @@ struct TimelineSketch: View {
         }
         .mapStyle(.standard(pointsOfInterest: .excludingAll)).mapControlVisibility(.hidden)
         // Apple's mark and Legal stand clear of the buttons.
-        .safeAreaPadding(.leading, 60)
+        .safeAreaPadding(.leading, 68)
         .overlay(alignment: .topTrailing) { round("person.crop.circle", tint: blue).padding(.trailing, 16).padding(.top, 8) }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             VStack(spacing: 10) {
                 HStack(alignment: .bottom) {
-                    VStack(spacing: 0) { Image(systemName: "globe.asia.australia.fill").cell(); Rectangle().fill(.separator).frame(width: 22, height: 1); Image(systemName: "flame.fill").cell() }.glassEffect(.regular.tint(ground), in: .capsule)
+                    VStack(spacing: 0) { Image(systemName: "globe.asia.australia.fill").cell(); Rectangle().fill(.separator).frame(width: 22, height: 1); Image(systemName: "flame.fill").cell() }.glassEffect(.regular, in: .capsule)
                     Spacer()
-                    if page == .day || page == .replay { round("location.fill") } else { Label("Today", systemImage: "arrow.uturn.forward").font(.subheadline.weight(.semibold)).padding(.horizontal, 16).frame(height: 44).glassEffect(.regular.tint(ground), in: .capsule) }
+                    if page == .day || page == .replay { round("location.fill") } else { Label("Today", systemImage: "arrow.uturn.forward").font(.subheadline.weight(.semibold)).padding(.horizontal, 16).frame(height: 44).glassEffect(.regular, in: .capsule) }
                 }
                 .font(.body.weight(.semibold)).small().padding(.horizontal, 16)
                 Group { switch page { case .day: day; case .calendar: calendar; case .week: week; case .replay: replay } }
@@ -39,13 +39,10 @@ struct TimelineSketch: View {
         .ignoresSafeArea(edges: .bottom)
     }
 
-    /// Enough of the page's own colour that no street name reads through, and no sea or park tints it.
-    private var ground: Color { Color(.systemBackground).opacity(0.8) }
-
     private func pin(_ name: String, _ c: CLLocationCoordinate2D, _ symbol: String, _ colour: Color) -> some MapContent {
         Annotation(name, coordinate: c) { Image(systemName: symbol).font(.system(size: 12, weight: .bold)).foregroundStyle(.white).frame(width: 28, height: 28).background(colour.gradient, in: .circle).overlay(Circle().stroke(.white, lineWidth: 2)).shadow(radius: 2) }
     }
-    private func round(_ s: String, tint: Color = .primary) -> some View { Image(systemName: s).font(.body.weight(.semibold)).foregroundStyle(tint).cell().glassEffect(.regular.tint(ground).interactive(), in: .circle) }
+    private func round(_ s: String, tint: Color = .primary) -> some View { Image(systemName: s).font(.body.weight(.semibold)).foregroundStyle(tint).cell().glassEffect(.regular.interactive(), in: .circle) }
     private func flat(_ s: String, on: Bool = false) -> some View { Image(systemName: s).font(.system(size: 15, weight: .bold)).foregroundStyle(on ? .white : .primary).frame(width: 40, height: 40).background(on ? AnyShapeStyle(blue) : AnyShapeStyle(Color(.secondarySystemFill)), in: .circle) }
 
     private func card(_ height: CGFloat, @ViewBuilder _ content: () -> some View) -> some View {
