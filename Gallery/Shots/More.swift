@@ -292,10 +292,21 @@ let tint = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'tint
         // Outside the cross itself, inside its 44 points.
         close.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).withOffset(CGVector(dx: new ? -19 : 0, dy: 0)).tap(); wait(1.5)
         say("Close a tab from beside its cross", app.buttons.matching(identifier: "Close Tab").count == tabs - 1)
-        if new { let back = app.buttons["Reopen Closed Tab"].firstMatch; reach("Reopen a closed tab, 1 tap", back); shot("browser-closed"); back.tap(); wait(2.5); app.buttons["Tabs"].firstMatch.tap(); wait(1.5); say("It is back", app.buttons.matching(identifier: "Close Tab").count == tabs) }
+        if new { let back = app.buttons["Reopen Closed Tab"].firstMatch; reach("Reopen a closed tab, 1 tap", back); shot("browser-closed"); back.tap(); let grid = app.buttons["Tabs"].firstMatch; if grid.waitForExistence(timeout: 16) { wait(1); grid.tap() }; wait(2); say("It is back", app.buttons.matching(identifier: "Close Tab").count == tabs) }
         reach("Settings, 1 tap", app.buttons["Settings"].firstMatch); app.buttons["Settings"].firstMatch.tap(); shot("browser-settings", after: 2)
         for _ in 0..<4 { app.swipeUp(velocity: .fast) }; shot("browser-settingsend", after: 1)
         app.buttons["History"].firstMatch.tap(); shot("browser-history", after: 2.5)
+        startPage()
+    }
+
+    /// With everything closed, the sites he goes to are icons over the bar.
+    func testBrowserStart() { app = XCUIApplication(bundleIdentifier: "network.aza.browser"); app.launch(); wait(3); startPage() }
+    private func startPage() {
+        guard new else { return }
+        let tabs = app.buttons["Tabs"].firstMatch; if tabs.waitForExistence(timeout: 8) { tabs.tap(); wait(1.5) }
+        let close = app.buttons["Close Tab"]
+        for _ in 0..<8 where close.firstMatch.exists { close.firstMatch.tap(); wait(1) }
+        shot("browser-start", after: 2); say("Likely sites with nothing open", app.staticTexts["No Tabs"].firstMatch.exists == false)
     }
 
     /// Each app's first screen, as it was left, for a text size or Increase Contrast ($SUFFIX names the pictures).

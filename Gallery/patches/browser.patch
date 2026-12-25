@@ -193,7 +193,7 @@ index a4fd4c1..c6fd33a 100644
          move.spring(to: 1)
      }
 diff --git a/iOS/App/Bar/AddressBar.swift b/iOS/App/Bar/AddressBar.swift
-index e80bd6c..26b2439 100644
+index e80bd6c..277c4f8 100644
 --- a/iOS/App/Bar/AddressBar.swift
 +++ b/iOS/App/Bar/AddressBar.swift
 @@ -26,7 +26,7 @@ struct AddressBar: View {
@@ -201,7 +201,7 @@ index e80bd6c..26b2439 100644
          }
          .buttonStyle(.plain)
 -        .glassEffect(.regular.interactive(), in: .capsule)
-+        .glassEffect(.regular.tint(Look.glass).interactive(), in: .capsule)
++        .barGlass(.capsule)
          .gesture(AddressBarPan { screen.addressBarPanned($0) })
          .accessibilityLabel("Address")
      }
@@ -218,7 +218,7 @@ index e80bd6c..26b2439 100644
              .id(tab?.id)
              .transition(.blurReplace)
 diff --git a/iOS/App/Bar/BarView.swift b/iOS/App/Bar/BarView.swift
-index b4a9d49..247c88f 100644
+index b4a9d49..cb67b69 100644
 --- a/iOS/App/Bar/BarView.swift
 +++ b/iOS/App/Bar/BarView.swift
 @@ -19,13 +19,15 @@ struct BarView: View {
@@ -235,7 +235,7 @@ index b4a9d49..247c88f 100644
                  }
                  .buttonStyle(.plain)
 -                .glassEffect(.regular.interactive(), in: .capsule)
-+                .glassEffect(.regular.tint(Look.glass).interactive(), in: .capsule)
++                .barGlass(.capsule)
                  .glassEffectID("address", in: glass)
                  .padding(.horizontal, 60)
              } else {
@@ -252,12 +252,12 @@ index b4a9d49..247c88f 100644
          }
          .buttonStyle(.plain)
 -        .glassEffect(.regular.interactive(), in: .circle)
-+        .glassEffect(.regular.tint(Look.glass).interactive(), in: .circle)
++        .barGlass(.circle)
          .accessibilityLabel(label)
      }
  }
 diff --git a/iOS/App/Bar/TabStack.swift b/iOS/App/Bar/TabStack.swift
-index c57ce96..c103517 100644
+index c57ce96..19c9cd7 100644
 --- a/iOS/App/Bar/TabStack.swift
 +++ b/iOS/App/Bar/TabStack.swift
 @@ -28,7 +28,7 @@ struct TabStack: View {
@@ -265,7 +265,7 @@ index c57ce96..c103517 100644
          }
          .buttonStyle(.plain)
 -        .glassEffect(.regular.interactive(), in: .circle)
-+        .glassEffect(.regular.tint(Look.glass).interactive(), in: .circle)
++        .barGlass(.circle)
          .animation(Move.animation(), value: current)
          .accessibilityLabel("Tabs")
      }
@@ -366,7 +366,7 @@ index b60a225..4d2b6fa 100644
 +    }
 +}
 diff --git a/iOS/App/Grid/GridController.swift b/iOS/App/Grid/GridController.swift
-index f3ad649..a7177d5 100644
+index f3ad649..d986593 100644
 --- a/iOS/App/Grid/GridController.swift
 +++ b/iOS/App/Grid/GridController.swift
 @@ -14,7 +14,8 @@ final class GridController: UIViewController, UICollectionViewDelegate {
@@ -469,22 +469,26 @@ index f3ad649..a7177d5 100644
      unowned let screen: ScreenActions
  
      var body: some View {
-@@ -184,8 +209,9 @@ private struct GridBar: View {
+@@ -184,17 +209,24 @@ private struct GridBar: View {
                      screen.edit(.newTab)
                  } label: {
                      Text(Look.placeholder)
 -                        .font(.system(size: 16, weight: .medium))
 -                        .foregroundStyle(.secondary)
+-                        .lineLimit(1)
+-                        .padding(.horizontal, 18)
 +                        .font(.callout.weight(.medium))
 +                        .foregroundStyle(.primary.opacity(0.7))
 +                        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-                         .lineLimit(1)
-                         .padding(.horizontal, 18)
++                        .lineLimit(1).minimumScaleFactor(0.875)
++                        .padding(.horizontal, 14)
                          .frame(maxWidth: .infinity)
-@@ -194,7 +220,13 @@ private struct GridBar: View {
+                         .frame(height: 50)
+                         .contentShape(.capsule)
                  }
                  .buttonStyle(.plain)
-                 .glassEffect(.regular.interactive(), in: .capsule)
+-                .glassEffect(.regular.interactive(), in: .capsule)
++                .barGlass(.capsule)
 +                // Closed the wrong one: it comes back.
 +                if browser.canReopenClosedTab {
 +                    GlassCircle(symbol: "arrow.uturn.backward", label: "Reopen Closed Tab") { withAnimation(Move.animation()) { browser.reopenClosedTab() } }
@@ -496,18 +500,34 @@ index f3ad649..a7177d5 100644
          }
          .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
 diff --git a/iOS/App/Look/Look.swift b/iOS/App/Look/Look.swift
-index 2cf5318..b4405a4 100644
+index 2cf5318..3d19c3e 100644
 --- a/iOS/App/Look/Look.swift
 +++ b/iOS/App/Look/Look.swift
 @@ -10,6 +10,8 @@ typealias Settings = BrowserKit.Settings
  enum Look {
      /// Persist's blue, the Mac's: a ring on the address bar and the card.
      static let persist = UIColor(red: 0x5C / 255, green: 0x99 / 255, blue: 1, alpha: 1)
-+    /// In the bar's glass: enough of the ground that a page's words don't read through the site's name.
-+    static let glass = Color(.systemBackground).opacity(0.75)
++    /// The glass's own tone, light and dark, three quarters solid.
++    static let barGround = Color(uiColor: UIColor { UIColor(white: $0.userInterfaceStyle == .dark ? 0.14 : 0.97, alpha: 0.75) })
      /// A card's corners in the grid.
      static let cardRadius: CGFloat = 22
      /// What stepped back behind the address sheet: its corners.
+@@ -37,6 +39,15 @@ enum Look {
+     }
+ }
+ 
++extension View {
++    /// The bar's glass, over a page or the grid. It holds enough of its own ground that what lies under it
++    /// doesn't read through the site's name; the glass's edge stays, so it never melts into a white page.
++    func barGlass(_ shape: some Shape) -> some View {
++        background { shape.fill(Look.barGround).padding(1) }
++            .glassEffect(.regular.interactive(), in: shape)
++    }
++}
++
+ extension Tab {
+     /// What the address bar calls the tab: the site's name, or one of
+     /// Browser's own pages by name. Nil for a tab with nowhere to go.
 diff --git a/iOS/App/OwnPages/HistoryScreen.swift b/iOS/App/OwnPages/HistoryScreen.swift
 index c836862..23471d3 100644
 --- a/iOS/App/OwnPages/HistoryScreen.swift
