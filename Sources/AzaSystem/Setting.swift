@@ -20,7 +20,7 @@ public struct Setting: Identifiable {
         case slider(Slide)
         case number(Number)
         case text(Words)
-        case shortcut(Binding<KeyShortcut?>)
+        case shortcut(Binding<KeyShortcut?>, standard: KeyShortcut?, held: Bool)
         case colour(Binding<String>, choices: [String], custom: Bool, standard: String?, named: Bool)
         case icon([AppIcon])
         case list(Strings)
@@ -107,7 +107,12 @@ public extension Setting {
         .init(title, .text(Words(value: value, prompt: prompt, kind: kind, submit: submit)))
     }
     /// The Mac's only. The iPhone leaves it out.
-    static func shortcut(_ title: String, symbol: String? = nil, _ keys: Binding<KeyShortcut?>) -> Setting { .init(title, .shortcut(keys), symbol: symbol) }
+    /// A key combination. Keys that something else uses can be pressed too, macOS's own as well when the app may read the
+    /// keyboard (Accessibility). A bare letter isn't taken.
+    /// - Parameters:
+    ///   - standard: the app's own, which one press brings back.
+    ///   - held: a modifier has to be in it, for one that acts as long as that's held; else F1 to F20 do on their own.
+    static func shortcut(_ title: String, symbol: String? = nil, _ keys: Binding<KeyShortcut?>, standard: KeyShortcut? = nil, held: Bool = false) -> Setting { .init(title, .shortcut(keys, standard: standard, held: held), symbol: symbol) }
     /// Six hex digits. `standard` is what the app has without a choice. `named: false` leaves the title to VoiceOver and search.
     static func colour(_ title: String, _ hex: Binding<String>, _ choices: [String] = Appearance.presets, custom: Bool = true, standard: String? = nil, named: Bool = true) -> Setting {
         .init(title, .colour(hex, choices: choices, custom: custom, standard: standard, named: named))
@@ -237,7 +242,7 @@ public extension Setting {
         case .slider(let s): s.says(s.value.wrappedValue)
         case .number(let n): n.value.wrappedValue.map { "\($0.formatted()) \(n.unit)" }
         case .text(let w): w.kind == .secret ? nil : w.value.wrappedValue
-        case .shortcut(let k): k.wrappedValue?.text ?? "None"
+        case .shortcut(let k, _, _): k.wrappedValue?.text ?? "None"
         case .list(let l): l.items.wrappedValue.count.formatted()
         case .page(let v, _, _), .ownPage(let v, _): v
         case .action(_, let v, _): v
@@ -261,7 +266,7 @@ public extension Setting {
         switch kind {
         case .toggle(let on): .toggle(on)
         case .choice(let c): .choice(c.options.map(\.title), chosen: c.chosen(), choose: c.choose)
-        case .shortcut(let k): .shortcut(k)
+        case .shortcut(let k, _, _): .shortcut(k)
         case .action(_, _, let run): .action(asks: asks, run: run)
         default: .page
         }

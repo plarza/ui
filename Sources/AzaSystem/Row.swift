@@ -195,9 +195,9 @@ struct SettingRow: View {
         case .slider(let s): led { SliderRow(title: setting.title, detail: setting.detail, slide: s) }
         case .number(let n): row(wide: true) { NumberToken(title: setting.title, number: n) }
         case .text(let w): led { TextRow(title: setting.title, detail: setting.detail, words: w) }
-        case .shortcut(let keys):
+        case .shortcut(let keys, let standard, let held):
             #if os(macOS)
-            row(wide: true) { ShortcutToken(title: setting.title, keys: keys) }
+            row(wide: true) { ShortcutToken(title: setting.title, keys: keys, standard: standard, held: held) }
             #else
             EmptyView()
             #endif
@@ -852,38 +852,6 @@ public extension View {
         asks(problem) { let s = says($0); var q = Setting.Question(s.title, s.message, yes: "OK", red: false); q.told = true; return q } yes: { _ in }
     }
 }
-
-#if os(macOS)
-/// Click, then press the keys. ⎋ leaves it as it was, ⌫ takes it away.
-private struct ShortcutToken: View {
-    let title: String
-    @Binding var keys: KeyShortcut?
-    @State private var listening = false
-    @State private var monitor: Any?
-
-    var body: some View {
-        HStack(spacing: Space.x8) {
-            Button { listening ? stop() : listen() } label: { Token(on: listening) { Text(listening ? "Press the keys" : keys?.text ?? "None") } }.buttonStyle(.plain)
-            if keys != nil, !listening { Button { move(.quick) { keys = nil } } label: { Image(systemName: "xmark.circle.fill").symbolRenderingMode(.hierarchical).foregroundStyle(Color.quiet) }.buttonStyle(.plain).accessibilityLabel("Clear \(title)") }
-        }
-        .motion(.quick, value: listening).motion(.quick, value: keys).onDisappear(perform: stop)
-    }
-
-    private func listen() {
-        listening = true
-        monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown]) { event in
-            let held = event.modifierFlags.intersection([.command, .option, .control, .shift])
-            if held.isEmpty, event.keyCode == 53 { stop(); return nil }
-            if held.isEmpty, event.keyCode == 51 { keys = nil; stop(); return nil }
-            keys = KeyShortcut(key: event.keyCode, modifiers: held.rawValue, name: Self.name(event)); stop()
-            return nil
-        }
-    }
-    private func stop() { listening = false; if let monitor { NSEvent.removeMonitor(monitor) }; monitor = nil }
-    private static let named: [UInt16: String] = [49: "Space", 36: "↩", 48: "⇥", 51: "⌫", 53: "⎋", 123: "←", 124: "→", 125: "↓", 126: "↑", 116: "⇞", 121: "⇟", 115: "↖", 119: "↘"]
-    private static func name(_ e: NSEvent) -> String { named[e.keyCode] ?? e.charactersIgnoringModifiers?.uppercased() ?? "?" }
-}
-#endif
 
 /// Copies, and says so in its place.
 private struct CopyRow: View {

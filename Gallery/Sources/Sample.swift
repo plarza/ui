@@ -51,7 +51,7 @@ struct SampleSettings: View {
                 Setting.number("Bodyweight", $weight, unit: "kg", in: 20...300, decimals: 1)
                 Setting.choice("Undo a send", $undo, [5, 10, 20, 30]) { "\($0) seconds" }
                 Setting.choice("Voice", $voice, ["Emmi", "Aino", "Eero", "Leo"].map { .init($0, $0, detail: "Finnish", preview: {}) })
-                Setting.shortcut("Open", $keys)
+                Setting.shortcut("Open", $keys, standard: KeyShortcut(key: 49, modifiers: 1 << 19, name: "Space"))
             }
             SettingGroup("Browsing", symbol: "globe", value: "\(domains.count) sites") {
                 Setting.text("Search address", $engine, .address)
