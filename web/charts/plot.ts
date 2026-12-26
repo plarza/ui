@@ -556,9 +556,13 @@ export function plot(el: HTMLElement, o: Options) {
     };
     if (now || still) step(began); else gliding = requestAnimationFrame(step);
   };
-  const spotlight = (s: { a: number; b: number; color?: string } | null, now = false) => {
-    const near = (t: number) => valued(Math.round(Math.max(0, Math.min(n - 1, slotOf(t)))));
-    const a = s && near(s.a), b = s && near(s.b);
+  const spotlight = (s: { a: number; b: number; color?: string; before?: boolean } | null, now = false) => {
+    // The slot a moment falls in, never the nearest: a slot holds its last value, so the next one's
+    // already has what came after the moment (a fall's low marked on the rise that ended it).
+    const slot = (t: number) => Math.max(0, Math.min(n - 1, Math.floor(slotOf(t))));
+    const z = s && slot(s.b), b = z == null ? null : valued(z);
+    // Two ends in one slot would show no move: the start is then the slot before.
+    const a = s && z != null ? valued(Math.max(0, Math.min(slot(s.a) - (s.before ? 1 : 0), z - 1))) : null;
     if (!s || a == null || b == null) { if (marked) glide(picked ?? shown, 0, now); return; }
     // The same stretch again (a chart kept up to date): nothing to move.
     const same = marked && marked.a === a && marked.b === b && aim === 1 && !now;
@@ -679,8 +683,11 @@ export function plot(el: HTMLElement, o: Options) {
     series: (k: number) => g.times.map((t, i) => ({ time: t / 1000, value: k ? (o.lines?.[k - 1]?.values[i] ?? null) : value(i) })),
     /** Marks the stretch between two moments (ms) as a drag over it would, in `color` when given, the
      *  rest of the plot faded; null lets it go. A stretch outside the window shown brings the whole
-     *  plot into view until then. `now`: at once, for a chart drawn again with its mark on. */
+     *  plot into view until then. `before`: it starts from the value just before `a` (a trade's, before it
+     *  was entered). `now`: at once, for a chart drawn again with its mark on. */
     spotlight,
+    /** The stretch marked, in slots: for the end-to-end tests. */
+    spotlit: () => marked && { a: marked.a, b: marked.b },
     /** The window someone picked (wheeled, dragged or touched to), in ms, to draw again from; the
      *  window it was given until then. */
     window: (): ZoomWindow | null => {
