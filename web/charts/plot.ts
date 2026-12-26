@@ -82,6 +82,8 @@ export type Options = {
 };
 
 const AXIS = 28, LEAST = 8;
+/** How long a marked stretch takes to come in or go (ms). */
+const GLIDE = 256;
 /** The latest value's ring is 8 px across from its centre: room kept for it at either edge. */
 const RING = 11;
 const fmt = (t: number, o: Intl.DateTimeFormatOptions) => new Date(t).toLocaleString("en-US", { timeZone: axis.zone(), hour12: false, ...o });
@@ -443,6 +445,9 @@ export function plot(el: HTMLElement, o: Options) {
   // What follows the pointer: the reading (a line down to the time, a line across to the value
   // under the pointer, a dot on the line) or the measure.
   let cross: { i: number; y: number | null } | null = null, measured: { a: number; b: number } | null = null;
+  // A stretch the page marks (`spotlight`): how far it has come in (`lit`, 0 to 1), and the window someone
+  // had picked, kept while the one shown has moved to bring the stretch into view.
+  let marked: { a: number; b: number; color?: string } | null = null, lit = 0, picked: { from: number; to: number } | null = null, gliding = 0, aim = 0;
   // The scale's numbers, but for one the pointer's value covers; the times, but for those its time does.
   function names(py: number | null, covered: { l: number; r: number } | null) {
     tx.textBaseline = "middle"; tx.textAlign = "left"; tx.font = font(500); tx.fillStyle = p.text3;
@@ -459,15 +464,25 @@ export function plot(el: HTMLElement, o: Options) {
   }
   function over() {
     tx.clearRect(0, 0, cw, ch);
-    const v = measured || !cross ? null : value(cross.i), px = cross ? Math.round(x(cross.i)) + 0.5 : 0;
+    // Whatever the pointer reads or measures comes before what the page marks.
+    const m = measured ?? (cross ? null : marked), k = measured ? 1 : lit;
+    const v = m || !cross ? null : value(cross.i), px = cross ? Math.round(x(cross.i)) + 0.5 : 0;
     if (v == null || px < 0 || px > W + 1) names(null, null);
-    if (measured) {
-      const va = value(measured.a)!, vb = value(measured.b)!, colour = vb >= va ? p.gain : p.loss;
+    if (m) {
+      const va = value(m.a)!, vb = value(m.b)!, colour = (m === marked && marked.color) || (vb >= va ? p.gain : p.loss);
+      tx.save();
+      tx.globalAlpha = k;
+      if (m === marked) {
+        // The rest of the plot fades, so a stretch of minutes still stands out on a month.
+        const l = Math.max(0, Math.min(W, x(m.a))), r = Math.max(l, Math.min(W, x(m.b)));
+        tx.fillStyle = alpha(p.surface, 0.72);
+        tx.fillRect(0, 0, l, H); tx.fillRect(r, 0, W - r, H);
+      }
       if (main.type === "line") {
         tx.save();
         tx.beginPath(); tx.rect(0, 0, W, H); tx.clip();
         tx.beginPath();
-        const ends = trace(tx, main.values, measured.a, measured.b, !!main.steps, true);
+        const ends = trace(tx, main.values, m.a, m.b, !!main.steps, true);
         if (ends) {
           tx.lineTo(ends.last, H); tx.lineTo(ends.first, H); tx.closePath();
           const f = tx.createLinearGradient(0, above(), 0, H); f.addColorStop(0, alpha(colour, 0.32)); f.addColorStop(1, alpha(colour, 0.02));
@@ -475,14 +490,16 @@ export function plot(el: HTMLElement, o: Options) {
         }
         tx.restore();
       }
-      for (const [i, v] of [[measured.a, va], [measured.b, vb]] as const) {
+      for (const [i, v] of [[m.a, va], [m.b, vb]] as const) {
         const px = Math.round(x(i)) + 0.5;
+        if (px < 0 || px > W + 1) continue;
         tx.strokeStyle = alpha(p.text3, 0.9); tx.lineWidth = 1; tx.setLineDash([3, 3]);
         tx.beginPath(); tx.moveTo(px, 0); tx.lineTo(px, H); tx.stroke();
         tx.setLineDash([]);
         tx.fillStyle = p.surface; tx.beginPath(); tx.arc(px, y(v), 7, 0, 7); tx.fill();
         tx.fillStyle = colour; tx.beginPath(); tx.arc(px, y(v), 5, 0, 7); tx.fill();
       }
+      tx.restore();
       return;
     }
     if (!cross || v == null || px < 0 || px > W + 1) return;
@@ -510,12 +527,47 @@ export function plot(el: HTMLElement, o: Options) {
   // One draw a frame, however many things asked for it.
   let asked = 0;
   const redraw = () => { if (!asked && !dead) asked = requestAnimationFrame(() => { asked = 0; draw(); }); };
+  // Someone moving the window has picked it: a stretch marked no longer moves it back.
   const move = (r: { from: number; to: number }) => {
+    if (picked) { picked = null; cancelAnimationFrame(gliding); gliding = 0; lit = aim; if (!aim) marked = null; }
+    go(r);
+  };
+  const go = (r: { from: number; to: number }) => {
     const next = within(r);
     if (next.from === shown.from && next.to === shown.to) return;
     shown = next; placed = false;
     place();
     redraw();
+  };
+
+  // The mark and the window go to where they belong together, from wherever they are.
+  const glide = (window: { from: number; to: number }, light: number, now: boolean) => {
+    cancelAnimationFrame(gliding);
+    gliding = 0;
+    aim = light;
+    const w = { ...shown }, l = lit, began = performance.now();
+    const step = (at: number) => {
+      const t = now || still ? 1 : Math.max(0, Math.min(1, (at - began) / GLIDE)), k = 1 - (1 - t) ** 3;
+      lit = l + (light - l) * k;
+      go({ from: w.from + (window.from - w.from) * k, to: w.to + (window.to - w.to) * k });
+      if (t >= 1 && !light) { marked = null; picked = null; }
+      over();
+      gliding = t < 1 && !dead ? requestAnimationFrame(step) : 0;
+    };
+    if (now || still) step(began); else gliding = requestAnimationFrame(step);
+  };
+  const spotlight = (s: { a: number; b: number; color?: string } | null, now = false) => {
+    const near = (t: number) => valued(Math.round(Math.max(0, Math.min(n - 1, slotOf(t)))));
+    const a = s && near(s.a), b = s && near(s.b);
+    if (!s || a == null || b == null) { if (marked) glide(picked ?? shown, 0, now); return; }
+    // The same stretch again (a chart kept up to date): nothing to move.
+    const same = marked && marked.a === a && marked.b === b && aim === 1 && !now;
+    marked = { a, b, color: s.color };
+    if (same) { over(); return; }
+    const home = picked ?? shown;
+    const seen = home.from <= a && home.to >= b;
+    picked = seen ? (picked ?? null) : home;
+    glide(seen ? home : all, 1, now);
   };
 
   const left = () => el.getBoundingClientRect().left;
@@ -625,16 +677,22 @@ export function plot(el: HTMLElement, o: Options) {
     slot: (px: number) => shown.from + (px / W) * (shown.to - shown.from),
     /** What series `k` drew (0 the chart's own, then its other lines), a slot apiece: for the end-to-end tests. */
     series: (k: number) => g.times.map((t, i) => ({ time: t / 1000, value: k ? (o.lines?.[k - 1]?.values[i] ?? null) : value(i) })),
+    /** Marks the stretch between two moments (ms) as a drag over it would, in `color` when given, the
+     *  rest of the plot faded; null lets it go. A stretch outside the window shown brings the whole
+     *  plot into view until then. `now`: at once, for a chart drawn again with its mark on. */
+    spotlight,
     /** The window someone picked (wheeled, dragged or touched to), in ms, to draw again from; the
      *  window it was given until then. */
     window: (): ZoomWindow | null => {
       if (!moved) return o.zoom ?? null;
-      if (shown.to - shown.from >= all.to - 1e-6) return null;
-      return { from: timeAt(g, shown.from), to: timeAt(g, shown.to) };
+      const own = picked ?? shown;
+      if (own.to - own.from >= all.to - 1e-6) return null;
+      return { from: timeAt(g, own.from), to: timeAt(g, own.to) };
     },
     destroy: () => {
       dead = true;
       cancelAnimationFrame(asked);
+      cancelAnimationFrame(gliding);
       sized.disconnect();
       released();
       el.removeEventListener("pointermove", hover);
