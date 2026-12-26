@@ -15,8 +15,12 @@ public struct SettingsPage: View {
 
     @State private var steps: [SettingsStep] = []
     @State private var query = ""
-    @State private var at: String?
-    @State private var chosen: String?
+    /// Where the page is scrolled to. Kept apart from the page: scrolling changes it, and the settings aren't to be read again for that.
+    @State private var place = Place()
+    #if os(macOS)
+    @State private var walk = SettingsWalk()
+    private var out: (() -> Void)?
+    #endif
     /// The groups stand beside the page.
     @State private var beside = false
     /// Whether the app may notify.
@@ -37,7 +41,10 @@ public struct SettingsPage: View {
     private var app: String { account?.app ?? Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as? String ?? "" }
 
     /// - Parameter sync: how the data stands with the account; nil if the app keeps nothing there.
-    public init(sync: SyncStatus? = nil, @SettingsBuilder groups: @escaping () -> [SettingGroup]) { self.sync = sync; own = groups }
+    public init(sync: SyncStatus? = nil, @SettingsBuilder groups: @escaping () -> [SettingGroup]) { self.sync = sync; own = groups; Self.count &+= 1; made = Self.count }
+    /// Tells one the app made anew, which may say something else, from the same one drawn again.
+    private let made: Int
+    private static var count = 0
 
     /// The app's additions to Appearance: a density, what a list shows.
     public func appearance(@SettingsBuilder _ s: @escaping () -> [Setting]) -> Self { with { $0.appearance = s } }
@@ -57,7 +64,39 @@ public struct SettingsPage: View {
     public func person(_ p: SettingsPerson) -> Self { with { $0.person = p } }
     /// Set it to a page's names to open there; it's emptied once it's open.
     public func opens(_ path: Binding<[String]>) -> Self { with { $0.open = path } }
+    #if os(macOS)
+    /// What ⎋ does on the first page, with nothing searched for: closes the window, say. Without it ⎋ is left to the app.
+    public func escapes(_ out: @escaping () -> Void) -> Self { with { $0.out = out } }
+    #endif
     private func with(_ change: (inout Self) -> Void) -> Self { var s = self; change(&s); return s }
+
+    @MainActor @Observable final class Place {
+        static let page = "settings page"
+        /// The group at the top.
+        var at: String?
+        /// The one gone to, though the page may end before it gets to the top.
+        var chosen: String?
+        /// Asked to go there. It counts, so the same group can be gone to twice.
+        private(set) var wanted: (id: String, turn: Int)?
+        #if os(macOS)
+        @ObservationIgnored var travel: ((String) -> Void)?
+        @ObservationIgnored var pending: String?
+        #endif
+        /// Where each group begins on the page, from its top.
+        @ObservationIgnored var tops: [String: CGFloat] = [:]
+
+        func now(_ groups: [String]) -> String? { chosen ?? (at == "account" ? groups.first : at) ?? groups.first }
+        func go(_ id: String) {
+            chosen = id
+            #if os(macOS)
+            if let travel { travel(id) } else { pending = id }
+            #else
+            wanted = (id, (wanted?.turn ?? 0) + 1)
+            #endif
+        }
+        /// The last group that begins above `y`.
+        func group(at y: CGFloat) -> String? { tops.filter { $0.value <= y + Measure.gap }.max { $0.value < $1.value }?.key }
+    }
 
     // MARK: The order
 
@@ -79,8 +118,7 @@ public struct SettingsPage: View {
     }
 
     /// The iPhone's first page is one look, not a scroll: past 16 rows every group but Appearance and About is a row.
-    private var short: [SettingGroup] {
-        let all = groups
+    private func short(_ all: [SettingGroup]) -> [SettingGroup] {
         guard all.reduce(0, { $0 + $1.settings.count }) > 16 else { return all }
         var out: [SettingGroup] = []
         for g in all {
@@ -121,6 +159,11 @@ public struct SettingsPage: View {
     // MARK: Drawing
 
     public var body: some View {
+        // Read once for everything drawn from them.
+        let all = groups
+        #if os(macOS)
+        let _ = tell(all)
+        #endif
         GeometryReader { room in
             let isWide = room.size.width >= Self.wide
             Group {
@@ -128,34 +171,52 @@ public struct SettingsPage: View {
                 // A window's toolbar isn't always there: in Browser this is a page in a tab. So search, Back and the way
                 // between pages are its own.
                 HStack(spacing: 0) {
-                    if isWide { index.frame(width: 224).transition(.from(.leading)) }
+                    if isWide { index(all).frame(width: Self.side(room.size.width)).transition(.from(.leading)) }
                     VStack(spacing: 0) {
                         if !isWide { SearchField("Search settings", text: $query).padding(.horizontal, Measure.edge).padding(.vertical, 12).frame(maxWidth: Measure.page) }
                         ZStack {
-                            if let step = steps.last { Pages.Inner(step: step, find: find, back: back).id(step).transition(.from(.trailing)) } else { page(groups).transition(.from(.leading)) }
+                            // It stays under the pages gone into: back is there at once, where he left it.
+                            Front(page: self, made: made, query: query, beside: beside).equatable().opacity(steps.isEmpty ? 1 : 0).allowsHitTesting(steps.isEmpty).accessibilityHidden(!steps.isEmpty)
+                            if let step = steps.last { Pages.Inner(step: step, find: find, back: back).id(step).transition(.from(.trailing)) }
                         }
                         .clipped()
                     }
                     .frame(maxWidth: .infinity)
                 }
                 #else
-                if isWide { split } else { NavigationStack(path: $steps) { page(short).modifier(TitleBar(title: "Settings")).modifier(Close()).modifier(Pages(find: find)).modifier(Search(query: $query)) } }
+                if isWide { split(all) } else { NavigationStack(path: $steps) { page(short(all)).modifier(TitleBar(title: "Settings")).modifier(Close()).modifier(Pages(find: find)).modifier(Search(query: $query)) } }
                 #endif
             }
             .onChange(of: isWide, initial: true) { beside = isWide }
         }
         #if os(macOS)
         .modifier(WayOut())
+        .background { WalkKeys(walk: walk).accessibilityHidden(true) }.environment(\.walk, walk)
+        .onAppear { walk.search() }
+        .onChange(of: steps.count) { walk.moved(from: $0, to: $1) }
         #endif
+        // What's found stands on the first page.
+        .onChange(of: query) {
+            if !query.isEmpty, !steps.isEmpty { steps = [] }
+            #if os(macOS)
+            walk.searched()
+            #endif
+        }
         .background((presented ? Color.sheet : .ground).ignoresSafeArea())
         .environment(\.settingsGround, presented ? .sheet : .ground).environment(\.settingsClose, presented ? { dismiss() } : nil)
+        #if os(macOS)
+        // Always the same one: a new one would have every row drawn again.
+        .environment(\.settingsGo, walk.open)
+        #else
         .environment(\.settingsGo) { step in move(.move) { steps.append(step) } }
+        #endif
         .task(id: phase) { if notifications != nil { let s = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus; allowed = s == .authorized || s == .provisional } }
         .onChange(of: open?.wrappedValue, initial: true) {
             guard var path = open?.wrappedValue, let first = path.first else { return }
             // A group that is a row on a phone is a place to scroll to where every group is on the page.
-            let folded = !beside && short.contains { $0.settings.contains { $0.id == first } }
-            if !folded, let g = groups.first(where: { $0.title == first }) { chosen = g.id; at = g.id; path.removeFirst() }
+            let all = groups
+            let folded = !beside && short(all).contains { $0.settings.contains { $0.id == first } }
+            if !folded, let g = all.first(where: { $0.title == first }) { place.go(g.id); path.removeFirst() }
             steps = path.indices.map { SettingsStep(path: Array(path[...$0])) }; open?.wrappedValue = []
         }
     }
@@ -167,31 +228,86 @@ public struct SettingsPage: View {
     private static let wide: CGFloat = 640
     #endif
 
-    private func page(_ shown: [SettingGroup]) -> some View {
-            ScrollView {
-                VStack(spacing: Measure.gap) {
-                    if query.isEmpty { everything(shown) } else { Found(groups: groups, query: query) }
-                }
-                .scrollTargetLayout()
-                .padding(.horizontal, Measure.edge).padding(.bottom, Space.x64)
-                // Beside its index, not adrift in a wide window.
-                .frame(maxWidth: Measure.page).frame(maxWidth: .infinity, alignment: beside ? .leading : .center)
-                .motion(.quick, value: query.isEmpty)
+    #if os(macOS)
+    /// A narrow window's index gives way to its page.
+    private static func side(_ width: CGFloat) -> CGFloat { width < 768 ? 192 : 224 }
+
+    /// What the keys act on, as it is now.
+    private func tell(_ all: [SettingGroup]) {
+        walk.groups = all.map(\.id); walk.query = $query; walk.leave = out
+        walk.depth = { steps.count }; walk.back = back; walk.go = { step in move(.move) { steps.append(step) } }
+        walk.here = { place.now(all.map(\.id)) }; walk.passed = { if let g = $0 { place.chosen = g } }
+        walk.jump = { id in steps = []; place.go(id) }
+        walk.stops = {
+            @MainActor func rows(_ groups: [SettingGroup], _ path: [String]) -> [SettingsWalk.Stop] {
+                groups.flatMap { g in g.settings.filter { $0.stops }.map { SettingsWalk.Stop($0, path: path, group: g.id) } }
             }
-            // A margin, not padding: a group jumped to stops as far below the edge as the first one.
-            .contentMargins(.top, Self.top, for: .scrollContent)
-            .scrollPosition(id: $at, anchor: .top).scrollIndicators(Self.indicators)
-            .pageEdges(search: true)
-            .scrollDismissesKeyboard(.interactively)
-            .onScrollPhaseChange { _, phase in if phase == .interacting || phase == .tracking { chosen = nil } }
-            .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.containerSize.height >= $0.contentSize.height + $0.contentInsets.bottom - 8 } action: { _, end in if end, chosen == nil { chosen = shown.last?.id } else if !end, chosen == shown.last?.id { chosen = nil } }
+            if let step = steps.last {
+                guard case .page(_, _, let inner)? = find(step.path)?.kind else { return [] }
+                return rows(inner(), step.path)
+            }
+            let now = groups
+            return query.isEmpty ? rows(now, []) : Found.places(now, query).flatMap { p in p.settings.filter { $0.stops }.map { SettingsWalk.Stop($0, path: p.path, group: p.id) } }
+        }
+    }
+    #endif
+
+    #if os(macOS)
+    /// The first page, by itself. It reads the settings, and is drawn again when one of those changes or what's searched for,
+    /// not when a page opens over it.
+    private struct Front: View, Equatable {
+        let page: SettingsPage, made: Int, query: String, beside: Bool
+        static func == (a: Self, b: Self) -> Bool { a.made == b.made && a.query == b.query && a.beside == b.beside }
+        var body: some View { page.page(page.groups) }
+    }
+    #endif
+
+    private func page(_ shown: [SettingGroup]) -> some View {
+        Scroller(place: place, last: shown.last?.id) {
+            VStack(spacing: Measure.gap) {
+                if query.isEmpty { everything(shown) } else { Found(groups: shown, query: query) }
+            }
+            .coordinateSpace(.named(Place.page))
+            .padding(.horizontal, Measure.edge).padding(.bottom, Space.x64)
+            // Beside its index, not adrift in a wide window.
+            .frame(maxWidth: Measure.page).frame(maxWidth: .infinity, alignment: beside ? .leading : .center)
+            .motion(.quick, value: query.isEmpty)
+        }
+    }
+
+    /// Follows the scrolling by itself, so the rows in it are left alone.
+    private struct Scroller<Content: View>: View {
+        let place: Place, last: String?
+        @ViewBuilder let content: Content
+        var body: some View {
+            #if os(macOS)
+            Glide(place: place, last: last, top: SettingsPage.top) { content }
+            #else
+            ScrollViewReader { reader in
+            ScrollView { content }
+                // A margin, not padding: a group jumped to stops as far below the edge as the first one.
+                .contentMargins(.top, SettingsPage.top, for: .scrollContent)
+                .scrollIndicators(SettingsPage.indicators)
+                .onScrollGeometryChange(for: String?.self) { place.group(at: $0.contentOffset.y + $0.contentInsets.top) } action: { _, now in if place.at != now { place.at = now } }
+                .onChange(of: place.wanted?.turn, initial: true) { old, new in
+                    guard let to = place.wanted?.id, new != nil else { return }
+                    // Opened there: it stands there already. Else it goes there.
+                    if old == new { reader.scrollTo(to, anchor: .top) } else { move(.move) { reader.scrollTo(to, anchor: .top) } }
+                }
+                .pageEdges(search: true)
+                .scrollDismissesKeyboard(.interactively)
+                .onScrollPhaseChange { _, phase in if phase == .interacting || phase == .tracking { place.chosen = nil } }
+                .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.containerSize.height >= $0.contentSize.height + $0.contentInsets.bottom - 8 } action: { _, end in if end, place.chosen == nil { place.chosen = last } else if !end, place.chosen == last { place.chosen = nil } }
+            }
+            #endif
+        }
     }
 
     @ViewBuilder private func everything(_ shown: [SettingGroup]) -> some View {
         // Symbols stand on every row of the first page or on none: a column with holes is worse than no column.
         let symbols = shown.allSatisfy { $0.settings.allSatisfy(\.hasSymbol) }
         if person != nil || account != nil { SettingsAccount(person: person).id("account").transition(.opacity) }
-        ForEach(shown) { GroupView(group: $0, path: [], symbols: symbols).id($0.id) }.transition(.opacity)
+        ForEach(shown) { g in GroupView(group: g, path: [], symbols: symbols).id(g.id).onGeometryChange(for: CGFloat.self) { $0.frame(in: .named(Place.page)).minY } action: { place.tops[g.id] = $0 } }.transition(.opacity)
         if person != nil || account?.known == true { SignOut(app: app, symbol: symbols, unsent: unsent, send: send, question: question) { try await leave?(); if person == nil { account?.leave() } }.id("sign out").transition(.opacity) }
     }
 
@@ -201,7 +317,8 @@ public struct SettingsPage: View {
             if let inner = accountPage ?? person?.page { return Setting.page("Account", inner) }
             return account.map { a in Setting.page("Account") { a.page() } }
         }
-        var groups = groups + short, found: Setting?
+        let all = groups
+        var groups = all + short(all), found: Setting?
         for name in path {
             found = groups.lazy.flatMap(\.settings).first { $0.id == name }
             if case .page(_, _, let inner)? = found?.kind { groups = inner() }
@@ -211,41 +328,66 @@ public struct SettingsPage: View {
 
     // MARK: Index and page, side by side
 
-    private var index: some View {
+    private func index(_ all: [SettingGroup]) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Space.x2) {
                 SearchField("Search", text: $query).padding(.bottom, Space.x8)
-                ForEach(groups) { g in index(g.id, g.title ?? "", g.symbol) }
+                Index(entries: all.map { .init(id: $0.id, title: $0.title ?? "", symbol: $0.symbol) }, place: place, inside: !steps.isEmpty) { id in
+                    query = ""; steps = []; place.go(id)
+                }
             }
             .padding(12)
         }
         .scrollBounceBehavior(.basedOnSize)
+        #if os(macOS)
+        .scrollIndicators(.never)
+        #endif
     }
     private func back() { move(.move) { _ = steps.popLast() } }
 
     #if os(iOS)
-    private var split: some View {
+    private func split(_ all: [SettingGroup]) -> some View {
         HStack(spacing: 0) {
-            index.frame(width: 264)
-            NavigationStack(path: $steps) { page(groups).navigationTitle("Settings").toolbarTitleDisplayMode(.inline).modifier(Close()).modifier(Pages(find: find)) }.frame(maxWidth: .infinity)
+            index(all).frame(width: 264)
+            NavigationStack(path: $steps) { page(all).navigationTitle("Settings").toolbarTitleDisplayMode(.inline).modifier(Close()).modifier(Pages(find: find)) }.frame(maxWidth: .infinity)
         }
     }
     #endif
 
-    private func index(_ id: String, _ title: String, _ symbol: String) -> some View {
-        let on = steps.isEmpty ? (chosen ?? (at == "account" ? groups.first?.id : at) ?? groups.first?.id) == id : false
-        return Button {
-            query = ""; steps = []; chosen = id
-            move(.move) { at = id }
-        } label: {
-            Label { Text(title).type(.body).frame(maxWidth: .infinity, alignment: .leading) } icon: { Image(systemName: symbol).font(.system(.body, weight: .medium)).frame(width: 20) }
-                .foregroundStyle(on ? Color.ink : .quiet).padding(.horizontal, 10).frame(minHeight: Measure.row - 6)
+    /// The groups by name, the one he looks at marked.
+    private struct Index: View {
+        struct Entry: Identifiable { let id: String, title: String, symbol: String }
+        let entries: [Entry], place: Place, inside: Bool, go: (String) -> Void
+        @Namespace private var marks
+        #if os(macOS)
+        @Environment(\.walk) private var walk
+        #endif
+
+        var body: some View {
+            let now = inside ? place.chosen : place.now(entries.map(\.id))
+            ScrollViewReader { list in
+                VStack(alignment: .leading, spacing: Space.x2) {
+                    ForEach(Array(entries.enumerated()), id: \.element.id) { n, e in row(e, on: e.id == now, n: n).id(e.id) }
+                }
+                // The marked one is always to be seen, also in a window lower than the list.
+                .onChange(of: now) { if let now { list.scrollTo(now) } }
+            }
         }
-        .buttonStyle(PressStyle(corner: 10))
-        .background { if on { RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.pressed).matchedGeometryEffect(id: "mark", in: marks) } }
-        .motion(.quick, value: on).accessibilityAddTraits(on ? .isSelected : [])
+
+        private func row(_ e: Entry, on: Bool, n: Int) -> some View {
+            Button { go(e.id) } label: {
+                Label { Text(e.title).type(.body).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading) } icon: { Image(systemName: e.symbol).font(.system(.body, weight: .medium)).frame(width: 20) }
+                    .foregroundStyle(on ? Color.ink : .quiet).padding(.horizontal, 10).frame(minHeight: Measure.row - 6)
+                    #if os(macOS)
+                    .overlay(alignment: .trailing) { if n < 9, walk?.numbers == true { Text("⌘\(n + 1)").type(.note).foregroundStyle(Color.quiet).padding(.horizontal, 6).background(Color.ground, in: .capsule).padding(.trailing, 6).transition(.opacity) } }
+                    .motion(.touch, value: walk?.numbers)
+                    #endif
+            }
+            .buttonStyle(PressStyle(corner: 10))
+            .background { if on { RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.pressed).matchedGeometryEffect(id: "mark", in: marks) } }
+            .motion(.quick, value: on).accessibilityAddTraits(on ? .isSelected : [])
+        }
     }
-    @Namespace private var marks
 }
 
 /// Who it is, in an app whose account isn't aza's.
@@ -308,7 +450,7 @@ private struct Pages: ViewModifier {
                 VStack(spacing: 0) {
                     if let back { BackBar(title: s.title, back: back) }
                     if case .ownPage(_, let view) = s.kind { view().frame(maxWidth: .infinity, maxHeight: .infinity) } else {
-                        ScrollView {
+                        Rolling {
                             VStack(spacing: Measure.gap) {
                                 switch s.kind {
                                 case .page(_, _, let groups): ForEach(groups()) { GroupView(group: $0, path: step.path) }
@@ -318,7 +460,6 @@ private struct Pages: ViewModifier {
                             }
                             .padding(.horizontal, Measure.edge).padding(.top, Space.x8).padding(.bottom, Space.x64).frame(maxWidth: Measure.page).frame(maxWidth: .infinity)
                         }
-                        .scrollDismissesKeyboard(.interactively).pageEdges()
                         .safeAreaInset(edge: .top, spacing: 0) { if case .page(_, let top?, _) = s.kind { top.padding(.horizontal, Measure.edge).padding(.bottom, Space.x16).frame(maxWidth: Measure.page).frame(maxWidth: .infinity).background(ground) } }
                     }
                 }
@@ -330,6 +471,18 @@ private struct Pages: ViewModifier {
                 .modifier(Close())
             }
         }
+    }
+}
+
+/// A page inside the settings, as each system scrolls best.
+private struct Rolling<Content: View>: View {
+    @ViewBuilder let content: Content
+    var body: some View {
+        #if os(macOS)
+        Glide(top: 0) { content }
+        #else
+        ScrollView { content }.scrollDismissesKeyboard(.interactively).pageEdges()
+        #endif
     }
 }
 
@@ -383,8 +536,8 @@ private struct Search: ViewModifier {
 private struct Found: View {
     let groups: [SettingGroup], query: String
 
-    private struct Place: Identifiable { let id: String, names: [String], symbol: String, path: [String], settings: [Setting], score: Int }
-    private var places: [Place] {
+    struct Hit: Identifiable { let id: String, names: [String], symbol: String, path: [String], settings: [Setting], score: Int }
+    static func places(_ groups: [SettingGroup], _ query: String) -> [Hit] {
         let words = query.lowercased().folding(options: .diacriticInsensitive, locale: nil).split(separator: " ").map(String.init)
         func score(_ s: Setting) -> Int? {
             func fold(_ t: String) -> String { t.lowercased().folding(options: .diacriticInsensitive, locale: nil) }
@@ -395,21 +548,21 @@ private struct Found: View {
             }
             return sum
         }
-        func look(_ groups: [SettingGroup], names: [String], path: [String], symbol: String? = nil) -> [Place] {
-            groups.flatMap { g -> [Place] in
+        func look(_ groups: [SettingGroup], names: [String], path: [String], symbol: String? = nil) -> [Hit] {
+            groups.flatMap { g -> [Hit] in
                 let here = names + (g.title.map { [$0] } ?? [])
                 let whole = !(g.title ?? "").isEmpty && words.allSatisfy { g.title!.lowercased().hasPrefix($0) }
                 let hits = g.settings.compactMap { s in score(s).map { (s, $0) } }
                 let shown = whole ? g.settings : hits.map(\.0)
-                let mine = shown.isEmpty ? [] : [Place(id: here.joined(separator: "/") + (g.id), names: here, symbol: symbol ?? g.symbol, path: path, settings: shown, score: whole ? 5 : hits.map(\.1).max() ?? 0)]
-                return mine + g.settings.flatMap { s -> [Place] in if case .page(_, _, let inner) = s.kind { look(inner(), names: names + [s.title], path: path + [s.id], symbol: s.symbol ?? g.symbol) } else { [] } }
+                let mine = shown.isEmpty ? [] : [Hit(id: here.joined(separator: "/") + (g.id), names: here, symbol: symbol ?? g.symbol, path: path, settings: shown, score: whole ? 5 : hits.map(\.1).max() ?? 0)]
+                return mine + g.settings.flatMap { s -> [Hit] in if case .page(_, _, let inner) = s.kind { look(inner(), names: names + [s.title], path: path + [s.id], symbol: s.symbol ?? g.symbol) } else { [] } }
             }
         }
         return look(groups, names: [], path: []).sorted { $0.score > $1.score }
     }
 
     var body: some View {
-        let places = places
+        let places = Self.places(groups, query)
         if places.isEmpty {
             VStack(spacing: Space.x8) {
                 Image(systemName: "magnifyingglass").font(.system(.largeTitle, weight: .medium)).foregroundStyle(Color.faint)
@@ -494,6 +647,9 @@ public struct SearchField: View {
     let prompt: String
     @Binding var text: String
     @FocusState private var typing: Bool
+    #if os(macOS)
+    @Environment(\.walk) private var walk
+    #endif
     public init(_ prompt: String, text: Binding<String>) { self.prompt = prompt; _text = text }
     public var body: some View {
         HStack(spacing: 6) {
@@ -503,6 +659,15 @@ public struct SearchField: View {
         }
         .type(.body).padding(.horizontal, 10).frame(minHeight: Measure.row - 8).background(Color.pressed, in: .capsule).contentShape(.capsule).onTapGesture { typing = true }
         .motion(.quick, value: text.isEmpty)
+        #if os(macOS)
+        .onChange(of: typing) { walk?.searching = typing }
+        .onChange(of: walk?.asked, initial: true) {
+            guard let walk, walk.asked > 0 else { return }
+            typing = true
+            // Taking the keyboard selects what stands in a field: the next letter would replace the first.
+            DispatchQueue.main.async { if let field = NSApp.keyWindow?.firstResponder as? NSTextView { field.setSelectedRange(NSRange(location: field.string.utf16.count, length: 0)) } }
+        }
+        #endif
     }
 }
 
@@ -582,6 +747,8 @@ package struct PersonCard<Picture: View, End: View>: View {
 extension Setting {
     /// Its own drawing and the pictures have no name to stand before.
     var hasSymbol: Bool { switch kind { case .own, .icon, .list, .colour(_, _, _, _, named: false): true; default: symbol != nil || picture != nil } }
+    /// Whether the keyboard stops at it. What only says something is passed by.
+    var stops: Bool { switch kind { case .status, .progress, .own, .icon: false; default: true } }
     /// Whether this device has it at all.
     var drawn: Bool {
         #if os(iOS)

@@ -25,16 +25,17 @@ public struct Setting: Identifiable {
         case icon([AppIcon])
         case list(Strings)
         case picture(Picked)
-        case page(value: String?, top: AnyView?, () -> [SettingGroup])
+        /// What stands at a row's end is asked for as that row is drawn: when it changes, only that row is drawn again.
+        case page(value: () -> String?, top: AnyView?, () -> [SettingGroup])
         case link(URL)
-        case action(red: Bool, value: String?, () async throws -> Void)
+        case action(red: Bool, value: () -> String?, () async throws -> Void)
         case status(String, Tone)
         case copy(String)
         case progress(Double?, note: String?)
         /// Something only this app has: a chart, a record, a preview. Full width, on the card or on the page.
         case own(card: Bool, AnyView)
         /// Its own page, inside the frame.
-        case ownPage(value: String?, () -> AnyView)
+        case ownPage(value: () -> String?, () -> AnyView)
     }
 
     public enum Tone: Sendable { case plain, good, warn, bad, working, done, todo }
@@ -43,6 +44,13 @@ public struct Setting: Identifiable {
         struct Option: Identifiable { let id: Int; let title: String, detail: String?, symbol: String?, picture: Image?, preview: (@MainActor () -> Void)? }
         let options: [Option], chosen: () -> Int?, choose: (Int) -> Void
         var style: ChoiceStyle, none = "Choose"
+        /// How it's drawn: what the app asked for, or what suits the options.
+        var look: ChoiceStyle {
+            guard style == .automatic else { return style }
+            let letters = options.reduce(0) { $0 + $1.title.count }
+            if options.contains(where: { $0.preview != nil || $0.detail != nil || $0.picture != nil }) || options.count > 8 { return .page }
+            return options.count <= 3 && letters <= 28 ? .inline : .menu
+        }
     }
     /// How a choice is offered. `automatic` is right unless the options need seeing before they're chosen.
     public enum ChoiceStyle: Sendable { case automatic, inline, menu, page }
@@ -132,13 +140,13 @@ public extension Setting {
     static func picture(_ title: String, symbol: String? = nil, _ now: Image?, standard: Bool, pick: @escaping (Data) async throws -> Void, reset: @escaping () -> Void) -> Setting {
         .init(title, .picture(Picked(now: now, standard: standard, pick: pick, reset: reset)), symbol: symbol)
     }
-    static func page(_ title: String, symbol: String? = nil, value: String? = nil, @SettingsBuilder _ groups: @escaping () -> [SettingGroup]) -> Setting { .init(title, .page(value: value, top: nil, groups), symbol: symbol) }
+    static func page(_ title: String, symbol: String? = nil, value: @autoclosure @escaping () -> String? = nil, @SettingsBuilder _ groups: @escaping () -> [SettingGroup]) -> Setting { .init(title, .page(value: value, top: nil, groups), symbol: symbol) }
     /// `top` stays where it is while the settings scroll under it: a preview of what they change.
-    static func page(_ title: String, symbol: String? = nil, value: String? = nil, top: some View, @SettingsBuilder _ groups: @escaping () -> [SettingGroup]) -> Setting { .init(title, .page(value: value, top: AnyView(top), groups), symbol: symbol) }
-    static func page(_ title: String, symbol: String? = nil, value: String? = nil, view: @escaping () -> some View) -> Setting { .init(title, .ownPage(value: value) { AnyView(view()) }, symbol: symbol) }
+    static func page(_ title: String, symbol: String? = nil, value: @autoclosure @escaping () -> String? = nil, top: some View, @SettingsBuilder _ groups: @escaping () -> [SettingGroup]) -> Setting { .init(title, .page(value: value, top: AnyView(top), groups), symbol: symbol) }
+    static func page(_ title: String, symbol: String? = nil, value: @autoclosure @escaping () -> String? = nil, view: @escaping () -> some View) -> Setting { .init(title, .ownPage(value: value) { AnyView(view()) }, symbol: symbol) }
     static func link(_ title: String, symbol: String? = "globe", _ url: URL) -> Setting { .init(title, .link(url), symbol: symbol) }
     /// Done when it's tapped. While it runs the row says so in its place; what it throws is shown under it.
-    static func action(_ title: String, symbol: String? = nil, value: String? = nil, red: Bool = false, asks: Question? = nil, _ run: @escaping () async throws -> Void) -> Setting {
+    static func action(_ title: String, symbol: String? = nil, value: @autoclosure @escaping () -> String? = nil, red: Bool = false, asks: Question? = nil, _ run: @escaping () async throws -> Void) -> Setting {
         var s = Setting(title, .action(red: red, value: value, run), symbol: symbol); s.asks = asks; return s
     }
     static func status(_ title: String, symbol: String? = nil, _ value: String = "", _ tone: Tone = .plain) -> Setting { .init(title, .status(value, tone), symbol: symbol) }
@@ -177,11 +185,12 @@ public struct AppIcon: Identifiable {
 /// A heading, a card of settings and a line under it.
 public struct SettingGroup: Identifiable {
     public let id: String
-    let title: String?, symbol: String, value: String?, warns: Bool, note: String?, settings: [Setting]
+    let title: String?, symbol: String, said: () -> String?, warns: Bool, note: String?, settings: [Setting]
+    var value: String? { said() }
     /// `symbol` stands beside the title in the Mac's and iPad's index. On an iPhone whose first page would be long the
     /// group is a row with that symbol and `value`, and its settings are behind it; `warns` when that value needs him. AzaUI decides that, not the app.
-    public init(_ title: String? = nil, symbol: String = "slider.horizontal.3", value: String? = nil, warns: Bool = false, note: String? = nil, @SettingsBuilder _ settings: () -> [Setting]) {
-        self.settings = settings(); self.title = title; self.symbol = symbol; self.value = value; self.warns = warns; self.note = note; id = title ?? self.settings.first?.id ?? ""
+    public init(_ title: String? = nil, symbol: String = "slider.horizontal.3", value: @autoclosure @escaping () -> String? = nil, warns: Bool = false, note: String? = nil, @SettingsBuilder _ settings: () -> [Setting]) {
+        self.settings = settings(); self.title = title; self.symbol = symbol; said = value; self.warns = warns; self.note = note; id = title ?? self.settings.first?.id ?? ""
     }
 }
 
@@ -244,8 +253,8 @@ public extension Setting {
         case .text(let w): w.kind == .secret ? nil : w.value.wrappedValue
         case .shortcut(let k, _, _): k.wrappedValue?.text ?? "None"
         case .list(let l): l.items.wrappedValue.count.formatted()
-        case .page(let v, _, _), .ownPage(let v, _): v
-        case .action(_, let v, _): v
+        case .page(let v, _, _), .ownPage(let v, _): v()
+        case .action(_, let v, _): v()
         case .status(let v, _): v
         case .progress(let p, _): p.map { $0.formatted(.percent.precision(.fractionLength(0))) }
         default: nil

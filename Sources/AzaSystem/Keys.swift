@@ -40,7 +40,9 @@ public extension KeyShortcut {
 final class KeyRecorder {
     private var port: CFMachPort?, source: CFRunLoopSource?, monitor: Any?, watch: NSObjectProtocol?
     private var held = false, heard: (KeyShortcut?) -> Void = { _ in }, ended: () -> Void = {}
-    private(set) var on = false
+    private(set) var on = false { didSet { Self.listening = on } }
+    /// One is hearing keys now: nobody else is to act on them.
+    private(set) static var listening = false
 
     func start(held: Bool, heard: @escaping (KeyShortcut?) -> Void, ended: @escaping () -> Void) {
         guard !on else { return }
@@ -104,6 +106,7 @@ struct ShortcutToken: View {
     let standard: KeyShortcut?, held: Bool
     @State private var recorder = KeyRecorder()
     @State private var listening = false
+    @Environment(\.presses) private var presses
 
     var body: some View {
         HStack(spacing: Space.x8) {
@@ -112,7 +115,7 @@ struct ShortcutToken: View {
             Button { listening ? recorder.stop() : listen() } label: { Token(on: listening) { Text(listening ? "Press the keys" : keys?.text ?? "None") } }
                 .buttonStyle(.plain).accessibilityLabel(title).accessibilityValue(listening ? "Press the keys" : keys?.text ?? "None")
         }
-        .motion(.quick, value: listening).motion(.quick, value: keys).onDisappear { recorder.stop() }
+        .motion(.quick, value: listening).motion(.quick, value: keys).onDisappear { recorder.stop() }.onChange(of: presses) { listen() }
     }
 
     private func small(_ symbol: String, _ says: String, _ run: @escaping () -> Void) -> some View {

@@ -149,6 +149,16 @@ public struct Working: View {
     private func dots(_ lit: Int) -> some View { HStack(spacing: 4) { ForEach(0..<3) { i in Circle().fill(colour).frame(width: 5, height: 5).opacity(i == lit ? 1 : 0.3125) } } }
 }
 
+/// Counts up when ↩ is pressed on the row a view stands in; an iPhone has no such thing.
+@propertyWrapper struct OnReturn: DynamicProperty {
+    #if os(macOS)
+    @Environment(\.presses) private var presses
+    var wrappedValue: Int { presses }
+    #else
+    var wrappedValue: Int { 0 }
+    #endif
+}
+
 /// One setting, drawn.
 struct SettingRow: View {
     let setting: Setting, path: [String]
@@ -164,6 +174,9 @@ struct SettingRow: View {
         .disabled(!setting.enabled).opacity(setting.enabled ? 1 : 0.4375)
         .motion(.quick, value: setting.problem).motion(.quick, value: setting.enabled).motion(.move, value: setting.detail)
         .accessibilityElement(children: .contain).accessibilityIdentifier("setting." + setting.id)
+        #if os(macOS)
+        .modifier(Walked(key: SettingsWalk.key(path, setting)))
+        #endif
     }
 
     /// Whether the name starts after a symbol.
@@ -208,10 +221,10 @@ struct SettingRow: View {
         case .list(let l): ListRows(list: l)
         case .picture(let p): PictureRow(setting: setting, picture: p)
         case .page(let value, _, _), .ownPage(let value, _):
-            Button { go(SettingsStep(path: path + [setting.id])) } label: { OnwardRow(setting: setting, value: value) }.buttonStyle(PressStyle())
+            Button { go(SettingsStep(path: path + [setting.id])) } label: { OnwardRow(setting: setting, value: value()) }.buttonStyle(PressStyle())
         case .link(let url):
             Link(destination: url) { row { Image(systemName: "arrow.up.forward").font(.system(.footnote, weight: .semibold)).foregroundStyle(Color.faint) } }.buttonStyle(PressStyle())
-        case .action(let red, let value, let run): ActionRow(setting: setting, red: red, value: value, run: run)
+        case .action(let red, let value, let run): ActionRow(setting: setting, red: red, value: value(), run: run)
         case .status(let value, let tone): row(wide: true) { Standing(value: value, tone: tone) }.accessibilityElement(children: .combine)
         case .copy(let text): CopyRow(setting: setting, text: text)
         case .progress(let done, let note):
@@ -258,6 +271,7 @@ private struct Standing: View {
 /// A switch whose keeper can say no.
 private struct AskedRow: View {
     let setting: Setting, on: Bool, set: (Bool) async throws -> Void
+    @OnReturn private var returned
     @State private var want: Bool?
     @State private var wrong: String?
     @State private var turn = 0
@@ -272,7 +286,7 @@ private struct AskedRow: View {
             .buttonStyle(PressStyle()).accessibilityRepresentation { Toggle(setting.title, isOn: Binding { want ?? on } set: { _ in flip() }) }
             if let wrong { Wrong(wrong) }
         }
-        .motion(.quick, value: wrong).motion(.quick, value: want).onChange(of: on) { want = nil }
+        .motion(.quick, value: wrong).motion(.quick, value: want).onChange(of: on) { want = nil }.onChange(of: returned) { flip() }
     }
 
     private func flip() {
@@ -294,17 +308,11 @@ private struct ChoiceRow: View {
     @Environment(\.settingsGo) private var go
     @State private var place = CGRect.zero
 
-    private var style: Setting.ChoiceStyle {
-        guard choice.style == .automatic else { return choice.style }
-        let letters = choice.options.reduce(0) { $0 + $1.title.count }
-        if choice.options.contains(where: { $0.preview != nil || $0.detail != nil || $0.picture != nil }) || choice.options.count > 8 { return .page }
-        return choice.options.count <= 3 && letters <= 28 ? .inline : .menu
-    }
     private var chosen: Binding<Int?> { Binding(get: choice.chosen) { i in if let i, i != choice.chosen() { Haptic.tick.play(); if place != .zero { Appearance.shared.touched = CGPoint(x: place.minX + place.width * (CGFloat(i) + 0.5) / CGFloat(choice.options.count), y: place.midY) }; move(.quick) { choice.choose(i) } } } }
     private var title: String { choice.chosen().map { choice.options[$0].title } ?? choice.none }
 
     var body: some View {
-        switch style {
+        switch choice.look {
         case .automatic, .inline:
             if text.isAccessibilitySize { stacked } else { ViewThatFits(in: .horizontal) {
                 Row(setting.title, detail: setting.detail, symbol: setting.symbol, picture: setting.picture, wide: true) { segments.fixedSize() }
@@ -469,6 +477,7 @@ private struct NumberRow: View {
 private struct NumberToken: View {
     let title: String, number: Setting.Number
     @Binding var wrong: String?
+    @OnReturn private var returned
     @State private var typed = ""
     @FocusState private var typing: Bool
 
@@ -494,7 +503,7 @@ private struct NumberToken: View {
                 typed = said ?? ""
             }
         }
-        .motion(.quick, value: typed).motion(.quick, value: typing)
+        .motion(.quick, value: typed).motion(.quick, value: typing).onChange(of: returned) { typing = true }
         #if os(iOS)
         .toolbar { if typing { ToolbarItemGroup(placement: .keyboard) { Spacer(); Button("Done") { typing = false }.fontWeight(.semibold) } } }
         #endif
@@ -513,6 +522,7 @@ private struct NumberToken: View {
 
 private struct TextRow: View {
     let title: String, detail: String?, words: Setting.Words
+    @OnReturn private var returned
     @State private var kept: String?
     @State private var working = false
     @State private var wrong: String?
@@ -536,7 +546,7 @@ private struct TextRow: View {
             if let wrong { Wrong(wrong) } else if let detail { Text(detail).type(.detail).foregroundStyle(Color.quiet).padding(.horizontal, Measure.inset).padding(.bottom, 12) }
         }
         .onAppear { if kept == nil { kept = words.value.wrappedValue } }
-        .onChange(of: words.value.wrappedValue) { wrong = nil }
+        .onChange(of: words.value.wrappedValue) { wrong = nil }.onChange(of: returned) { typing = true }
         .motion(.quick, value: changed).motion(.quick, value: working).motion(.quick, value: wrong)
     }
 
@@ -568,6 +578,7 @@ private struct TextRow: View {
 
 private struct ListRows: View {
     let list: Setting.Strings
+    @OnReturn private var returned
     @State private var adding = ""
     @State private var refused: String?
     @State private var going: String?
@@ -594,8 +605,8 @@ private struct ListRows: View {
                 .transition(.unfold)
                 .asks(Binding { going == item } set: { if !$0 { going = nil } }, list.asks?(item)) { remove(item) }
             }
-            if let hint = list.prompt, let pick = list.pick {
-                Button { Task { let new = await pick(); move(.move) { list.items.wrappedValue += new.filter { !list.items.wrappedValue.contains($0) } } } } label: { Row(hint, detail: nil, symbol: nil, picture: nil, colour: Appearance.shared.acting) { Image(systemName: "plus").font(.system(.body, weight: .semibold)).foregroundStyle(Appearance.shared.acting) } }.buttonStyle(PressStyle())
+            if let hint = list.prompt, list.pick != nil {
+                Button(action: choose) { Row(hint, detail: nil, symbol: nil, picture: nil, colour: Appearance.shared.acting) { Image(systemName: "plus").font(.system(.body, weight: .semibold)).foregroundStyle(Appearance.shared.acting) } }.buttonStyle(PressStyle())
             } else if let hint = list.prompt { HStack(spacing: 12) {
                 TextField(hint, text: $adding, prompt: Text(hint).foregroundStyle(Color.quiet)).textFieldStyle(.plain).labelsHidden().type(.body).autocorrectionDisabled().focused($typing).onSubmit(add)
                     #if os(iOS)
@@ -607,9 +618,10 @@ private struct ListRows: View {
             .padding(.horizontal, Measure.inset).frame(minHeight: Measure.row).contentShape(.rect).onTapGesture { typing = true } }
             if let refused { Wrong(refused) }
         }
-        .motion(.quick, value: refused).onChange(of: adding) { refused = nil }
+        .motion(.quick, value: refused).onChange(of: adding) { refused = nil }.onChange(of: returned) { if list.pick != nil { choose() } else { typing = list.prompt != nil } }
     }
 
+    private func choose() { guard let pick = list.pick else { return }; Task { let new = await pick(); move(.move) { list.items.wrappedValue += new.filter { !list.items.wrappedValue.contains($0) } } } }
     private func add() {
         let text = adding.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { typing = true; return }
@@ -624,7 +636,7 @@ private struct ListRows: View {
 
 // MARK: Pictures
 
-private struct ColourRow: View {
+struct ColourRow: View {
     let title: String, named: Bool, hex: Binding<String>, choices: [String], custom: Bool, standard: String?
     @Namespace private var ring
     #if os(macOS)
@@ -633,7 +645,8 @@ private struct ColourRow: View {
     private static let pointer = false
     #endif
     /// The app's own colour comes first, so it can always be had back; or in the place of one that looks the same.
-    private var all: [String] {
+    private var all: [String] { Self.all(choices, standard: standard) }
+    static func all(_ choices: [String], standard: String?) -> [String] {
         guard let standard, !choices.contains(standard), let own = RGBA(hex: standard) else { return choices }
         let near = choices.firstIndex { c in RGBA(hex: c).map { abs($0.red - own.red) + abs($0.green - own.green) + abs($0.blue - own.blue) < 0.1875 } ?? false }
         guard let near else { return [standard] + choices }
@@ -708,6 +721,7 @@ struct Flow: Layout {
 /// A picture he picks: what stands there now, another one, and the way back to the standard one.
 private struct PictureRow: View {
     let setting: Setting, picture: Setting.Picked
+    @OnReturn private var returned
     @State private var item: PhotosPickerItem?
     @State private var opens = false
     @State private var working = false
@@ -726,7 +740,7 @@ private struct PictureRow: View {
             if !picture.standard { Button { move(.quick) { picture.reset() }; Haptic.tick.play() } label: { Row("Use the standard one", detail: nil, symbol: nil, picture: nil, colour: Appearance.shared.acting) {} }.buttonStyle(PressStyle()).overlay(alignment: .top) { Hairline().padding(.horizontal, Measure.inset) }.transition(.unfold) }
             if let wrong { Wrong(wrong) }
         }
-        .background { if over { Color.pressed } }.motion(.touch, value: over).motion(.quick, value: wrong).motion(.move, value: picture.standard)
+        .background { if over { Color.pressed } }.motion(.touch, value: over).motion(.quick, value: wrong).motion(.move, value: picture.standard).onChange(of: returned) { opens = true }
         .dropDestination(for: Data.self) { items, _ in if let d = items.first { keep { d } }; return !items.isEmpty } isTargeted: { over = $0 }
         .onChange(of: item) { if let item { keep { try await item.loadTransferable(type: Data.self) }; self.item = nil } }
     }
@@ -784,6 +798,7 @@ private struct IconRow: View {
 
 private struct ActionRow: View {
     let setting: Setting, red: Bool, value: String?, run: () async throws -> Void
+    @OnReturn private var returned
     @State private var working = false
     @State private var done = false
     @State private var asks = false
@@ -791,7 +806,7 @@ private struct ActionRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Button { if setting.asks != nil { asks = true } else { go() } } label: {
+            Button(action: press) { 
                 // In the app's colour, unless that could be taken for red: this one does something.
                 Row(setting.title, detail: setting.detail, symbol: setting.symbol, picture: setting.picture, colour: red ? .bad : Appearance.shared.acting) {
                     ZStack(alignment: .trailing) {
@@ -802,10 +817,11 @@ private struct ActionRow: View {
             .buttonStyle(PressStyle()).disabled(working)
             if let wrong { Wrong(wrong) }
         }
-        .motion(.quick, value: working).motion(.lively, value: done).motion(.quick, value: wrong)
+        .motion(.quick, value: working).motion(.lively, value: done).motion(.quick, value: wrong).onChange(of: returned) { press() }
         .asks($asks, setting.asks) { go() }
     }
 
+    private func press() { guard !working else { return }; if setting.asks != nil { asks = true } else { go() } }
     private func go() {
         working = true; wrong = nil
         Task {
@@ -897,12 +913,14 @@ public extension View {
 /// Copies, and says so in its place.
 private struct CopyRow: View {
     let setting: Setting, text: String
+    @OnReturn private var returned
     @State private var copied = false
+    private func copy() { Clipboard.copy(text); Haptic.done.play(); copied = true; Task { try? await Task.sleep(for: .seconds(1)); copied = false } }
     var body: some View {
-        Button { Clipboard.copy(text); Haptic.done.play(); copied = true; Task { try? await Task.sleep(for: .seconds(1)); copied = false } } label: {
+        Button(action: copy) {
             Row(setting.title, detail: setting.detail, symbol: setting.symbol) { Image(systemName: copied ? "checkmark" : "square.on.square").contentTransition(.symbolEffect(.replace)).foregroundStyle(copied ? Color.good : .quiet) }
         }
-        .buttonStyle(PressStyle()).accessibilityHint("Copies it")
+        .buttonStyle(PressStyle()).accessibilityHint("Copies it").onChange(of: returned) { copy() }
     }
 }
 
